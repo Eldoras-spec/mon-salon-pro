@@ -3,14 +3,16 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/salon_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import 'owner_set_location_screen.dart';
 
 // Stripe Connect API codes (snake.dot.case) → human-readable i18n keys.
@@ -47,49 +49,60 @@ class OwnerStripeConnectScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final salonAsync = ref.watch(ownerSalonProvider);
+    // Embedded in the tablet sidebar shell (root route) → no back button.
+    final canPop = Navigator.of(context).canPop();
+    final title = ScreenTitle(
+      l?.tr('stripe_connect.title') ?? 'Paiements par carte',
+      onBack: canPop ? () => Navigator.maybePop(context) : null,
+    );
+
+    Widget framed(Widget child) => SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          child: MaxWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [title, const SizedBox(height: 16), child],
+            ),
+          ),
+        );
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppColors.brand950, size: 18),
-          onPressed: () => Navigator.pop(context),
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: salonAsync.when(
+          data: (salon) {
+            if (salon == null) {
+              return framed(const _Spinner());
+            }
+            // Gate: Stripe Connect onboarding needs the salon's country (which
+            // decides the account model: direct card_payments vs recipient).
+            // The country comes from the salon location, so require it first.
+            if (salon.latitude == null || salon.longitude == null) {
+              return framed(_LocationGate(salon: salon));
+            }
+            return framed(_Body(
+              salonId: salon.id,
+              plan: salon.plan,
+              currency: salon.currency,
+            ));
+          },
+          loading: () => framed(const _Spinner()),
+          error: (e, _) => framed(Center(child: Text('$e', style: AppText.muted()))),
         ),
-        title: Text(
-          l?.tr('stripe_connect.title') ?? 'Paiements par carte',
-          style: GoogleFonts.dmSans(
-            fontWeight: FontWeight.bold,
-            color: AppColors.brand950,
-            fontSize: 18,
-          ),
-        ),
-      ),
-      body: salonAsync.when(
-        data: (salon) {
-          if (salon == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          // Gate: Stripe Connect onboarding needs the salon's country (which
-          // decides the account model: direct card_payments vs recipient).
-          // The country comes from the salon location, so require it first.
-          if (salon.latitude == null || salon.longitude == null) {
-            return _LocationGate(salon: salon);
-          }
-          return _Body(
-            salonId: salon.id,
-            plan: salon.plan,
-            currency: salon.currency,
-          );
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('$e')),
       ),
     );
   }
+}
+
+class _Spinner extends StatelessWidget {
+  const _Spinner();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+        padding: EdgeInsets.symmetric(vertical: 40),
+        child: Center(child: CircularProgressIndicator(color: AppColors.green)),
+      );
 }
 
 class _Body extends StatefulWidget {
@@ -203,90 +216,92 @@ class _BodyState extends State<_Body> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Intro(l: l),
-          const SizedBox(height: 14),
-          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-            stream: FirebaseFirestore.instance
-                .collection('salons')
-                .doc(widget.salonId)
-                .snapshots(),
-            builder: (context, snap) {
-              if (!snap.hasData) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: CircularProgressIndicator()),
-                );
-              }
-              final data = snap.data?.data() ?? {};
-              final raw = data['stripeConnect'];
-              final connect = raw is Map
-                  ? Map<String, dynamic>.from(raw)
-                  : <String, dynamic>{};
-              final accountId = connect['accountId'] as String?;
-              final detailsSubmitted =
-                  connect['detailsSubmitted'] == true;
-              final chargesEnabled = connect['chargesEnabled'] == true;
-              final payoutsEnabled = connect['payoutsEnabled'] == true;
-              final disabledReason =
-                  connect['disabledReason'] as String?;
-              final dueRaw = connect['requirementsCurrentlyDue'];
-              final due = dueRaw is List
-                  ? dueRaw.map((e) => e.toString()).toList()
-                  : <String>[];
-              final cartThreshold =
-                  (data['cartDepositThreshold'] as num?)?.toDouble() ?? 0;
-              final cartAmount =
-                  (data['cartDepositAmount'] as num?)?.toDouble() ?? 0;
-              final noShowRate =
-                  (data['noShowDepositRate'] as num?)?.toDouble() ?? 0;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _StatusCard(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Intro(l: l),
+        const SizedBox(height: 14),
+        StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('salons')
+              .doc(widget.salonId)
+              .snapshots(),
+          builder: (context, snap) {
+            if (!snap.hasData) {
+              return const _Spinner();
+            }
+            final data = snap.data?.data() ?? {};
+            final raw = data['stripeConnect'];
+            final connect = raw is Map
+                ? Map<String, dynamic>.from(raw)
+                : <String, dynamic>{};
+            final accountId = connect['accountId'] as String?;
+            final detailsSubmitted =
+                connect['detailsSubmitted'] == true;
+            final chargesEnabled = connect['chargesEnabled'] == true;
+            final payoutsEnabled = connect['payoutsEnabled'] == true;
+            final disabledReason =
+                connect['disabledReason'] as String?;
+            final dueRaw = connect['requirementsCurrentlyDue'];
+            final due = dueRaw is List
+                ? dueRaw.map((e) => e.toString()).toList()
+                : <String>[];
+            final cartThreshold =
+                (data['cartDepositThreshold'] as num?)?.toDouble() ?? 0;
+            final cartAmount =
+                (data['cartDepositAmount'] as num?)?.toDouble() ?? 0;
+            final noShowRate =
+                (data['noShowDepositRate'] as num?)?.toDouble() ?? 0;
+            // 0 = not connected, 1 = onboarding in progress, 2 = active.
+            final step = accountId == null
+                ? 0
+                : (chargesEnabled && payoutsEnabled)
+                    ? 2
+                    : 1;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Steps(l: l, step: step),
+                const SizedBox(height: 14),
+                _StatusCard(
+                  l: l,
+                  accountId: accountId,
+                  detailsSubmitted: detailsSubmitted,
+                  chargesEnabled: chargesEnabled,
+                  payoutsEnabled: payoutsEnabled,
+                  disabledReason: disabledReason,
+                  requirementsDue: due,
+                  busy: _busy,
+                  onOnboard: _onboard,
+                  onRefresh: _refresh,
+                ),
+                if (chargesEnabled) ...[
+                  const SizedBox(height: 12),
+                  _CartDepositCard(
                     l: l,
-                    accountId: accountId,
-                    detailsSubmitted: detailsSubmitted,
-                    chargesEnabled: chargesEnabled,
-                    payoutsEnabled: payoutsEnabled,
-                    disabledReason: disabledReason,
-                    requirementsDue: due,
-                    busy: _busy,
-                    onOnboard: _onboard,
-                    onRefresh: _refresh,
+                    salonId: widget.salonId,
+                    currency: widget.currency,
+                    initialThreshold: cartThreshold,
+                    initialAmount: cartAmount,
                   ),
-                  if (!chargesEnabled) ...[
-                    const SizedBox(height: 14),
-                    _SupportHelpCard(l: l, onContact: _contactSupport),
-                  ],
-                  if (chargesEnabled) ...[
-                    const SizedBox(height: 14),
-                    _CartDepositCard(
-                      l: l,
-                      salonId: widget.salonId,
-                      currency: widget.currency,
-                      initialThreshold: cartThreshold,
-                      initialAmount: cartAmount,
-                    ),
-                    const SizedBox(height: 14),
-                    _NoShowDepositCard(
-                      l: l,
-                      salonId: widget.salonId,
-                      initialRate: noShowRate,
-                    ),
-                  ],
+                  const SizedBox(height: 12),
+                  _NoShowDepositCard(
+                    l: l,
+                    salonId: widget.salonId,
+                    initialRate: noShowRate,
+                  ),
                 ],
-              );
-            },
-          ),
-          const SizedBox(height: 14),
-          _FeesNote(l: l, plan: widget.plan),
-        ],
-      ),
+                const SizedBox(height: 12),
+                _FeesNote(l: l, plan: widget.plan),
+                if (!chargesEnabled) ...[
+                  const SizedBox(height: 12),
+                  _SupportHelpCard(l: l, onContact: _contactSupport),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -297,50 +312,96 @@ class _Intro extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.brand600, AppColors.brand500],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
+    return HeroCard(
+      padding: const EdgeInsets.all(18),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.credit_card_rounded,
-                  color: Colors.white, size: 22),
-              const SizedBox(width: 8),
-              Text(
-                l?.tr('stripe_connect.intro_title') ??
-                    'Paiements par carte (Stripe)',
-                style: GoogleFonts.dmSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-            ],
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: AppColors.cream.withValues(alpha: .1),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.credit_card_rounded,
+                color: AppColors.greenMint, size: 22),
           ),
-          const SizedBox(height: 6),
-          Text(
-            l?.tr('stripe_connect.intro_body') ??
-                'Connectez Stripe Express pour accepter les paiements par carte '
-                    '(acomptes ou paiement total) lors des réservations et sur '
-                    'la boutique. Les fonds sont versés directement sur votre '
-                    'compte bancaire.',
-            style: const TextStyle(
-              fontSize: 12,
-              color: Colors.white,
-              height: 1.4,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l?.tr('stripe_connect.intro_title') ??
+                      'Paiements par carte (Stripe)',
+                  style: AppText.body(16,
+                      w: FontWeight.w800, c: AppColors.cream),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l?.tr('stripe_connect.intro_body') ??
+                      'Connectez Stripe Express pour accepter les paiements par carte '
+                          '(acomptes ou paiement total) lors des réservations et sur '
+                          'la boutique. Les fonds sont versés directement sur votre '
+                          'compte bancaire.',
+                  style: AppText.body(13,
+                      c: AppColors.cream.withValues(alpha: .8), h: 1.4),
+                ),
+              ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 3-step progress: Not connected → Configuration in progress → Active.
+class _Steps extends StatelessWidget {
+  final AppLocalizations? l;
+  final int step;
+  const _Steps({required this.l, required this.step});
+
+  @override
+  Widget build(BuildContext context) {
+    final labels = [
+      l?.tr('stripe_connect.status_not_connected') ?? 'Non connecté',
+      l?.tr('stripe_connect.status_pending') ?? 'Configuration en cours',
+      l?.tr('stripe_connect.status_active') ?? 'Actif',
+    ];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < labels.length; i++)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(right: i < labels.length - 1 ? 6 : 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: i <= step ? AppColors.green : AppColors.border,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    labels[i],
+                    maxLines: 2,
+                    style: AppText.body(10.5,
+                        w: FontWeight.w700,
+                        c: i == step
+                            ? AppColors.greenDeep
+                            : AppColors.textDisabled),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -353,67 +414,47 @@ class _LocationGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.secondary100),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: const BoxDecoration(
-                color: Color(0xFFFEE2E2),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.location_on_outlined,
-                  color: Color(0xFFDC2626), size: 28),
+    return AppCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: const BoxDecoration(
+              color: AppColors.redBg,
+              shape: BoxShape.circle,
             ),
-            const SizedBox(height: 16),
-            Text(
-              l?.tr('stripe_connect.location_gate_title') ??
-                  'Ajoutez d\'abord la localisation de votre salon',
-              textAlign: TextAlign.center,
-              style: GoogleFonts.dmSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.brand950),
+            child: const Icon(Icons.location_on_outlined,
+                color: AppColors.redFg, size: 28),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            l?.tr('stripe_connect.location_gate_title') ??
+                'Ajoutez d\'abord la localisation de votre salon',
+            textAlign: TextAlign.center,
+            style: AppText.body(17, w: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            l?.tr('stripe_connect.location_gate_body') ??
+                'Les paiements par carte nécessitent la position et le pays de votre salon. Renseignez votre localisation, puis revenez ici pour connecter Stripe.',
+            textAlign: TextAlign.center,
+            style: AppText.body(13.5, c: AppColors.textMuted, h: 1.5),
+          ),
+          const SizedBox(height: 20),
+          PrimaryButton(
+            l?.tr('owner_setup_location_title') ??
+                'Ajoutez la localisation de votre salon',
+            icon: Icons.add_location_alt_outlined,
+            height: 50,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => OwnerSetLocationScreen(salon: salon)),
             ),
-            const SizedBox(height: 8),
-            Text(
-              l?.tr('stripe_connect.location_gate_body') ??
-                  'Les paiements par carte nécessitent la position et le pays de votre salon. Renseignez votre localisation, puis revenez ici pour connecter Stripe.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                  fontSize: 13, color: AppColors.secondary600, height: 1.5),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => OwnerSetLocationScreen(salon: salon)),
-                ),
-                icon: const Icon(Icons.add_location_alt_outlined, size: 18),
-                label: Text(l?.tr('owner_setup_location_title') ??
-                    'Ajoutez la localisation de votre salon'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -426,65 +467,83 @@ class _SupportHelpCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.amber.shade50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.amber.shade200),
-      ),
+    return AppCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.support_agent_rounded,
-                  color: Colors.amber.shade800, size: 18),
-              const SizedBox(width: 8),
+              const IconTile(Icons.support_agent_rounded,
+                  bg: AppColors.greenLight, fg: AppColors.greenOk, size: 36),
+              const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  l?.tr('stripe_connect.support_title') ??
-                      'Besoin d\'aide pour la configuration ?',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.brand950,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l?.tr('stripe_connect.support_title') ??
+                          'Besoin d\'aide pour la configuration ?',
+                      style: AppText.body(14.5, w: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l?.tr('stripe_connect.support_body') ??
+                          'Si vous souhaitez de l\'aide pour configurer les paiements '
+                              'par carte sur votre salon, notre équipe vous accompagne sur '
+                              'WhatsApp.',
+                      style: AppText.body(12.5, c: AppColors.textMuted, h: 1.45),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            l?.tr('stripe_connect.support_body') ??
-                'Si vous souhaitez de l\'aide pour configurer les paiements '
-                    'par carte sur votre salon, notre équipe vous accompagne sur '
-                    'WhatsApp.',
-            style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.secondary600,
-                height: 1.45),
-          ),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: onContact,
-              icon: const Icon(Icons.chat_bubble_outline, size: 18),
-              label: Text(
-                l?.tr('stripe_connect.support_cta') ??
-                    'Contacter le support',
-              ),
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF25D366),
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
+          PrimaryButton(
+            l?.tr('stripe_connect.support_cta') ?? 'Contacter le support',
+            icon: Icons.chat_bubble_outline,
+            color: AppColors.whatsapp,
+            height: 46,
+            onTap: onContact,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Primary CTA that shows a spinner (and is disabled) while [busy].
+class _CtaButton extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool busy;
+  final VoidCallback onTap;
+  final double height;
+  const _CtaButton({
+    required this.label,
+    required this.busy,
+    required this.onTap,
+    this.icon,
+    this.height = 44,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!busy) {
+      return PrimaryButton(label, icon: icon, height: height, onTap: onTap);
+    }
+    return Container(
+      height: height,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.green.withValues(alpha: .55),
+        borderRadius: BorderRadius.circular(height / 2),
+      ),
+      child: const SizedBox(
+        width: 16,
+        height: 16,
+        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
       ),
     );
   }
@@ -522,26 +581,30 @@ class _StatusCard extends StatelessWidget {
     final inProgress =
         accountId != null && (!chargesEnabled || !payoutsEnabled);
 
-    Color color;
+    Color bg;
+    Color fg;
     IconData icon;
     String statusTitle;
     String statusSubtitle;
     if (notConnected) {
-      color = AppColors.secondary500;
+      bg = AppColors.beige;
+      fg = AppColors.textMuted;
       icon = Icons.link_off_rounded;
       statusTitle = l?.tr('stripe_connect.status_not_connected') ??
           'Non connecté';
       statusSubtitle = l?.tr('stripe_connect.status_not_connected_sub') ??
           'Connectez Stripe Express pour activer les paiements.';
     } else if (fullyOk) {
-      color = Colors.green.shade700;
-      icon = Icons.check_circle_rounded;
+      bg = AppColors.greenLight;
+      fg = AppColors.greenOk;
+      icon = Icons.check_rounded;
       statusTitle = l?.tr('stripe_connect.status_active') ?? 'Actif';
       statusSubtitle = l?.tr('stripe_connect.status_active_sub') ??
           'Vous pouvez accepter les paiements par carte.';
     } else {
-      color = Colors.orange.shade700;
-      icon = Icons.hourglass_top_rounded;
+      bg = AppColors.amberBg;
+      fg = AppColors.amberFg;
+      icon = Icons.schedule_rounded;
       statusTitle = l?.tr('stripe_connect.status_pending') ??
           'Configuration en cours';
       statusSubtitle = disabledReason != null
@@ -550,13 +613,14 @@ class _StatusCard extends StatelessWidget {
               'Complétez les informations demandées par Stripe.');
     }
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    final onboardLabel = notConnected
+        ? (l?.tr('stripe_connect.connect') ??
+            'Créer un compte Stripe Express')
+        : (l?.tr('stripe_connect.continue_onboarding') ??
+            'Continuer la configuration');
+
+    return AppCard(
+      padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -564,36 +628,22 @@ class _StatusCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: color, size: 22),
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+                child: Icon(icon, color: fg),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      statusTitle,
-                      style: GoogleFonts.dmSans(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.brand950,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      statusSubtitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.secondary600,
-                        height: 1.35,
-                      ),
-                    ),
+                    Text(statusTitle,
+                        style: AppText.body(16, w: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(statusSubtitle,
+                        style: AppText.body(12.5,
+                            c: AppColors.textMuted, h: 1.35)),
                   ],
                 ),
               ),
@@ -605,8 +655,8 @@ class _StatusCard extends StatelessWidget {
               padding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(8),
+                color: AppColors.amberBg,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -614,21 +664,15 @@ class _StatusCard extends StatelessWidget {
                   Text(
                     l?.tr('stripe_connect.requirements_label') ??
                         'À fournir :',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.orange.shade900,
-                    ),
+                    style: AppText.body(12,
+                        w: FontWeight.w700, c: AppColors.amberFg),
                   ),
                   const SizedBox(height: 4),
                   ...requirementsDue.take(6).map((r) => Padding(
                         padding: const EdgeInsets.only(top: 2),
                         child: Text(
                           '• ${_translateRequirement(r, l)}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.orange.shade900,
-                          ),
+                          style: AppText.body(12, c: AppColors.amberFg),
                         ),
                       )),
                 ],
@@ -636,58 +680,38 @@ class _StatusCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 14),
-          Row(
-            children: [
-              if (!notConnected)
+          if (notConnected)
+            _CtaButton(
+              label: onboardLabel,
+              icon: Icons.open_in_new_rounded,
+              busy: busy,
+              onTap: onOnboard,
+              height: 48,
+            )
+          else
+            Row(
+              children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: busy ? null : onRefresh,
-                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label: Text(
-                      l?.tr('stripe_connect.refresh') ?? 'Actualiser',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      side: const BorderSide(color: AppColors.secondary200),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
+                  child: SoftButton(
+                    l?.tr('stripe_connect.refresh') ?? 'Actualiser',
+                    icon: Icons.refresh_rounded,
+                    height: 44,
+                    onTap: busy ? null : onRefresh,
                   ),
                 ),
-              if (!notConnected && !fullyOk) const SizedBox(width: 8),
-              if (notConnected || !fullyOk)
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: busy ? null : onOnboard,
-                    icon: busy
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Colors.white),
-                          )
-                        : const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: Text(
-                      notConnected
-                          ? (l?.tr('stripe_connect.connect') ??
-                              'Créer un compte Stripe Express')
-                          : (l?.tr('stripe_connect.continue_onboarding') ??
-                              'Continuer la configuration'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.brand600,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                if (!fullyOk) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _CtaButton(
+                      label: onboardLabel,
+                      icon: Icons.open_in_new_rounded,
+                      busy: busy,
+                      onTap: onOnboard,
                     ),
                   ),
-                ),
-              ),
-            ],
-          ),
+                ],
+              ],
+            ),
         ],
       ),
     );
@@ -701,38 +725,22 @@ class _FeesNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Rates are all-inclusive (Stripe fees included) and spelled out in the
+    // copy itself. `{rate}` is still substituted for any older translation
+    // that carries the placeholder.
     final ratePct = plan == 'business'
-        ? '1'
+        ? '6'
         : plan == 'essentiel'
-            ? '3'
-            : '5';
-    final tplFr = 'Frais Mon Salon : {rate} % par paiement sur votre plan '
-        'actuel. Les frais Stripe restent séparés et déduits par Stripe.';
+            ? '8'
+            : '10';
+    const tplFr = 'Frais par paiement carte, frais bancaires Stripe inclus : '
+        '10 % sur Free, 8 % sur Essentiel, 6 % sur Business, + un petit '
+        'montant fixe (≈ 0,30 \$). Rien d\'autre n\'est prélevé.';
     final raw = l?.tr('stripe_connect.fees_note') ?? tplFr;
     final text = raw == 'stripe_connect.fees_note' ? tplFr : raw;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.brand50,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.payments_outlined,
-              color: AppColors.brand700, size: 18),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text.replaceAll('{rate}', ratePct),
-              style: const TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.brand700,
-                  height: 1.45),
-            ),
-          ),
-        ],
-      ),
+    return InfoBox(
+      icon: Icons.payments_outlined,
+      text: text.replaceAll('{rate}', ratePct),
     );
   }
 }
@@ -835,115 +843,62 @@ class _CartDepositCardState extends State<_CartDepositCard> {
   Widget build(BuildContext context) {
     final l = widget.l;
     final symbol = CurrencyHelper.symbol(widget.currency);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            l?.tr('stripe_connect.cart_deposit.title') ??
-                'Politique d\'acompte panier',
-            style: GoogleFonts.dmSans(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: AppColors.brand950,
-            ),
+          Row(
+            children: [
+              const IconTile(Icons.shopping_bag_outlined,
+                  bg: AppColors.greenLight, fg: AppColors.greenOk, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l?.tr('stripe_connect.cart_deposit.title') ??
+                      'Politique d\'acompte panier',
+                  style: AppText.body(15, w: FontWeight.w700),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             l?.tr('stripe_connect.cart_deposit.subtitle') ??
                 'Acompte fixe demandé si le total de la réservation atteint le seuil. Laisse vide pour désactiver.',
-            style: const TextStyle(
-                fontSize: 12, color: AppColors.secondary600, height: 1.35),
+            style: AppText.body(12.5, c: AppColors.textMuted, h: 1.35),
           ),
           const SizedBox(height: 14),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (l?.tr('stripe_connect.cart_deposit.threshold_label') ??
-                              'Seuil ({symbol})')
-                          .replaceAll('{symbol}', symbol),
-                      style: const TextStyle(
-                          fontSize: 11, color: AppColors.secondary600),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _thresholdCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        hintText: '500',
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
-                    ),
-                  ],
+                child: AppField(
+                  label: (l?.tr('stripe_connect.cart_deposit.threshold_label') ??
+                          'Seuil ({symbol})')
+                      .replaceAll('{symbol}', symbol),
+                  controller: _thresholdCtrl,
+                  keyboard: TextInputType.number,
+                  hint: '500',
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      (l?.tr('stripe_connect.cart_deposit.amount_label') ??
-                              'Acompte ({symbol})')
-                          .replaceAll('{symbol}', symbol),
-                      style: const TextStyle(
-                          fontSize: 11, color: AppColors.secondary600),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: _amountCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        hintText: '100',
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10)),
-                      ),
-                    ),
-                  ],
+                child: AppField(
+                  label: (l?.tr('stripe_connect.cart_deposit.amount_label') ??
+                          'Acompte ({symbol})')
+                      .replaceAll('{symbol}', symbol),
+                  controller: _amountCtrl,
+                  keyboard: TextInputType.number,
+                  hint: '100',
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _saving ? null : _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.brand600,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : Text(
-                      l?.tr('stripe_connect.cart_deposit.save') ??
-                          'Enregistrer',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-            ),
+          _CtaButton(
+            label: l?.tr('stripe_connect.cart_deposit.save') ?? 'Enregistrer',
+            busy: _saving,
+            onTap: _save,
           ),
         ],
       ),
@@ -1015,63 +970,42 @@ class _NoShowDepositCardState extends State<_NoShowDepositCard> {
   @override
   Widget build(BuildContext context) {
     final l = widget.l;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    return AppCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.warning_amber_rounded,
-                    size: 16, color: Color(0xFFB45309)),
-              ),
-              const SizedBox(width: 10),
+              const IconTile(Icons.warning_amber_rounded,
+                  bg: AppColors.amberBg, fg: AppColors.amberFg, size: 36),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   l?.tr('no_show_deposit.title') ??
                       'Acompte clients à risque',
-                  style: GoogleFonts.dmSans(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: AppColors.brand950),
+                  style: AppText.body(15, w: FontWeight.w700),
                 ),
               ),
-              Switch(
+              AppToggle(
                 value: _enabled,
                 onChanged: (v) => setState(() => _enabled = v),
-                activeColor: AppColors.brand600,
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
             l?.tr('no_show_deposit.body') ??
                 'Un acompte est demandé aux clients identifiés comme risqués (taux d\'annulation élevé), même sur des prestations sans acompte. Si la prestation a déjà un %, on garde le plus grand.',
-            style: const TextStyle(
-                fontSize: 12, color: AppColors.secondary500, height: 1.45),
+            style: AppText.body(12.5, c: AppColors.textMuted, h: 1.45),
           ),
           if (_enabled) ...[
             const SizedBox(height: 14),
-            Text(
-              l?.tr('no_show_deposit.rate_label') ?? 'Pourcentage (%)',
-              style: const TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 6),
+            FieldLabel(
+                l?.tr('no_show_deposit.rate_label') ?? 'Pourcentage (%)'),
             TextField(
               controller: _rateCtrl,
               keyboardType: TextInputType.number,
+              style: AppText.body(14.5, w: FontWeight.w600),
               // Digits 0-9 only, then a custom formatter clamps to [0, 100].
               // Pasting "150" or typing "999" is auto-truncated to 100.
               inputFormatters: [
@@ -1090,41 +1024,18 @@ class _NoShowDepositCardState extends State<_NoShowDepositCard> {
                   return fresh;
                 }),
               ],
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 hintText: '10',
                 suffixText: '%',
-                filled: true,
-                fillColor: AppColors.brand50,
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 12),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
+                fillColor: Colors.white,
               ),
             ),
           ],
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _saving ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brand600,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-              ),
-              child: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : Text(l?.tr('common_save') ?? 'Enregistrer'),
-            ),
+          const SizedBox(height: 14),
+          _CtaButton(
+            label: l?.tr('common_save') ?? 'Enregistrer',
+            busy: _saving,
+            onTap: _save,
           ),
         ],
       ),

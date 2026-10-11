@@ -187,20 +187,11 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     final salon = ref.read(ownerSalonProvider).value;
     if (salon == null) return;
     final team = ref.read(ownerTeamProvider).value ?? [];
-    showModalBottomSheet(
-      context: navigator.context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      builder: (sheetCtx) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(sheetCtx).size.height * 0.9,
-        ),
-        child: OwnerAddAppointmentSheet(
-          salon: salon,
-          teamMembers: team,
-          onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
-        ),
-      ),
+    showOwnerAddAppointmentSheet(
+      navigator.context,
+      salon: salon,
+      teamMembers: team,
+      onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
     );
   }
 

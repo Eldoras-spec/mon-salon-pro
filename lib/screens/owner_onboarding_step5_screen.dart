@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../models/team_member_model.dart';
 import '../providers/team_providers.dart';
@@ -8,10 +7,15 @@ import '../services/database_service.dart';
 import '../services/onboarding_progress.dart';
 import '../services/plan_config.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../services/app_localizations.dart';
 import '../widgets/country_phone_field.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import '../widgets/employee_code_widget.dart';
 import '../widgets/member_avatar.dart';
+import 'owner_onboarding_step1_screen.dart'
+    show OnboardingStepScaffold, OnboardingPrimaryButton;
 import 'owner_onboarding_step4_screen.dart';
 
 class OwnerOnboardingStep5Screen extends StatefulWidget {
@@ -96,16 +100,34 @@ class _OwnerOnboardingStep5ScreenState
       _showFreeCapDialog();
       return;
     }
+    Widget sheet() => _OnboardingMemberSheet(
+          salonId: _salonId,
+          onAdded: (member) {
+            setState(() => _members.add(member));
+          },
+        );
+    // Tablet: centered dialog (max 600 px). Phone: bottom sheet as before.
+    if (isTablet(context)) {
+      showDialog(
+        context: context,
+        builder: (_) => Dialog(
+          insetPadding: const EdgeInsets.all(24),
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadius.sheet)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: sheet(),
+          ),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _OnboardingMemberSheet(
-        salonId: _salonId,
-        onAdded: (member) {
-          setState(() => _members.add(member));
-        },
-      ),
+      builder: (_) => sheet(),
     );
   }
 
@@ -114,34 +136,32 @@ class _OwnerOnboardingStep5ScreenState
     showDialog(
       context: context,
       builder: (dCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         icon: Container(
           width: 56,
           height: 56,
-          decoration: BoxDecoration(
-            color: Colors.amber.shade50,
+          decoration: const BoxDecoration(
+            color: AppColors.amberBg,
             shape: BoxShape.circle,
           ),
-          child: Icon(Icons.group_add_outlined,
-              color: Colors.amber.shade800, size: 28),
+          child: const Icon(Icons.group_add_outlined,
+              color: AppColors.amberFg, size: 28),
         ),
         title: Text(
           l?.tr('team_cap_title') ?? 'Limite du plan Free',
           textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+          style: AppText.title(21),
         ),
         content: Text(
           l?.tr('team_cap_body') ??
-              'Le plan Free autorise jusqu\'à 2 employés. Passez au plan Essentiel pour une équipe illimitée (3 mois offerts).',
+              'Le plan Free autorise jusqu\'à 5 employés. Passez au plan Essentiel pour une équipe illimitée (1 mois offert).',
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 14, color: AppColors.secondary600),
+          style: AppText.body(14, c: AppColors.textMuted, h: 1.5),
         ),
         actions: [
-          Center(
-            child: TextButton(
-              onPressed: () => Navigator.pop(dCtx),
-              child: Text(l?.tr('common_ok') ?? 'OK'),
-            ),
+          PrimaryButton(
+            l?.tr('common_ok') ?? 'OK',
+            height: 48,
+            onTap: () => Navigator.pop(dCtx),
           ),
         ],
       ),
@@ -169,229 +189,87 @@ class _OwnerOnboardingStep5ScreenState
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Column(
-          children: [
-            // Progress bar
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                            size: 18, color: AppColors.brand950),
-                        onPressed: () => Navigator.maybePop(context),
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                      ),
-                      const Spacer(),
-                      Text(
-                        l?.tr('onboarding_step5_step') ?? 'Étape 5 sur 6',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppColors.secondary400,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: 0.8,
-                      minHeight: 5,
-                      backgroundColor: AppColors.secondary100,
-                      valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppColors.brand600),
-                    ),
-                  ),
-                ],
-              ),
+    return OnboardingStepScaffold(
+      step: 5,
+      stepLabel: l?.tr('onboarding_step5_step') ?? 'Étape 5 sur 6',
+      title: l?.tr('onboarding_step5_title') ?? 'Votre Équipe',
+      subtitle: l?.tr('onboarding_step5_subtitle') ??
+          'Ajoutez au moins un membre de votre équipe.',
+      children: [
+        // Members list
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(
+              child: CircularProgressIndicator(color: AppColors.green),
             ),
-
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 8),
-                    Text(
-                      l?.tr('onboarding_step5_title') ?? 'Votre Équipe',
-                      style: GoogleFonts.dmSans(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.brand950,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      l?.tr('onboarding_step5_subtitle') ?? 'Ajoutez au moins un membre de votre équipe.',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: AppColors.secondary500,
-                        height: 1.5,
-                      ),
-                    ),
-                    const SizedBox(height: 28),
-
-                    // Members list
-                    if (_loading)
-                      const Center(child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: CircularProgressIndicator(color: AppColors.brand600),
-                      ))
-                    else if (_members.isEmpty)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 32, horizontal: 24),
-                        decoration: BoxDecoration(
-                          color: AppColors.secondary50,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.secondary200),
-                        ),
-                        child: Column(
-                          children: [
-                            const Icon(Icons.groups_outlined,
-                                size: 40, color: AppColors.secondary300),
-                            const SizedBox(height: 12),
-                            Text(
-                              l?.tr('onboarding_step5_empty_title') ?? 'Aucun membre ajouté',
-                              style: const TextStyle(
-                                color: AppColors.secondary400,
-                                fontSize: 14,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              l?.tr('onboarding_step5_empty_subtitle') ?? 'Au moins un employé est requis pour continuer',
-                              style: TextStyle(
-                                color: AppColors.secondary400,
-                                fontSize: 12,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      ..._members.asMap().entries.map(
-                        (entry) {
-                          final i = entry.key;
-                          final m = entry.value;
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(12),
-                              border:
-                                  Border.all(color: AppColors.secondary200),
-                            ),
-                            child: Row(
-                              children: [
-                                MemberAvatar(
-                                  name: m.name,
-                                  photoUrl: m.photoUrl,
-                                  radius: 20,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        m.name,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 14,
-                                          color: AppColors.brand950,
-                                        ),
-                                      ),
-                                      Text(
-                                        m.role == 'gerant'
-                                            ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
-                                            : (l?.tr('team_role_member') ?? 'Employé(e)'),
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: AppColors.secondary500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.close,
-                                      size: 18,
-                                      color: AppColors.secondary400),
-                                  onPressed: () => _deleteMember(i),
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints(),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-
-                    const SizedBox(height: 20),
-
-                    // Add member button
-                    OutlinedButton.icon(
-                      onPressed: _showAddMemberSheet,
-                      icon: const Icon(Icons.person_add_outlined, size: 18),
-                      label: Text(l?.tr('onboarding_step5_add') ?? 'Ajouter un membre'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.brand600,
-                        side: const BorderSide(color: AppColors.brand300),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 12),
-                        textStyle: const TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                    ),
-                  ],
+          )
+        else if (_members.isEmpty)
+          EmptyState(
+            icon: Icons.groups_outlined,
+            title: l?.tr('onboarding_step5_empty_title') ??
+                'Aucun membre ajouté',
+            text: l?.tr('onboarding_step5_empty_subtitle') ??
+                'Au moins un employé est requis pour continuer',
+          )
+        else
+          DividedList(
+            children: [
+              for (var i = 0; i < _members.length; i++)
+                ListRow(
+                  leading: MemberAvatar(
+                    name: _members[i].name,
+                    photoUrl: _members[i].photoUrl,
+                    radius: 21,
+                  ),
+                  title: _members[i].name,
+                  subtitle: _members[i].role == 'gerant'
+                      ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
+                      : (l?.tr('team_role_member') ?? 'Employé(e)'),
+                  trailing: RoundIconButton(
+                    icon: Icons.close_rounded,
+                    bg: AppColors.redBg,
+                    fg: AppColors.redFg,
+                    size: 40,
+                    onTap: () => _deleteMember(i),
+                  ),
                 ),
-              ),
-            ),
+            ],
+          ),
 
-            // Bottom button
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-              child: SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: _goToServices,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _members.isEmpty
-                        ? AppColors.secondary200
-                        : AppColors.brand700,
-                    foregroundColor: _members.isEmpty
-                        ? AppColors.secondary400
-                        : Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    textStyle: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 15),
-                  ),
-                  child: Text(l?.tr('onboarding_step5_continue') ?? 'Continuer vers les services'),
-                ),
-              ),
-            ),
-          ],
+        // Add member button
+        OutlineButton(
+          l?.tr('onboarding_step5_add') ?? 'Ajouter un membre',
+          icon: Icons.person_add_alt_1_outlined,
+          onTap: _showAddMemberSheet,
         ),
-      ),
+        if (_isFreePlan)
+          Row(
+            children: [
+              const Icon(Icons.info_outline_rounded,
+                  size: 15, color: AppColors.textMuted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  (l?.tr('onb_team_free_cap_hint') ??
+                          'Jusqu\'à {count} membres sur Free')
+                      .replaceAll(
+                          '{count}', '${PlanConfig.freeTeamMemberCap}'),
+                  style: AppText.body(13,
+                      w: FontWeight.w600, c: AppColors.textMuted),
+                ),
+              ),
+            ],
+          ),
+
+        // Continue — greyed while the team is empty (tap still explains why).
+        PrimaryButton(
+          l?.tr('onboarding_step5_continue') ?? 'Continuer vers les services',
+          icon: Icons.arrow_forward_rounded,
+          color: _members.isEmpty ? AppColors.textDisabled : AppColors.green,
+          onTap: _goToServices,
+        ),
+      ],
     );
   }
 }
@@ -498,14 +376,15 @@ class _OnboardingMemberSheetState extends State<_OnboardingMemberSheet> {
       child: Container(
         decoration: const BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius:
+              BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
           child: Form(
             key: _formKey,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Center(
@@ -513,41 +392,49 @@ class _OnboardingMemberSheetState extends State<_OnboardingMemberSheet> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: AppColors.secondary200,
+                      color: AppColors.border,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
-                Text(
-                  l?.tr('onboarding_step5_sheet_title') ?? 'Ajouter un membre',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        l?.tr('onboarding_step5_sheet_title') ??
+                            'Ajouter un membre',
+                        style: AppText.title(23),
+                      ),
+                    ),
+                    RoundIconButton(
+                      icon: Icons.close_rounded,
+                      bg: AppColors.beige,
+                      size: 40,
+                      onTap: () => Navigator.pop(context),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 20),
-                _label(l?.tr('team_name_label') ?? 'Nom complet *'),
+                const SizedBox(height: 18),
+                FieldLabel(l?.tr('team_name_label') ?? 'Nom complet *'),
                 TextFormField(
                   controller: _nameCtrl,
-                  decoration: _inputDeco('Ex: Sophie Martin'),
+                  style: AppText.body(14.5, w: FontWeight.w600),
+                  decoration: _inputDeco(
+                      l?.tr('onb_member_name_hint') ?? 'Ex: Sophie Martin'),
                   validator: (v) =>
                       v == null || v.trim().isEmpty ? (l?.tr('common_required') ?? 'Requis') : null,
                 ),
                 const SizedBox(height: 14),
-                _label(l?.tr('team_role_label') ?? 'Rôle *'),
-                DropdownButtonFormField<String>(
-                  initialValue: _role,
-                  decoration: _inputDeco(null),
+                FieldLabel(l?.tr('team_role_label') ?? 'Rôle *'),
+                Segmented(
                   items: [
-                    DropdownMenuItem(
-                        value: 'member', child: Text(l?.tr('team_role_member') ?? 'Employé(e)')),
-                    DropdownMenuItem(
-                        value: 'gerant', child: Text(l?.tr('team_role_manager') ?? 'Gérant(e)')),
+                    l?.tr('team_role_member') ?? 'Employé(e)',
+                    l?.tr('team_role_manager') ?? 'Gérant(e)',
                   ],
-                  onChanged: (v) => setState(() {
-                    _role = v ?? 'member';
+                  selected: _role == 'gerant' ? 1 : 0,
+                  onSelect: (i) => setState(() {
+                    _role = i == 1 ? 'gerant' : 'member';
                     if (!_needsPin) {
                       _pinCtrl.clear();
                       _pinConfirmCtrl.clear();
@@ -555,7 +442,8 @@ class _OnboardingMemberSheetState extends State<_OnboardingMemberSheet> {
                   }),
                 ),
                 const SizedBox(height: 14),
-                _label(l?.tr('team_phone_label_create') ?? 'Téléphone WhatsApp *'),
+                FieldLabel(
+                    l?.tr('team_phone_label_create') ?? 'Téléphone WhatsApp *'),
                 CountryPhoneField(
                   initialE164: _phoneE164,
                   hintText: '612345678',
@@ -565,23 +453,24 @@ class _OnboardingMemberSheetState extends State<_OnboardingMemberSheet> {
                   }),
                 ),
                 Padding(
-                  padding: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.only(top: 6),
                   child: Text(
                     _phoneError ??
                         (l?.tr('team_phone_helper_create') ??
                             'On enverra automatiquement le code de connexion par WhatsApp.'),
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 11,
-                      color: _phoneError != null
-                          ? Colors.redAccent
-                          : AppColors.secondary500,
+                    style: AppText.body(
+                      12,
+                      w: FontWeight.w600,
+                      c: _phoneError != null
+                          ? AppColors.redFg
+                          : AppColors.textMuted,
                     ),
                   ),
                 ),
                 // PIN fields only for gérant
                 if (_needsPin) ...[
                   const SizedBox(height: 14),
-                  _label(l?.tr('team_pin_label_new') ?? 'PIN 6 chiffres *'),
+                  FieldLabel(l?.tr('team_pin_label_new') ?? 'PIN 6 chiffres *'),
                   TextFormField(
                     controller: _pinCtrl,
                     obscureText: !_showPin,
@@ -608,7 +497,7 @@ class _OnboardingMemberSheetState extends State<_OnboardingMemberSheet> {
                     },
                   ),
                   const SizedBox(height: 14),
-                  _label(l?.tr('team_pin_confirm_new') ?? 'Confirmer le PIN *'),
+                  FieldLabel(l?.tr('team_pin_confirm_new') ?? 'Confirmer le PIN *'),
                   TextFormField(
                     controller: _pinConfirmCtrl,
                     obscureText: true,
@@ -627,30 +516,12 @@ class _OnboardingMemberSheetState extends State<_OnboardingMemberSheet> {
                     },
                   ),
                 ],
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _saving ? null : _save,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.brand700,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      textStyle: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    child: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                color: Colors.white, strokeWidth: 2),
-                          )
-                        : Text(l?.tr('onboarding_step5_add_button') ?? 'Ajouter le membre'),
-                  ),
+                const SizedBox(height: 22),
+                OnboardingPrimaryButton(
+                  l?.tr('onboarding_step5_add_button') ?? 'Ajouter le membre',
+                  icon: Icons.person_add_alt_1_outlined,
+                  loading: _saving,
+                  onTap: _saving ? null : _save,
                 ),
               ],
             ),
@@ -660,40 +531,16 @@ class _OnboardingMemberSheetState extends State<_OnboardingMemberSheet> {
     );
   }
 
-  Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Text(text,
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.secondary700,
-            )),
-      );
-
   InputDecoration _inputDeco(String? hint) => InputDecoration(
         hintText: hint,
-        hintStyle:
-            const TextStyle(color: AppColors.secondary400, fontSize: 13),
-        filled: true,
-        fillColor: AppColors.secondary50,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:
-              const BorderSide(color: AppColors.brand500, width: 1.5),
-        ),
+        fillColor: AppColors.cream,
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFDC2626)),
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          borderSide: const BorderSide(color: AppColors.redFg),
         ),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          borderSide: const BorderSide(color: AppColors.redFg, width: 2),
+        ),
       );
 }

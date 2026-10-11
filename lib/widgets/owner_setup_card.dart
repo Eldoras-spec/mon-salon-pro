@@ -12,7 +12,9 @@ import '../screens/owner_set_location_screen.dart';
 import '../screens/owner_team_screen.dart';
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../utils/page_transitions.dart';
+import 'ds/ui.dart';
 
 class OwnerSetupCard extends ConsumerStatefulWidget {
   const OwnerSetupCard({super.key});
@@ -50,61 +52,32 @@ class _OwnerSetupCardState extends ConsumerState<OwnerSetupCard> {
     if (tasks.isEmpty) return const SizedBox.shrink();
     final l = AppLocalizations.of(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    return AppCard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Header (tap to collapse/expand)
           InkWell(
             onTap: _toggleCollapsed,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+            borderRadius: BorderRadius.circular(10),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppSpace.minTouch),
               child: Row(
                 children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDBEAFE),
-                      borderRadius: BorderRadius.circular(10),
+                  Expanded(
+                    child: Text(
+                      l?.tr('owner_setup_title') ?? 'Configurer votre salon',
+                      style: AppText.body(17, w: FontWeight.w700),
                     ),
-                    child: const Icon(Icons.rocket_launch_rounded,
-                        color: Color(0xFF2563EB), size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    l?.tr('owner_setup_title') ?? 'Configurer votre salon',
-                    style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.brand950),
                   ),
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2563EB),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${tasks.length}',
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white),
-                    ),
-                  ),
-                  const Spacer(),
+                  CountBadge(tasks.length, bg: AppColors.goldBg, fg: AppColors.goldFg),
+                  const SizedBox(width: 6),
                   Icon(
                     _collapsed
                         ? Icons.keyboard_arrow_down_rounded
                         : Icons.keyboard_arrow_up_rounded,
-                    color: AppColors.secondary500,
+                    color: AppColors.textMuted,
                     size: 22,
                   ),
                 ],
@@ -112,18 +85,8 @@ class _OwnerSetupCardState extends ConsumerState<OwnerSetupCard> {
             ),
           ),
           if (!_collapsed) ...[
-            ...tasks.asMap().entries.map((entry) {
-              final i = entry.key;
-              final task = entry.value;
-              return Column(
-                children: [
-                  if (i > 0)
-                    const Divider(height: 1, indent: 16, endIndent: 16),
-                  _SetupTile(task: task),
-                ],
-              );
-            }),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
+            for (final task in tasks) _SetupTile(task: task),
           ],
         ],
       ),
@@ -139,63 +102,29 @@ class _SetupTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final meta = _meta(task.key, l);
+    // Location is required (a salon must be findable) → not dismissible.
+    final dismissible = task.key != SetupTaskKey.location;
 
-    return InkWell(
+    return ListRow(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      leading: IconTile(meta.icon, bg: meta.bg, fg: meta.fg, size: 38),
+      title: meta.title,
+      subtitle: meta.subtitle,
+      chevron: !dismissible,
       onTap: () => _navigate(context, ref, task.key),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: meta.bg,
-                borderRadius: BorderRadius.circular(10),
+      trailing: dismissible
+          ? TextButton(
+              onPressed: () async {
+                final salon = ref.read(ownerSalonProvider).value;
+                if (salon == null) return;
+                await dismissSetupTask(salon.id, task.key);
+              },
+              child: Text(
+                l?.tr('owner_setup_dismiss') ?? 'Masquer',
+                style: AppText.body(12, w: FontWeight.w700, c: AppColors.textMuted),
               ),
-              child: Icon(meta.icon, color: meta.fg, size: 18),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    meta.title,
-                    style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.brand950),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    meta.subtitle,
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.secondary400),
-                  ),
-                ],
-              ),
-            ),
-            // Location is required (a salon must be findable) → not dismissible.
-            if (task.key != SetupTaskKey.location)
-              IconButton(
-                icon: const Icon(Icons.close_rounded,
-                    size: 16, color: AppColors.secondary300),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(
-                    minWidth: 32, minHeight: 32),
-                tooltip: l?.tr('owner_setup_dismiss') ?? 'Masquer',
-                onPressed: () async {
-                  final salon = ref.read(ownerSalonProvider).value;
-                  if (salon == null) return;
-                  await dismissSetupTask(salon.id, task.key);
-                },
-              ),
-            const Icon(Icons.arrow_forward_ios_rounded,
-                size: 12, color: AppColors.secondary300),
-          ],
-        ),
-      ),
+            )
+          : null,
     );
   }
 
@@ -254,8 +183,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.location:
         return _TileMeta(
           icon: Icons.location_on_outlined,
-          fg: const Color(0xFFDC2626),
-          bg: const Color(0xFFFEE2E2),
+          fg: AppColors.redFg,
+          bg: AppColors.redBg,
           title: l?.tr('owner_setup_location_title') ??
               'Ajoutez la localisation de votre salon',
           subtitle: l?.tr('owner_setup_location_sub') ??
@@ -264,8 +193,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.googleReview:
         return _TileMeta(
           icon: Icons.star_outline_rounded,
-          fg: const Color(0xFFCA8A04),
-          bg: const Color(0xFFFEF9C3),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_google_title') ??
               'Activer les récompenses avis Google',
           subtitle: l?.tr('owner_setup_google_sub') ??
@@ -274,8 +203,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.firstPromo:
         return _TileMeta(
           icon: Icons.local_offer_outlined,
-          fg: const Color(0xFFDB2777),
-          bg: const Color(0xFFFCE7F3),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title:
               l?.tr('owner_setup_promo_title') ?? 'Créer votre première promo',
           subtitle: l?.tr('owner_setup_promo_sub') ??
@@ -284,8 +213,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.firstProduct:
         return _TileMeta(
           icon: Icons.shopping_bag_outlined,
-          fg: const Color(0xFF16A34A),
-          bg: const Color(0xFFDCFCE7),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_product_title') ??
               'Ajouter vos premiers produits',
           subtitle:
@@ -294,8 +223,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.firstPack:
         return _TileMeta(
           icon: Icons.inventory_2_outlined,
-          fg: const Color(0xFF0D9488),
-          bg: const Color(0xFFCCFBF1),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_pack_title') ??
               'Créer votre premier pack',
           subtitle: l?.tr('owner_setup_pack_sub') ??
@@ -304,8 +233,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.salonImages:
         return _TileMeta(
           icon: Icons.photo_library_outlined,
-          fg: const Color(0xFF7C3AED),
-          bg: const Color(0xFFEDE9FE),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_images_title') ??
               'Ajouter des photos de votre salon',
           subtitle: l?.tr('owner_setup_images_sub') ??
@@ -314,8 +243,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.team:
         return _TileMeta(
           icon: Icons.groups_outlined,
-          fg: const Color(0xFF0891B2),
-          bg: const Color(0xFFCFFAFE),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_team_title') ??
               'Ajouter des membres à votre équipe',
           subtitle: l?.tr('owner_setup_team_sub') ??
@@ -324,8 +253,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.loyalty:
         return _TileMeta(
           icon: Icons.card_giftcard_rounded,
-          fg: const Color(0xFFEA580C),
-          bg: const Color(0xFFFFEDD5),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_loyalty_title') ??
               'Activer la fidélité',
           subtitle: l?.tr('owner_setup_loyalty_sub') ??
@@ -334,8 +263,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.smartPromotions:
         return _TileMeta(
           icon: Icons.auto_awesome_rounded,
-          fg: const Color(0xFF6366F1),
-          bg: const Color(0xFFE0E7FF),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_smart_title') ??
               'Activer les Réductions intelligentes',
           subtitle: l?.tr('owner_setup_smart_sub') ??
@@ -344,8 +273,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.classifyEmployees:
         return _TileMeta(
           icon: Icons.leaderboard_outlined,
-          fg: const Color(0xFF0EA5E9),
-          bg: const Color(0xFFE0F2FE),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_classify_title') ??
               'Classez vos employés par prestation',
           subtitle: l?.tr('owner_setup_classify_sub') ??
@@ -354,8 +283,8 @@ class _SetupTile extends ConsumerWidget {
       case SetupTaskKey.beforeAfter:
         return _TileMeta(
           icon: Icons.compare_rounded,
-          fg: const Color(0xFFEC4899),
-          bg: const Color(0xFFFCE7F3),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: l?.tr('owner_setup_before_after_title') ??
               'Ajoutez des photos Avant/Après',
           subtitle: l?.tr('owner_setup_before_after_sub') ??

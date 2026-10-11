@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import '../models/message_model.dart';
 import '../models/salon_model.dart';
 import '../models/team_member_model.dart';
@@ -26,7 +28,12 @@ class ChatScreen extends ConsumerStatefulWidget {
     required this.currentUserId,
     required this.isClient,
     required this.otherPartyName,
+    this.showBack = true,
   });
+
+  /// False when embedded as the detail pane of the tablet master-detail
+  /// (ConversationsScreen) — no back button in the header then.
+  final bool showBack;
 
   /// The deterministic conversation doc ID.
   final String conversationId;
@@ -308,81 +315,87 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       if (after > before) _markRead();
     });
     final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
+    final name = widget.otherPartyName;
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppColors.brand950, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.otherPartyName,
-              style: GoogleFonts.dmSans(
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-                fontSize: 17,
-              ),
-            ),
-          ],
-        ),
-      ),
+      backgroundColor: AppColors.cream,
       body: Column(
         children: [
-          // Messages list
+          // ── Header ──
+          Container(
+            decoration: const BoxDecoration(
+              color: AppColors.cream,
+              border: Border(bottom: BorderSide(color: AppColors.border)),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Row(
+                  children: [
+                    if (widget.showBack) ...[
+                      RoundIconButton(
+                        icon: Icons.chevron_left_rounded,
+                        onTap: () => Navigator.pop(context),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Avatar(
+                      name.isNotEmpty ? name : '?',
+                      size: 40,
+                      serif: true,
+                      initials: name.isNotEmpty ? name[0].toUpperCase() : '?',
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(16, w: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+          // ── Messages list ──
           Expanded(
-            child: Builder(
-              builder: (context) {
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final maxBubble =
+                    constraints.maxWidth * (tablet ? 0.62 : 0.78);
                 final liveAsync =
                     ref.watch(messagesProvider(widget.conversationId));
 
                 return liveAsync.when(
                   loading: () => const Center(
-                    child: CircularProgressIndicator(
-                        color: AppColors.brand600),
+                    child: CircularProgressIndicator(color: AppColors.green),
                   ),
                   error: (e, _) => Center(
                     child: Padding(
                       padding: const EdgeInsets.all(20),
-                      child: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.',
-                          style:
-                              TextStyle(color: AppColors.secondary400)),
+                      child: Text(
+                        l?.tr('common_error_retry') ??
+                            'Une erreur est survenue. Réessayez.',
+                        textAlign: TextAlign.center,
+                        style: AppText.muted(14),
+                      ),
                     ),
                   ),
                   data: (liveMessages) {
                     final messages = [..._olderMessages, ...liveMessages];
 
                     if (messages.isEmpty) {
-                      return Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.chat_bubble_outline_rounded,
-                                size: 48, color: AppColors.secondary200),
-                            const SizedBox(height: 12),
-                            Text(
-                              l?.tr('chat_start_conversation') ??
-                                  'Démarrez la conversation',
-                              style: GoogleFonts.dmSans(
-                                fontSize: 16,
-                                color: AppColors.secondary400,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              l?.tr('chat_start_hint') ??
-                                  'Envoyez un message pour commencer.',
-                              style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.secondary300),
-                            ),
-                          ],
-                        ),
+                      return EmptyState(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        boxed: false,
+                        title: l?.tr('chat_start_conversation') ??
+                            'Démarrez la conversation',
+                        text: l?.tr('chat_start_hint') ??
+                            'Envoyez un message pour commencer.',
                       );
                     }
 
@@ -396,8 +409,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       if (atBottom) {
                         _scrollController.animateTo(
                           pos.maxScrollExtent,
-                          duration:
-                              const Duration(milliseconds: 200),
+                          duration: const Duration(milliseconds: 200),
                           curve: Curves.easeOut,
                         );
                       }
@@ -405,29 +417,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
                     return ListView.builder(
                       controller: _scrollController,
-                      padding:
-                          const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
                       itemCount: messages.length + (_loadingOlder ? 1 : 0),
                       itemBuilder: (context, i) {
                         if (_loadingOlder && i == 0) {
                           return const Padding(
-                            padding:
-                                EdgeInsets.symmetric(vertical: 12),
+                            padding: EdgeInsets.symmetric(vertical: 12),
                             child: Center(
                               child: SizedBox(
                                 width: 20,
                                 height: 20,
                                 child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: AppColors.brand600),
+                                    strokeWidth: 2, color: AppColors.green),
                               ),
                             ),
                           );
                         }
                         final idx = _loadingOlder ? i - 1 : i;
                         final msg = messages[idx];
-                        final isMine =
-                            msg.senderId == widget.currentUserId;
+                        final isMine = msg.senderId == widget.currentUserId;
                         final showDate = idx == 0 ||
                             !_sameDay(messages[idx - 1].sentAt, msg.sentAt);
 
@@ -440,6 +448,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                               conversationId: widget.conversationId,
                               isClient: widget.isClient,
                               currencyCode: _salon?.currency ?? 'MAD',
+                              maxWidth: maxBubble,
                             ),
                           ],
                         );
@@ -451,19 +460,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             ),
           ),
 
-          // Quick replies for owner
-          if (!widget.isClient)
-            _QuickReplyBar(
-              replies: _getQuickReplies(l),
-              onTap: (text) => _send(overrideText: text),
+          // ── Composer: quick replies (owner) + input ──
+          Container(
+            padding: EdgeInsets.only(
+              top: 10,
+              bottom: MediaQuery.of(context).padding.bottom + 12,
             ),
-
-          // Input bar
-          _InputBar(
-            controller: _controller,
-            sending: _sending,
-            onSend: _send,
-            hintText: l?.tr('chat_input_hint') ?? 'Écrivez un message…',
+            decoration: const BoxDecoration(
+              color: AppColors.cream,
+              border: Border(top: BorderSide(color: AppColors.border)),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!widget.isClient) ...[
+                  _QuickReplyBar(
+                    replies: _getQuickReplies(l),
+                    onTap: (text) => _send(overrideText: text),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                _InputBar(
+                  controller: _controller,
+                  sending: _sending,
+                  onSend: _send,
+                  hintText: l?.tr('chat_input_hint') ?? 'Écrivez un message…',
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -484,30 +508,30 @@ class _DateDivider extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final now = DateTime.now();
-    final isToday =
-        date.year == now.year && date.month == now.month && date.day == now.day;
-    final label = isToday
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(date.year, date.month, date.day);
+    final diff = today.difference(day).inDays;
+    final label = diff == 0
         ? (l?.tr('chat_today') ?? "Aujourd'hui")
-        : DateFormat('d MMMM yyyy', Localizations.localeOf(context).languageCode).format(date);
+        : diff == 1
+            ? (l?.tr('notifications_yesterday') ?? 'Hier')
+            : DateFormat('d MMMM yyyy',
+                    Localizations.localeOf(context).languageCode)
+                .format(date);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          const Expanded(child: Divider(color: AppColors.secondary200)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppColors.secondary400,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          const Expanded(child: Divider(color: AppColors.secondary200)),
-        ],
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: AppColors.beigeDark,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          label,
+          style: AppText.body(11.5,
+              w: FontWeight.w700, c: AppColors.secondary600),
+        ),
       ),
     );
   }
@@ -521,6 +545,7 @@ class _MessageBubble extends StatefulWidget {
     required this.isMine,
     required this.conversationId,
     required this.isClient,
+    required this.maxWidth,
     this.currencyCode = 'MAD',
   });
   final MessageModel message;
@@ -528,6 +553,7 @@ class _MessageBubble extends StatefulWidget {
   final String conversationId;
   final bool isClient;
   final String currencyCode;
+  final double maxWidth;
 
   @override
   State<_MessageBubble> createState() => _MessageBubbleState();
@@ -541,173 +567,253 @@ class _MessageBubbleState extends State<_MessageBubble> {
 
   String get _status => _localStatus ?? message.customRequestStatus ?? 'pending';
 
+  BorderRadius _bubbleRadius(bool out) => BorderRadius.only(
+        topLeft: const Radius.circular(18),
+        topRight: const Radius.circular(18),
+        bottomLeft: Radius.circular(out ? 18 : 6),
+        bottomRight: Radius.circular(out ? 6 : 18),
+      );
+
+  Widget _image() => ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Image.network(
+          message.imageUrl!,
+          width: double.infinity,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => Container(
+            height: 110,
+            color: AppColors.beige,
+            alignment: Alignment.center,
+            child: const Icon(Icons.broken_image_outlined,
+                color: AppColors.textDisabled),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final timeStr = DateFormat('HH:mm').format(message.sentAt);
 
+    // Automatic reply (bot / Zayna): shown on the salon's side with an
+    // "auto reply" pill above the bubble.
     if (_isBot) {
-      return Container(
-        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 24),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppColors.brand50,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.brand100),
-        ),
-        child: Column(
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
+      final out = !widget.isClient;
+      return Align(
+        alignment: out ? Alignment.centerRight : Alignment.centerLeft,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: widget.maxWidth),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              crossAxisAlignment:
+                  out ? CrossAxisAlignment.end : CrossAxisAlignment.start,
               children: [
-                Icon(Icons.smart_toy_outlined, size: 14, color: AppColors.brand600),
-                const SizedBox(width: 6),
-                Text(l?.tr('chat_auto_reply') ?? 'Réponse automatique',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.brand600)),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Pill(
+                    l?.tr('chat_auto_reply') ?? 'Réponse automatique',
+                    icon: Icons.auto_awesome,
+                    bg: AppColors.greenDark,
+                    fg: AppColors.greenMint,
+                    height: 20,
+                  ),
+                ),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: out ? AppColors.green : Colors.white,
+                    borderRadius: _bubbleRadius(out),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(message.text,
+                          style: AppText.body(14,
+                              c: out ? Colors.white : AppColors.greenDeep,
+                              h: 1.45)),
+                      const SizedBox(height: 4),
+                      Text(timeStr,
+                          style: AppText.body(10.5,
+                              w: FontWeight.w600,
+                              c: out ? Colors.white70 : AppColors.textMuted)),
+                    ],
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(message.text, textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppColors.brand950, height: 1.5)),
-            const SizedBox(height: 6),
-            Text(timeStr, style: const TextStyle(fontSize: 10, color: AppColors.secondary400)),
-          ],
+          ),
         ),
       );
+    }
+
+    if (message.type == 'custom_request') {
+      return _customRequestCard(l, timeStr);
     }
 
     return Align(
       alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+        constraints: BoxConstraints(maxWidth: widget.maxWidth),
         child: Container(
-          margin: EdgeInsets.only(top: 3, bottom: 3, left: isMine ? 48 : 0, right: isMine ? 0 : 48),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: isMine ? AppColors.brand700 : Colors.white,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(16), topRight: const Radius.circular(16),
-              bottomLeft: isMine ? const Radius.circular(16) : const Radius.circular(4),
-              bottomRight: isMine ? const Radius.circular(4) : const Radius.circular(16),
-            ),
-            boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 6, offset: const Offset(0, 2))],
+            color: isMine ? AppColors.green : Colors.white,
+            borderRadius: _bubbleRadius(isMine),
           ),
           child: Column(
-            crossAxisAlignment: isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               // Image
               if (message.imageUrl != null && message.imageUrl!.isNotEmpty) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.network(message.imageUrl!, width: 200, fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(width: 200, height: 100, color: AppColors.secondary100,
-                      child: const Icon(Icons.broken_image_outlined, color: AppColors.secondary300))),
-                ),
+                _image(),
                 const SizedBox(height: 6),
-              ],
-              // Custom request badge
-              if (message.type == 'custom_request') ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isMine ? Colors.white.withValues(alpha: 0.15) : AppColors.brand50,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.brush_outlined, size: 12, color: isMine ? Colors.white70 : AppColors.brand600),
-                      const SizedBox(width: 4),
-                      Text(l?.tr('chat_custom_request') ?? 'Demande personnalisée',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
-                          color: isMine ? Colors.white70 : AppColors.brand600)),
-                    ],
-                  ),
-                ),
-                if (message.clientPhone != null && message.clientPhone!.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.phone_outlined, size: 12, color: isMine ? Colors.white70 : AppColors.brand600),
-                    const SizedBox(width: 4),
-                    Text('📞 ${message.clientPhone!}',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
-                        color: isMine ? Colors.white70 : AppColors.brand600)),
-                  ]),
-                ],
-                const SizedBox(height: 6),
-              ],
-              // Custom request status (if already responded)
-              if (message.type == 'custom_request' && _status != 'pending') ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  margin: const EdgeInsets.only(bottom: 6),
-                  decoration: BoxDecoration(
-                    color: _status == 'approved' ? const Color(0xFFF0FDF4) : const Color(0xFFFEF2F2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(_status == 'approved' ? Icons.check_circle : Icons.cancel, size: 14,
-                          color: _status == 'approved' ? const Color(0xFF16A34A) : const Color(0xFFDC2626)),
-                        const SizedBox(width: 4),
-                        Text(_status == 'approved' ? (l?.tr('chat_request_approved') ?? 'Accepté') : (l?.tr('chat_request_rejected') ?? 'Refusé'),
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-                            color: _status == 'approved' ? const Color(0xFF16A34A) : const Color(0xFFDC2626))),
-                      ]),
-                      if (message.proposedPrice != null) ...[
-                        const SizedBox(height: 4),
-                        Text('${CurrencyHelper.format(message.proposedPrice!, widget.currencyCode)} · ${message.proposedDuration ?? 30} min',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.brand950)),
-                      ],
-                    ],
-                  ),
-                ),
               ],
               // Text
               if (message.text.isNotEmpty)
-                Text(message.text, style: TextStyle(fontSize: 14, color: isMine ? Colors.white : AppColors.brand950, height: 1.4)),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: 1,
+                  child: Text(message.text,
+                      style: AppText.body(14,
+                          c: isMine ? Colors.white : AppColors.greenDeep,
+                          h: 1.45)),
+                ),
               const SizedBox(height: 4),
-              Text(timeStr, style: TextStyle(fontSize: 10, color: isMine ? Colors.white.withValues(alpha: 0.7) : AppColors.secondary400)),
+              Text(timeStr,
+                  style: AppText.body(10.5,
+                      w: FontWeight.w600,
+                      c: isMine ? Colors.white70 : AppColors.textMuted)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-              // Accept/Reject buttons for owner on pending custom requests
-              if (message.type == 'custom_request' && _status == 'pending' && !widget.isClient) ...[
-                const SizedBox(height: 8),
+  /// "Demande personnalisée" card: photo, description, status pill and —
+  /// for the owner on a pending request — Refuser / Accepter.
+  Widget _customRequestCard(AppLocalizations? l, String timeStr) {
+    final width = widget.maxWidth.clamp(0.0, 360.0);
+    final Widget statusPill = switch (_status) {
+      'approved' => Pill(l?.tr('chat_request_approved') ?? 'Accepté',
+          icon: Icons.check_circle,
+          bg: AppColors.greenLight,
+          fg: AppColors.greenOk,
+          height: 22),
+      'rejected' => Pill(l?.tr('chat_request_rejected') ?? 'Refusé',
+          icon: Icons.cancel,
+          bg: AppColors.redBg,
+          fg: AppColors.redFg,
+          height: 22),
+      _ => Pill(l?.tr('chat_request_pending') ?? 'En attente',
+          bg: AppColors.amberBg, fg: AppColors.amberFg, height: 22),
+    };
+
+    return Align(
+      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: SizedBox(
+          width: width,
+          child: AppCard(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
                 Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    SizedBox(
-                      height: 32,
-                      child: ElevatedButton.icon(
-                        onPressed: () => _showApproveDialog(l),
-                        icon: const Icon(Icons.check, size: 14),
-                        label: Text(l?.tr('chat_accept') ?? 'Accepter', style: const TextStyle(fontSize: 12)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
+                    const Icon(Icons.brush_outlined,
+                        size: 14, color: AppColors.green),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        (l?.tr('chat_custom_request') ??
+                                'Demande personnalisée')
+                            .toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.label().copyWith(fontSize: 11),
                       ),
                     ),
                     const SizedBox(width: 6),
-                    SizedBox(
-                      height: 32,
-                      child: OutlinedButton(
-                        onPressed: () => _rejectRequest(l),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFFDC2626),
-                          side: const BorderSide(color: Color(0xFFDC2626)),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                        child: Text(l?.tr('chat_reject') ?? 'Refuser', style: const TextStyle(fontSize: 12)),
-                      ),
-                    ),
+                    statusPill,
                   ],
                 ),
+                if (message.imageUrl != null &&
+                    message.imageUrl!.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  _image(),
+                ],
+                if (message.clientPhone != null &&
+                    message.clientPhone!.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    const Icon(Icons.phone_outlined,
+                        size: 14, color: AppColors.green),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(message.clientPhone!,
+                          style: AppText.body(12.5,
+                              w: FontWeight.w700, c: AppColors.green)),
+                    ),
+                  ]),
+                ],
+                if (message.text.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(message.text, style: AppText.body(13.5, h: 1.45)),
+                ],
+                // Already answered: proposed price · duration
+                if (_status != 'pending' && message.proposedPrice != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.beige,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '${CurrencyHelper.format(message.proposedPrice!, widget.currencyCode)} · ${message.proposedDuration ?? 30} min',
+                      style: AppText.body(13, w: FontWeight.w700),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(timeStr,
+                      style: AppText.body(10.5,
+                          w: FontWeight.w600, c: AppColors.textMuted)),
+                ),
+                // Accept/Reject buttons for owner on pending custom requests
+                if (_status == 'pending' && !widget.isClient) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DangerButton(
+                          l?.tr('chat_reject') ?? 'Refuser',
+                          height: 42,
+                          onTap: () => _rejectRequest(l),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: PrimaryButton(
+                          l?.tr('chat_accept') ?? 'Accepter',
+                          icon: Icons.check,
+                          height: 42,
+                          onTap: () => _showApproveDialog(l),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -733,94 +839,92 @@ class _MessageBubbleState extends State<_MessageBubble> {
     TeamMemberModel? selectedMember;
 
     if (!mounted) return;
-    showDialog(
-      context: context,
+    showAdaptiveSheet(
+      context,
+      title: l?.tr('chat_approve_title') ?? 'Créer la prestation',
+      heightFactor: .85,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(l?.tr('chat_approve_title') ?? 'Créer la prestation'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+        builder: (ctx, setDialogState) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppField(
+              controller: nameCtrl,
+              label: l?.tr('chat_approve_name') ?? 'Nom de la prestation',
+              hint: l?.tr('chat_approve_name_hint') ??
+                  'Ex: Coupe dégradé personnalisée',
+            ),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: l?.tr('chat_approve_name') ?? 'Nom de la prestation',
-                    hintText: l?.tr('chat_approve_name_hint') ?? 'Ex: Coupe dégradé personnalisée',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                Expanded(
+                  child: AppField(
+                    controller: priceCtrl,
+                    keyboard: TextInputType.number,
+                    label: l?.tr('chat_approve_price') ??
+                        'Prix (${widget.currencyCode})',
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: priceCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: l?.tr('chat_approve_price') ?? 'Prix (${widget.currencyCode})',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AppField(
+                    controller: durationCtrl,
+                    keyboard: TextInputType.number,
+                    label: l?.tr('chat_approve_duration') ?? 'Durée (min)',
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: durationCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: l?.tr('chat_approve_duration') ?? 'Durée (min)',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-                if (teamMembers.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      l?.tr('chat_approve_assign') ?? 'Assigner à',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.secondary600),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: teamMembers.map((m) {
-                      final isSelected = selectedMember?.id == m.id;
-                      return GestureDetector(
-                        onTap: () => setDialogState(() {
-                          selectedMember = isSelected ? null : m;
-                        }),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: isSelected ? AppColors.brand50 : Colors.white,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: isSelected ? AppColors.brand500 : AppColors.secondary200,
-                              width: isSelected ? 2 : 1,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              MemberAvatar(name: m.name, photoUrl: m.photoUrl, radius: 14),
-                              const SizedBox(width: 8),
-                              Text(m.name, style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                                color: isSelected ? AppColors.brand700 : AppColors.brand950,
-                              )),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ],
               ],
             ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l?.tr('common_cancel') ?? 'Annuler')),
-            ElevatedButton(
-              onPressed: () async {
+            if (teamMembers.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              FieldLabel(l?.tr('chat_approve_assign') ?? 'Assigner à'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: teamMembers.map((m) {
+                  final isSelected = selectedMember?.id == m.id;
+                  return Material(
+                    color: isSelected ? AppColors.greenLight : Colors.white,
+                    shape: StadiumBorder(
+                      side: BorderSide(
+                        color: isSelected ? AppColors.green : AppColors.border,
+                        width: isSelected ? 2 : 1,
+                      ),
+                    ),
+                    child: InkWell(
+                      customBorder: const StadiumBorder(),
+                      onTap: () => setDialogState(() {
+                        selectedMember = isSelected ? null : m;
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(5, 5, 14, 5),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            MemberAvatar(
+                                name: m.name, photoUrl: m.photoUrl, radius: 14),
+                            const SizedBox(width: 8),
+                            Text(m.name,
+                                style: AppText.body(13,
+                                    w: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    c: isSelected
+                                        ? AppColors.greenOk
+                                        : AppColors.greenDeep)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+            const SizedBox(height: 20),
+            PrimaryButton(
+              l?.tr('chat_approve_confirm') ?? 'Confirmer',
+              onTap: () async {
                 final name = nameCtrl.text.trim();
                 final price = double.tryParse(priceCtrl.text.trim());
                 final duration = int.tryParse(durationCtrl.text.trim()) ?? 30;
@@ -829,8 +933,11 @@ class _MessageBubbleState extends State<_MessageBubble> {
                 Navigator.pop(ctx);
                 await _approveRequest(name.isEmpty ? null : name, price, duration, assignedMember: selectedMember);
               },
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.brand600),
-              child: Text(l?.tr('chat_approve_confirm') ?? 'Confirmer', style: const TextStyle(color: Colors.white)),
+            ),
+            const SizedBox(height: 8),
+            SoftButton(
+              l?.tr('common_cancel') ?? 'Annuler',
+              onTap: () => Navigator.pop(ctx),
             ),
           ],
         ),
@@ -915,39 +1022,32 @@ class _QuickReplyBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.only(top: 8, bottom: 4),
-      child: SingleChildScrollView(
+    return SizedBox(
+      height: 36,
+      child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: replies.map((r) {
-            return Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: GestureDetector(
-                onTap: () => onTap(r['text']!),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: AppColors.brand50,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.brand200),
-                  ),
-                  child: Text(
-                    r['label']!,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.brand600,
-                    ),
-                  ),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: replies.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, i) {
+          final r = replies[i];
+          return Material(
+            color: Colors.white,
+            shape: const StadiumBorder(
+                side: BorderSide(color: AppColors.secondary300)),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: () => onTap(r['text']!),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Center(
+                  child: Text(r['label']!,
+                      style: AppText.body(12.5, w: FontWeight.w700)),
                 ),
               ),
-            );
-          }).toList(),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -969,15 +1069,14 @@ class _InputBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.white,
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 12,
-        top: 10,
-        bottom: MediaQuery.of(context).padding.bottom + 10,
-      ),
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(23),
+      borderSide: const BorderSide(color: AppColors.border),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
             child: TextField(
@@ -985,55 +1084,41 @@ class _InputBar extends StatelessWidget {
               maxLines: 4,
               minLines: 1,
               textCapitalization: TextCapitalization.sentences,
-              style: const TextStyle(
-                  fontSize: 14, color: AppColors.secondary800),
+              style: AppText.body(14.5, w: FontWeight.w500),
               decoration: InputDecoration(
                 hintText: hintText,
-                hintStyle: const TextStyle(
-                    color: AppColors.secondary400, fontSize: 14),
                 filled: true,
-                fillColor: AppColors.secondary50,
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide:
-                      const BorderSide(color: AppColors.secondary200),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: const BorderSide(
-                      color: AppColors.brand400, width: 1.5),
-                ),
+                fillColor: Colors.white,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                border: fieldBorder,
+                enabledBorder: fieldBorder,
+                focusedBorder: fieldBorder.copyWith(
+                    borderSide:
+                        const BorderSide(color: AppColors.green, width: 1.5)),
               ),
               onSubmitted: (_) => onSend(),
             ),
           ),
-          const SizedBox(width: 10),
-          GestureDetector(
-            onTap: sending ? null : onSend,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: sending
-                    ? AppColors.secondary200
-                    : AppColors.brand700,
-                shape: BoxShape.circle,
+          const SizedBox(width: 8),
+          Material(
+            color: sending ? AppColors.secondary300 : AppColors.green,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: sending ? null : onSend,
+              child: SizedBox(
+                width: 46,
+                height: 46,
+                child: sending
+                    ? const Padding(
+                        padding: EdgeInsets.all(13),
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_rounded,
+                        color: Colors.white, size: 20),
               ),
-              child: sending
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2),
-                    )
-                  : const Icon(Icons.send_rounded,
-                      color: Colors.white, size: 20),
             ),
           ),
         ],

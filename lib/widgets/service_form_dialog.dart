@@ -1,8 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:video_thumbnail/video_thumbnail.dart' as vt;
@@ -10,8 +10,11 @@ import 'package:video_thumbnail/video_thumbnail.dart' as vt;
 import '../services/database_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_constants.dart';
+import '../theme/app_theme.dart';
 import '../models/team_member_model.dart';
 import '../services/app_localizations.dart';
+import 'ds/responsive.dart';
+import 'ds/ui.dart';
 import 'member_avatar.dart';
 import 'service_options_tutorial_dialog.dart';
 import '../utils/currency_helper.dart';
@@ -48,6 +51,33 @@ class ServiceFormDialog extends StatefulWidget {
   final bool isPremium;
   final int galleryStorageUsed;
   final String currency;
+
+  /// Opens [form] full screen on phone, or as a centered dialog
+  /// (max 600 px) on tablet. Callers build the form with the same params
+  /// as before; only the presentation changes.
+  static Future<void> open(BuildContext context, ServiceFormDialog form) {
+    if (!isTablet(context)) {
+      return Navigator.push(context, MaterialPageRoute(builder: (_) => form));
+    }
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        final h = MediaQuery.sizeOf(ctx).height;
+        return Dialog(
+          insetPadding: const EdgeInsets.all(24),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: SizedBox(
+              height: math.min(860.0, h * 0.9),
+              // Own messenger so validation snackbars show inside the dialog.
+              child: ScaffoldMessenger(child: form),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   @override
   State<ServiceFormDialog> createState() => _ServiceFormDialogState();
@@ -191,305 +221,297 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final isEdit = widget.existing != null;
+    // Rendered inside a centered dialog (tablet) vs. pushed full screen.
+    final inDialog = ModalRoute.of(context) is DialogRoute;
+    final title = isEdit
+        ? (l?.tr('salon_service_form_edit') ?? 'Modifier le service')
+        : (l?.tr('salon_service_form_new') ?? 'Nouveau service');
 
     return Scaffold(
-        backgroundColor: Colors.white,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          elevation: 0,
-          scrolledUnderElevation: 1,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back, color: AppColors.brand950),
-            onPressed: () => Navigator.pop(context),
-          ),
-          title: Text(
-            isEdit
-                ? (l?.tr('salon_service_form_edit') ?? 'Modifier le service')
-                : (l?.tr('salon_service_form_new') ?? 'Nouveau service'),
-            style: GoogleFonts.dmSans(
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-              fontSize: 18,
-            ),
-          ),
-          centerTitle: false,
-        ),
-        body: Column(
-          children: [
-            // Content
-            Expanded(
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Name
-                    _label(l?.tr('salon_service_form_name') ?? 'Nom du service *'),
-                    const SizedBox(height: 6),
-                    _field(_nameCtrl, l?.tr('salon_service_form_name_hint') ?? 'ex. Coupe & Brushing'),
-                    const SizedBox(height: 14),
-
-                    // Category
-                    _label(l?.tr('salon_service_form_category') ?? 'Catégorie *'),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: AppColors.secondary300),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          isExpanded: true,
-                          value: _category,
-                          items: AppConstants.categoryNamesFor(widget.salonType)
-                              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                              .toList(),
-                          onChanged: (val) {
-                            if (val != null) setState(() => _category = val);
-                          },
+        backgroundColor: AppColors.cream,
+        body: SafeArea(
+          top: !inDialog,
+          bottom: false,
+          child: Column(
+            children: [
+              // Header
+              Padding(
+                padding: EdgeInsets.fromLTRB(inDialog ? 24 : 20, inDialog ? 20 : 10, inDialog ? 20 : 20, 6),
+                child: inDialog
+                    ? Row(children: [
+                        Expanded(child: Text(title, style: AppText.title(23))),
+                        RoundIconButton(
+                          icon: Icons.close_rounded,
+                          bg: AppColors.beige,
+                          size: 40,
+                          onTap: () => Navigator.pop(context),
                         ),
+                      ])
+                    : MaxWidth(
+                        width: 680,
+                        child: ScreenTitle(title, onBack: () => Navigator.pop(context)),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    // Duration + Price row
-                    Row(
+              ),
+              // Content
+              Expanded(
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  padding: EdgeInsets.fromLTRB(inDialog ? 24 : 20, 10, inDialog ? 24 : 20, 16),
+                  child: MaxWidth(
+                    width: 680,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _label(l?.tr('salon_service_form_duration') ?? 'Durée *'),
-                              const SizedBox(height: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12),
-                                decoration: BoxDecoration(
-                                  border: Border.all(color: AppColors.secondary300),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: DropdownButtonHideUnderline(
-                                  child: DropdownButton<int>(
-                                    isExpanded: true,
-                                    value: _duration,
-                                    // Always include the current `_duration` in
-                                    // the item set. A complex/gallery service can
-                                    // legitimately have a base duration of 0 (the
-                                    // duration comes from its options), and other
-                                    // surfaces (desktop, web) can store arbitrary
-                                    // values. Without this guard, a value absent
-                                    // from the fixed list (e.g. 0) makes the
-                                    // DropdownButton assert "exactly one item with
-                                    // value: X" and crash the form (red screen).
-                                    items: (<int>{15, 30, 45, 60, 90, 120, 150, 180, 240, _duration}
-                                            .toList()
-                                          ..sort())
-                                        .map((d) => DropdownMenuItem(value: d, child: Text('$d min')))
-                                        .toList(),
-                                    onChanged: (val) {
-                                      if (val != null) setState(() => _duration = val);
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                        // Name
+                        AppField(
+                          label: _stripStar(l?.tr('salon_service_form_name') ?? 'Nom du service *'),
+                          required: true,
+                          controller: _nameCtrl,
+                          hint: l?.tr('salon_service_form_name_hint') ?? 'ex. Coupe & Brushing',
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _label(l?.tr('salon_service_form_price') ?? 'Prix (${CurrencyHelper.symbol(widget.currency)})'),
-                              const SizedBox(height: 6),
-                              _field(_priceCtrl, '0', keyboardType: const TextInputType.numberWithOptions(decimal: true)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
+                        const SizedBox(height: 16),
 
-                    // Description
-                    _label(l?.tr('salon_service_form_description') ?? 'Description'),
-                    const SizedBox(height: 6),
-                    _field(_descCtrl, l?.tr('salon_service_form_description_hint') ?? 'Description optionnelle…', maxLines: 2),
-                    const SizedBox(height: 14),
-
-                    // Online card payment (Stripe Connect) — visible only
-                    // when the salon has an active connected account.
-                    _buildPaymentSection(l),
-
-                    // Complex service toggle
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: _isComplex ? AppColors.brand400 : AppColors.secondary200),
-                        borderRadius: BorderRadius.circular(10),
-                        color: _isComplex ? AppColors.brand50 : Colors.white,
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.account_tree_outlined, size: 18, color: AppColors.brand600),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              l?.tr('salon_service_complex') ?? 'Service avec options',
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.brand950),
-                            ),
-                          ),
-                          Switch(
-                            value: _isComplex,
-                            onChanged: (v) {
-                              setState(() {
-                                _isComplex = v;
-                                if (v && _optionSteps.isEmpty) _addOptionStep();
-                              });
-                              if (v) {
-                                ServiceOptionsTutorialDialog.showIfNeeded(context);
-                              }
+                        // Category
+                        FieldLabel(_stripStar(l?.tr('salon_service_form_category') ?? 'Catégorie *'), required: true),
+                        _dropdownBox(
+                          DropdownButton<String>(
+                            isExpanded: true,
+                            value: _category,
+                            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textMuted),
+                            style: AppText.body(14.5, w: FontWeight.w600),
+                            borderRadius: BorderRadius.circular(AppRadius.field),
+                            items: AppConstants.categoryNamesFor(widget.salonType)
+                                .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) setState(() => _category = val);
                             },
-                            activeColor: AppColors.brand600,
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
+                        const SizedBox(height: 16),
 
-                    // Option builder
-                    if (_isComplex) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        l?.tr('salon_service_complex_hint') ?? 'Le client choisira parmi les options. Chaque option peut modifier le prix et la durée.',
-                        style: const TextStyle(fontSize: 11, color: AppColors.secondary400),
-                      ),
-                      const SizedBox(height: 8),
-                      ..._buildOptionSteps(l),
-                      const SizedBox(height: 8),
-                      GestureDetector(
-                        onTap: () => setState(() {
-                          final newId = 'step_${DateTime.now().millisecondsSinceEpoch}';
-                          _optionSteps.add({'id': newId, 'label': '', 'choices': []});
-                        }),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        // Duration + Price row
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(Icons.add, size: 16, color: AppColors.brand600),
-                            const SizedBox(width: 6),
-                            Text(
-                              l?.tr('salon_service_add_step') ?? 'Ajouter une étape',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.brand600),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 14),
-
-                    // Member assignment
-                    if (widget.teamMembers.isNotEmpty) ...[
-                      SizedBox(key: _memberSectionKey, height: 0),
-                      _label(l?.tr('salon_service_form_assigned') ?? 'Réalisé par *'),
-                      const SizedBox(height: 2),
-                      Text(
-                        l?.tr('salon_service_form_assigned_hint') ?? 'Sélectionnez tous les employés capables de réaliser ce service',
-                        style: const TextStyle(fontSize: 11, color: AppColors.secondary400),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: widget.teamMembers.map((m) {
-                          final isSelected = _selectedMembers.contains(m.name);
-                          return GestureDetector(
-                            onTap: () {
-                              setState(() {
-                                if (isSelected) {
-                                  _selectedMembers.remove(m.name);
-                                } else {
-                                  _selectedMembers.add(m.name);
-                                }
-                                _memberError = null;
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: isSelected ? AppColors.brand100 : Colors.white,
-                                border: Border.all(
-                                  color: isSelected ? AppColors.brand400 : AppColors.secondary200,
-                                ),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  isSelected
-                                      ? const CircleAvatar(
-                                          radius: 10,
-                                          backgroundColor: AppColors.brand500,
-                                          child: Icon(Icons.check, size: 10, color: Colors.white),
-                                        )
-                                      : MemberAvatar(
-                                          name: m.name,
-                                          photoUrl: m.photoUrl,
-                                          radius: 10,
-                                        ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    m.name,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                                      color: isSelected ? AppColors.brand700 : AppColors.secondary600,
+                                  FieldLabel(_stripStar(l?.tr('salon_service_form_duration') ?? 'Durée *'), required: true),
+                                  _dropdownBox(
+                                    DropdownButton<int>(
+                                      isExpanded: true,
+                                      value: _duration,
+                                      icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textMuted),
+                                      style: AppText.body(14.5, w: FontWeight.w600),
+                                      borderRadius: BorderRadius.circular(AppRadius.field),
+                                      // Always include the current `_duration` in
+                                      // the item set. A complex/gallery service can
+                                      // legitimately have a base duration of 0 (the
+                                      // duration comes from its options), and other
+                                      // surfaces (desktop, web) can store arbitrary
+                                      // values. Without this guard, a value absent
+                                      // from the fixed list (e.g. 0) makes the
+                                      // DropdownButton assert "exactly one item with
+                                      // value: X" and crash the form (red screen).
+                                      items: (<int>{15, 30, 45, 60, 90, 120, 150, 180, 240, _duration}
+                                              .toList()
+                                            ..sort())
+                                          .map((d) => DropdownMenuItem(value: d, child: Text('$d min')))
+                                          .toList(),
+                                      onChanged: (val) {
+                                        if (val != null) setState(() => _duration = val);
+                                      },
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                          );
-                        }).toList(),
-                      ),
-                      if (_memberError != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          _memberError!,
-                          style: const TextStyle(fontSize: 12, color: Color(0xFFDC2626)),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: AppField(
+                                label: l?.tr('salon_service_form_price') ?? 'Prix (${CurrencyHelper.symbol(widget.currency)})',
+                                controller: _priceCtrl,
+                                hint: '0',
+                                keyboard: const TextInputType.numberWithOptions(decimal: true),
+                                suffix: Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Text(
+                                    CurrencyHelper.symbol(widget.currency),
+                                    style: AppText.body(14, w: FontWeight.w700, c: AppColors.textMuted),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-            ),
+                        const SizedBox(height: 16),
 
-            // Bottom action bar
-            Container(
-              padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + MediaQuery.of(context).padding.bottom),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                border: Border(top: BorderSide(color: AppColors.secondary200)),
-              ),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _submit,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.brand600,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        // Description
+                        AppField(
+                          label: l?.tr('salon_service_form_description') ?? 'Description',
+                          controller: _descCtrl,
+                          hint: l?.tr('salon_service_form_description_hint') ?? 'Description optionnelle…',
+                          maxLines: 3,
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Member assignment
+                        if (widget.teamMembers.isNotEmpty) ...[
+                          SizedBox(key: _memberSectionKey, height: 0),
+                          FieldLabel(_stripStar(l?.tr('salon_service_form_assigned') ?? 'Réalisé par *'), required: true),
+                          Transform.translate(
+                            offset: const Offset(0, -4),
+                            child: Text(
+                              l?.tr('salon_service_form_assigned_hint') ?? 'Sélectionnez tous les employés capables de réaliser ce service',
+                              style: AppText.muted(12),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: widget.teamMembers.map((m) {
+                              final isSelected = _selectedMembers.contains(m.name);
+                              return AppChip(
+                                m.name,
+                                active: isSelected,
+                                leading: isSelected
+                                    ? Container(
+                                        width: 28,
+                                        height: 28,
+                                        decoration: const BoxDecoration(color: AppColors.green, shape: BoxShape.circle),
+                                        child: const Icon(Icons.check_rounded, size: 16, color: Colors.white),
+                                      )
+                                    : MemberAvatar(
+                                        name: m.name,
+                                        photoUrl: m.photoUrl,
+                                        radius: 14,
+                                        fontSize: 10.5,
+                                      ),
+                                onTap: () {
+                                  setState(() {
+                                    if (isSelected) {
+                                      _selectedMembers.remove(m.name);
+                                    } else {
+                                      _selectedMembers.add(m.name);
+                                    }
+                                    _memberError = null;
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                          if (_memberError != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _memberError!,
+                              style: AppText.body(12.5, w: FontWeight.w600, c: AppColors.redFg),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                        ],
+
+                        // Complex service (options) card
+                        AppCard(
+                          padding: const EdgeInsets.all(14),
+                          border: _isComplex ? AppColors.greenLight : null,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  const IconTile(Icons.account_tree_outlined, bg: AppColors.greenSoft, fg: AppColors.green, size: 36, radius: 11),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      l?.tr('salon_service_complex') ?? 'Service avec options',
+                                      style: AppText.body(14.5, w: FontWeight.w700),
+                                    ),
+                                  ),
+                                  AppToggle(
+                                    value: _isComplex,
+                                    onChanged: (v) {
+                                      setState(() {
+                                        _isComplex = v;
+                                        if (v && _optionSteps.isEmpty) _addOptionStep();
+                                      });
+                                      if (v) {
+                                        ServiceOptionsTutorialDialog.showIfNeeded(context);
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                              // Option builder
+                              if (_isComplex) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  l?.tr('salon_service_complex_hint') ?? 'Le client choisira parmi les options. Chaque option peut modifier le prix et la durée.',
+                                  style: AppText.muted(12.5),
+                                ),
+                                const SizedBox(height: 12),
+                                ..._buildOptionSteps(l),
+                                const SizedBox(height: 2),
+                                SoftButton(
+                                  l?.tr('salon_service_add_step') ?? 'Ajouter une étape',
+                                  icon: Icons.add_rounded,
+                                  height: 44,
+                                  onTap: () => setState(() {
+                                    final newId = 'step_${DateTime.now().millisecondsSinceEpoch}';
+                                    _optionSteps.add({'id': newId, 'label': '', 'choices': []});
+                                  }),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Online card payment (Stripe Connect) — visible only
+                        // when the salon has an active connected account.
+                        _buildPaymentSection(l),
+                      ],
+                    ),
                   ),
-                  child: Text(isEdit ? (l?.tr('common_save') ?? 'Enregistrer') : (l?.tr('common_add') ?? 'Ajouter'),
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
                 ),
               ),
-            ),
-          ],
+
+              // Bottom action bar
+              Container(
+                padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + (inDialog ? 4 : MediaQuery.of(context).padding.bottom)),
+                decoration: const BoxDecoration(
+                  color: AppColors.white,
+                  border: Border(top: BorderSide(color: AppColors.divider)),
+                ),
+                child: MaxWidth(
+                  width: 680,
+                  child: PrimaryButton(
+                    isEdit ? (l?.tr('common_save') ?? 'Enregistrer') : (l?.tr('common_add') ?? 'Ajouter'),
+                    height: 52,
+                    onTap: _submit,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
     );
   }
+
+  /// Field-styled container around a [DropdownButton] (same look as AppField).
+  Widget _dropdownBox(Widget dropdown) => Container(
+        height: 52,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: DropdownButtonHideUnderline(child: dropdown),
+      );
 
   // ── Online card payment section (Stripe Connect) ───────────────
 
@@ -511,17 +533,11 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
           return const SizedBox.shrink();
         }
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _label(l?.tr('payment.section_label') ?? 'Paiement en ligne'),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              decoration: BoxDecoration(
-                border: Border.all(color: AppColors.secondary200),
-                borderRadius: BorderRadius.circular(10),
-                color: Colors.white,
-              ),
+            FieldLabel(l?.tr('payment.section_label') ?? 'Paiement en ligne'),
+            AppCard(
+              padding: const EdgeInsets.all(8),
               child: Column(
                 children: [
                   _paymentRadio(
@@ -547,13 +563,19 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
               ),
             ),
             if (_paymentMode == 'percentage') ...[
-              const SizedBox(height: 10),
-              _label(l?.tr('payment.percentage_label') ?? 'Pourcentage (%)'),
-              const SizedBox(height: 6),
-              _field(_paymentValueCtrl, '20',
-                  keyboardType: TextInputType.number),
+              const SizedBox(height: 12),
+              AppField(
+                label: l?.tr('payment.percentage_label') ?? 'Pourcentage (%)',
+                controller: _paymentValueCtrl,
+                hint: '20',
+                keyboard: TextInputType.number,
+                suffix: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Text('%', style: AppText.body(14, w: FontWeight.w700, c: AppColors.textMuted)),
+                ),
+              ),
             ],
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
           ],
         );
       },
@@ -566,46 +588,45 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     required String subtitle,
   }) {
     final selected = _paymentMode == value;
-    return InkWell(
-      onTap: () => setState(() => _paymentMode = value),
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          children: [
-            Radio<String>(
-              value: value,
-              groupValue: _paymentMode,
-              onChanged: (v) =>
-                  setState(() => _paymentMode = v ?? 'none'),
-              activeColor: AppColors.brand600,
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight:
-                          selected ? FontWeight.w700 : FontWeight.w500,
-                      color: AppColors.brand950,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
+        color: selected ? AppColors.greenSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: () => setState(() => _paymentMode = value),
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white,
+                    border: Border.all(
+                      color: selected ? AppColors.green : const Color(0xFFCFC8BB),
+                      width: selected ? 6.5 : 1.5,
                     ),
                   ),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: AppColors.secondary500,
-                    ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: AppText.body(14, w: selected ? FontWeight.w700 : FontWeight.w600)),
+                      const SizedBox(height: 1),
+                      Text(subtitle, style: AppText.muted(12)),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -682,12 +703,12 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     final choices = List<Map<String, dynamic>>.from(step['choices'] ?? []);
 
     return Container(
-      margin: EdgeInsets.only(bottom: 10, left: depth > 0 ? 16.0 : 0),
-      padding: const EdgeInsets.all(12),
+      margin: EdgeInsets.only(bottom: 10, left: depth > 0 ? 14.0 : 0),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
       decoration: BoxDecoration(
-        border: Border.all(color: depth == 0 ? AppColors.brand200 : AppColors.secondary200),
-        borderRadius: BorderRadius.circular(10),
-        color: depth == 0 ? Colors.white : AppColors.secondary50,
+        color: depth == 0 ? AppColors.cream : AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: depth == 0 ? null : Border.all(color: AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -696,15 +717,15 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
           Row(
             children: [
               Container(
-                width: 24, height: 24,
+                width: 26, height: 26,
                 decoration: BoxDecoration(
-                  color: depth == 0 ? AppColors.brand600 : AppColors.brand400,
-                  borderRadius: BorderRadius.circular(6),
+                  color: depth == 0 ? AppColors.green : AppColors.greenLight,
+                  shape: BoxShape.circle,
                 ),
                 child: Center(
                   child: depth == 0
-                      ? Text('${rootIndex + 1}', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))
-                      : const Icon(Icons.subdirectory_arrow_right, size: 14, color: Colors.white),
+                      ? Text('${rootIndex + 1}', style: AppText.body(12.5, w: FontWeight.w800, c: Colors.white))
+                      : const Icon(Icons.subdirectory_arrow_right_rounded, size: 15, color: AppColors.greenOk),
                 ),
               ),
               const SizedBox(width: 8),
@@ -712,79 +733,77 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                 child: TextField(
                   controller: TextEditingController(text: step['label'] ?? ''),
                   onChanged: (v) => _optionSteps[stepIdx]['label'] = v,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  style: AppText.body(14, w: FontWeight.w700),
                   decoration: InputDecoration(
                     hintText: l?.tr('salon_service_step_label') ?? 'Nom de l\'étape (ex. Type)',
-                    hintStyle: const TextStyle(fontSize: 12, color: AppColors.secondary400),
+                    hintStyle: AppText.body(13, w: FontWeight.w600, c: AppColors.textDisabled),
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                    filled: false,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
                     border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                   ),
                 ),
               ),
-              GestureDetector(
-                onTap: () => setState(() {
+              _iconAction(
+                Icons.delete_outline,
+                AppColors.redFg,
+                () => setState(() {
                   _removeStepAndChildren(stepId);
                 }),
-                child: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          const Divider(height: 1),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
 
           // Choices
           ...choices.asMap().entries.map((cEntry) {
             final cIdx = cEntry.key;
             final choice = cEntry.value;
+            final isCustom = choice['isCustom'] == true;
+            final isGallery = choice['isGallery'] == true;
+            final accent = isCustom
+                ? AppColors.greenOk
+                : isGallery
+                    ? AppColors.plumFg
+                    : AppColors.border;
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 // Choice row
                 Container(
-                  margin: const EdgeInsets.only(bottom: 4),
-                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(bottom: 6, right: 4),
+                  padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
                   decoration: BoxDecoration(
-                    color: depth == 0 ? AppColors.secondary50 : Colors.white,
-                    borderRadius: BorderRadius.circular(8),
+                    color: depth == 0 ? AppColors.white : AppColors.cream,
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // Custom badge
-                      if (choice['isCustom'] == true)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 6),
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF25D366).withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFF25D366).withValues(alpha: 0.3)),
+                      if (isCustom)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Pill(
+                            l?.tr('salon_service_custom_choice') ?? 'Choix personnalisé → WhatsApp',
+                            icon: Icons.chat_bubble_outline_rounded,
+                            bg: AppColors.greenLight,
+                            fg: AppColors.greenOk,
                           ),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            const Icon(Icons.whatshot, size: 12, color: Color(0xFF25D366)),
-                            const SizedBox(width: 4),
-                            Text(l?.tr('salon_service_custom_choice') ?? 'Choix personnalisé → WhatsApp',
-                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF25D366))),
-                          ]),
                         ),
                       // Gallery badge
-                      if (choice['isGallery'] == true)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 6),
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.purple.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.purple.withValues(alpha: 0.3)),
+                      if (isGallery)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Pill(
+                            '${l?.tr('salon_service_gallery_badge') ?? 'Galerie de designs'} (${(choice['galleryItems'] as List?)?.length ?? 0})',
+                            icon: Icons.photo_library_outlined,
+                            bg: AppColors.plumBg,
+                            fg: AppColors.plumFg,
                           ),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            const Icon(Icons.photo_library_outlined, size: 12, color: Colors.purple),
-                            const SizedBox(width: 4),
-                            Text('${l?.tr('salon_service_gallery_badge') ?? 'Galerie de designs'} (${(choice['galleryItems'] as List?)?.length ?? 0})',
-                              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.purple)),
-                          ]),
                         ),
                       // Label + options + delete
                       Row(
@@ -797,31 +816,22 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                                 ch[cIdx]['label'] = v;
                                 _optionSteps[stepIdx]['choices'] = ch;
                               },
-                              style: TextStyle(fontSize: 13, color: choice['isCustom'] == true ? const Color(0xFF25D366) : choice['isGallery'] == true ? Colors.purple : null),
-                              decoration: InputDecoration(
-                                hintText: choice['isCustom'] == true
+                              style: AppText.body(13.5, w: FontWeight.w600, c: isCustom ? AppColors.greenOk : isGallery ? AppColors.plumFg : AppColors.greenDeep),
+                              decoration: _compactDecoration(
+                                hint: isCustom
                                     ? (l?.tr('salon_service_custom_hint') ?? 'Ex: Design personnalisé')
                                     : (l?.tr('salon_service_choice_label') ?? 'Nom du choix'),
-                                hintStyle: const TextStyle(fontSize: 12, color: AppColors.secondary400),
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: choice['isCustom'] == true ? const Color(0xFF25D366) : choice['isGallery'] == true ? Colors.purple : AppColors.secondary200)),
-                                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: choice['isCustom'] == true ? const Color(0xFF25D366) : choice['isGallery'] == true ? Colors.purple : AppColors.secondary200)),
+                                borderColor: accent,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          // Options menu button
-                          GestureDetector(
-                            onTap: () => _showChoiceOptions(stepIdx, cIdx, l),
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              child: const Icon(Icons.more_vert, size: 18, color: AppColors.secondary400),
-                            ),
-                          ),
                           const SizedBox(width: 2),
-                          GestureDetector(
-                            onTap: () => setState(() {
+                          // Options menu button
+                          _iconAction(Icons.more_vert_rounded, AppColors.textMuted, () => _showChoiceOptions(stepIdx, cIdx, l)),
+                          _iconAction(
+                            Icons.close_rounded,
+                            AppColors.textMuted,
+                            () => setState(() {
                               if (choice['nextOptionId'] != null) {
                                 _removeStepAndChildren(choice['nextOptionId'] as String);
                               }
@@ -832,55 +842,45 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                               ch.removeAt(cIdx);
                               _optionSteps[stepIdx]['choices'] = ch;
                             }),
-                            child: const Icon(Icons.close, size: 16, color: AppColors.secondary400),
                           ),
                         ],
                       ),
                       // Price + Duration (hidden for custom/gallery choices)
-                      if (choice['isCustom'] != true && choice['isGallery'] != true) ...[
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Expanded(child: _modifierField(stepIdx, cIdx, 'priceModifier', '+/- ${CurrencyHelper.symbol(widget.currency)}', Icons.payments_outlined)),
-                            const SizedBox(width: 6),
-                            Expanded(child: _modifierField(stepIdx, cIdx, 'durationModifier', '+/- min', Icons.schedule)),
-                          ],
+                      if (!isCustom && !isGallery) ...[
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Row(
+                            children: [
+                              Expanded(child: _modifierField(stepIdx, cIdx, 'priceModifier', '+/- ${CurrencyHelper.symbol(widget.currency)}', Icons.payments_outlined)),
+                              const SizedBox(width: 8),
+                              Expanded(child: _modifierField(stepIdx, cIdx, 'durationModifier', '+/- min', Icons.schedule_rounded)),
+                            ],
+                          ),
                         ),
                       ],
                       // Gallery manage button
-                      if (choice['isGallery'] == true)
+                      if (isGallery)
                         Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: GestureDetector(
+                          padding: const EdgeInsets.only(top: 8, right: 6),
+                          child: SoftButton(
+                            l?.tr('salon_service_manage_gallery') ?? 'Gérer la galerie',
+                            icon: Icons.photo_library_outlined,
+                            bg: AppColors.plumBg,
+                            fg: AppColors.plumFg,
+                            height: 42,
                             onTap: () => _showGalleryManager(stepIdx, cIdx, l),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: Colors.purple.withValues(alpha: 0.05),
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: Colors.purple.withValues(alpha: 0.2)),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  const Icon(Icons.photo_library, size: 16, color: Colors.purple),
-                                  const SizedBox(width: 6),
-                                  Text(l?.tr('salon_service_manage_gallery') ?? 'Gérer la galerie',
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.purple)),
-                                ],
-                              ),
-                            ),
                           ),
                         ),
                       // Sub-options indicator
                       if (choice['nextOptionId'] != null)
                         Padding(
-                          padding: const EdgeInsets.only(top: 4),
+                          padding: const EdgeInsets.only(top: 8),
                           child: Row(children: [
-                            const Icon(Icons.subdirectory_arrow_right, size: 14, color: AppColors.brand500),
+                            const Icon(Icons.subdirectory_arrow_right_rounded, size: 15, color: AppColors.green),
                             const SizedBox(width: 4),
                             Text(l?.tr('salon_service_has_suboptions') ?? 'A des sous-options ↓',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.brand500)),
+                              style: AppText.body(12, w: FontWeight.w700, c: AppColors.green)),
                           ]),
                         ),
                     ],
@@ -894,8 +894,8 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
           }),
 
           // Add choice button
-          GestureDetector(
-            onTap: () => setState(() {
+          TextButton.icon(
+            onPressed: () => setState(() {
               final ch = List<Map<String, dynamic>>.from(_optionSteps[stepIdx]['choices'] ?? []);
               ch.add({
                 'id': 'c${DateTime.now().millisecondsSinceEpoch}',
@@ -906,23 +906,45 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
               });
               _optionSteps[stepIdx]['choices'] = ch;
             }),
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Icon(Icons.add_circle_outline, size: 16, color: AppColors.brand600),
-                  const SizedBox(width: 6),
-                  Text(
-                    l?.tr('salon_service_add_choice') ?? 'Ajouter un choix',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.brand600),
-                  ),
-                ],
-              ),
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+            label: Text(
+              l?.tr('salon_service_add_choice') ?? 'Ajouter un choix',
+              style: AppText.body(13, w: FontWeight.w700, c: AppColors.green),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// Small square icon button (≥ 40 px touch target) used in step/choice rows.
+  Widget _iconAction(IconData icon, Color color, VoidCallback onTap) => SizedBox(
+        width: 40,
+        height: 40,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Icon(icon, size: 19, color: color),
+        ),
+      );
+
+  InputDecoration _compactDecoration({required String hint, Color borderColor = AppColors.border, Widget? prefixIcon}) {
+    OutlineInputBorder b(Color c, [double w = 1]) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: c, width: w),
+        );
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: AppText.body(12.5, w: FontWeight.w600, c: AppColors.textDisabled),
+      isDense: true,
+      filled: true,
+      fillColor: AppColors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+      prefixIcon: prefixIcon,
+      prefixIconConstraints: const BoxConstraints(minWidth: 30),
+      border: b(borderColor),
+      enabledBorder: b(borderColor),
+      focusedBorder: b(AppColors.green, 1.5),
     );
   }
 
@@ -938,20 +960,38 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
         _optionSteps[stepIdx]['choices'] = ch;
       },
       keyboardType: TextInputType.number,
-      style: const TextStyle(fontSize: 12),
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(fontSize: 11, color: AppColors.secondary400),
-        isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      style: AppText.body(13, w: FontWeight.w600),
+      decoration: _compactDecoration(
+        hint: hint,
         prefixIcon: Padding(
           padding: const EdgeInsets.only(left: 8),
-          child: Icon(icon, size: 14, color: AppColors.secondary400),
+          child: Icon(icon, size: 15, color: AppColors.textMuted),
         ),
-        prefixIconConstraints: const BoxConstraints(minWidth: 28),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppColors.secondary200)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppColors.secondary200)),
       ),
+    );
+  }
+
+  /// One selectable line in the choice-options sheet.
+  Widget _choiceOptionRow({
+    required bool active,
+    required IconData icon,
+    required Color bg,
+    required Color fg,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return ListRow(
+      leading: IconTile(icon, bg: bg, fg: fg, size: 40, radius: 12),
+      title: title,
+      subtitle: subtitle,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      trailing: Icon(
+        active ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+        color: active ? fg : AppColors.textDisabled,
+        size: 22,
+      ),
+      onTap: onTap,
     );
   }
 
@@ -963,29 +1003,25 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     final hasSubOptions = choice['nextOptionId'] != null;
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      showDragHandle: true,
       builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 16),
-                decoration: BoxDecoration(color: AppColors.secondary200, borderRadius: BorderRadius.circular(2))),
               Text(l?.tr('salon_service_choice_options') ?? 'Options du choix',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 16),
+                style: AppText.title(21)),
+              const SizedBox(height: 10),
               // Option 1: Custom WhatsApp
-              ListTile(
-                leading: Icon(
-                  isCustom ? Icons.check_circle : Icons.circle_outlined,
-                  color: isCustom ? const Color(0xFF25D366) : AppColors.secondary300,
-                ),
-                title: Text(l?.tr('salon_service_make_custom') ?? 'Choix personnalisé (→ WhatsApp)',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                subtitle: Text(l?.tr('salon_service_make_custom_desc') ?? 'Le client sera redirigé vers WhatsApp avec un récapitulatif',
-                  style: const TextStyle(fontSize: 12, color: AppColors.secondary400)),
+              _choiceOptionRow(
+                active: isCustom,
+                icon: Icons.chat_bubble_outline_rounded,
+                bg: AppColors.greenLight,
+                fg: AppColors.greenOk,
+                title: l?.tr('salon_service_make_custom') ?? 'Choix personnalisé (→ WhatsApp)',
+                subtitle: l?.tr('salon_service_make_custom_desc') ?? 'Le client sera redirigé vers WhatsApp avec un récapitulatif',
                 onTap: () {
                   Navigator.pop(ctx);
                   setState(() {
@@ -1005,18 +1041,15 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
               ),
               // Option 2: Sub-options
               if (!isCustom)
-                ListTile(
-                  leading: Icon(
-                    hasSubOptions ? Icons.check_circle : Icons.circle_outlined,
-                    color: hasSubOptions ? AppColors.brand600 : AppColors.secondary300,
-                  ),
-                  title: Text(l?.tr('salon_service_add_suboptions') ?? 'Sous-options',
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                  subtitle: Text(
-                    hasSubOptions
-                        ? (l?.tr('salon_service_remove_suboptions') ?? 'Appuyez pour retirer les sous-options')
-                        : (l?.tr('salon_service_suboptions_desc') ?? 'Ajouter des choix supplémentaires liés à cette option'),
-                    style: const TextStyle(fontSize: 12, color: AppColors.secondary400)),
+                _choiceOptionRow(
+                  active: hasSubOptions,
+                  icon: Icons.account_tree_outlined,
+                  bg: AppColors.greenSoft,
+                  fg: AppColors.green,
+                  title: l?.tr('salon_service_add_suboptions') ?? 'Sous-options',
+                  subtitle: hasSubOptions
+                      ? (l?.tr('salon_service_remove_suboptions') ?? 'Appuyez pour retirer les sous-options')
+                      : (l?.tr('salon_service_suboptions_desc') ?? 'Ajouter des choix supplémentaires liés à cette option'),
                   onTap: () {
                     Navigator.pop(ctx);
                     setState(() {
@@ -1036,15 +1069,13 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                 ),
               // Option 3: Gallery of designs
               if (!isCustom)
-                ListTile(
-                  leading: Icon(
-                    isGallery ? Icons.check_circle : Icons.circle_outlined,
-                    color: isGallery ? Colors.purple : AppColors.secondary300,
-                  ),
-                  title: Text(l?.tr('salon_service_make_gallery') ?? 'Galerie de designs',
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-                  subtitle: Text(l?.tr('salon_service_gallery_desc') ?? 'Le client choisira un design depuis vos images/vidéos',
-                    style: const TextStyle(fontSize: 12, color: AppColors.secondary400)),
+                _choiceOptionRow(
+                  active: isGallery,
+                  icon: Icons.photo_library_outlined,
+                  bg: AppColors.plumBg,
+                  fg: AppColors.plumFg,
+                  title: l?.tr('salon_service_make_gallery') ?? 'Galerie de designs',
+                  subtitle: l?.tr('salon_service_gallery_desc') ?? 'Le client choisira un design depuis vos images/vidéos',
                   onTap: () {
                     Navigator.pop(ctx);
                     if (isGallery) {
@@ -1079,33 +1110,30 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      showDragHandle: true,
       builder: (_) => StatefulBuilder(
         builder: (ctx, setModalState) => SafeArea(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.of(ctx).viewInsets.bottom + 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Center(child: Container(width: 36, height: 4, margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(color: AppColors.secondary200, borderRadius: BorderRadius.circular(2)))),
                 Row(children: [
-                  const Icon(Icons.photo_library, size: 20, color: Colors.purple),
-                  const SizedBox(width: 8),
+                  const IconTile(Icons.photo_library_outlined, bg: AppColors.plumBg, fg: AppColors.plumFg, size: 38, radius: 12),
+                  const SizedBox(width: 10),
                   Expanded(child: Text(l?.tr('salon_service_gallery_title') ?? 'Galerie de designs',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-                  Text('${items.length}', style: const TextStyle(fontSize: 14, color: AppColors.secondary400)),
+                    style: AppText.title(21))),
+                  CountBadge(items.length, bg: AppColors.plumBg, fg: AppColors.plumFg),
                 ]),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 // Gallery grid
                 if (items.isNotEmpty)
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.45),
                     child: GridView.builder(
                       shrinkWrap: true,
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2, crossAxisSpacing: 8, mainAxisSpacing: 8, childAspectRatio: 0.75,
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: isTablet(ctx) ? 3 : 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 0.75,
                       ),
                       itemCount: items.length,
                       itemBuilder: (_, i) {
@@ -1115,8 +1143,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                               ctx, setModalState, items, i, ch, choiceIdx, stepIdx, l),
                           child: Container(
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.secondary200),
+                            color: AppColors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.border),
                           ),
                           clipBehavior: Clip.hardEdge,
                           child: Column(
@@ -1127,10 +1156,14 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                                   fit: StackFit.expand,
                                   children: [
                                     Image.network(item['thumbnailUrl'] ?? item['url'] ?? '', fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Container(color: AppColors.secondary100,
-                                        child: const Icon(Icons.broken_image, color: AppColors.secondary300))),
+                                      errorBuilder: (_, _, _) => Container(color: AppColors.beige,
+                                        child: const Icon(Icons.broken_image_outlined, color: AppColors.textDisabled))),
                                     if (item['isVideo'] == true)
-                                      const Center(child: Icon(Icons.play_circle_filled, size: 28, color: Colors.white70)),
+                                      Center(child: Container(
+                                        width: 36, height: 36,
+                                        decoration: const BoxDecoration(color: Color(0x731F241C), shape: BoxShape.circle),
+                                        child: const Icon(Icons.play_arrow_rounded, color: Colors.white),
+                                      )),
                                     Positioned(top: 4, right: 4,
                                       child: GestureDetector(
                                         onTap: () => setModalState(() {
@@ -1140,9 +1173,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                                           _optionSteps[stepIdx]['choices'] = ch;
                                         }),
                                         child: Container(
-                                          padding: const EdgeInsets.all(4),
+                                          width: 30, height: 30,
                                           decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                                          child: const Icon(Icons.close, size: 14, color: Colors.white),
+                                          child: const Icon(Icons.close_rounded, size: 16, color: Colors.white),
                                         ),
                                       ),
                                     ),
@@ -1150,14 +1183,14 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                                 ),
                               ),
                               Padding(
-                                padding: const EdgeInsets.all(6),
+                                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(item['label'] ?? '', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                    Text(item['label'] ?? '', style: AppText.body(12, w: FontWeight.w700),
                                       maxLines: 1, overflow: TextOverflow.ellipsis),
                                     Text('+${item['priceModifier'] ?? 0} ${CurrencyHelper.symbol(widget.currency)} · +${item['durationModifier'] ?? 0} min',
-                                      style: const TextStyle(fontSize: 10, color: AppColors.secondary400)),
+                                      style: AppText.muted(11)),
                                   ],
                                 ),
                               ),
@@ -1170,47 +1203,42 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                   ),
                 if (items.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
+                    padding: const EdgeInsets.symmetric(vertical: 20),
                     child: Column(children: [
-                      const Icon(Icons.photo_library_outlined, size: 40, color: AppColors.secondary300),
-                      const SizedBox(height: 8),
+                      Container(
+                        width: 56, height: 56,
+                        decoration: const BoxDecoration(color: AppColors.plumBg, shape: BoxShape.circle),
+                        child: const Icon(Icons.photo_library_outlined, size: 26, color: AppColors.plumFg),
+                      ),
+                      const SizedBox(height: 10),
                       Text(l?.tr('salon_service_gallery_empty') ?? 'Aucun design ajouté',
-                        style: const TextStyle(color: AppColors.secondary400, fontSize: 13)),
+                        style: AppText.muted(13.5)),
                     ]),
                   ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 // Add buttons
                 Row(
                   children: [
                     Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () => _pickGalleryItem(ctx, setModalState, stepIdx, choiceIdx, ch, items, l, false),
-                        icon: const Icon(Icons.add_photo_alternate, size: 16),
-                        label: const Text('Photo', style: TextStyle(fontSize: 13)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.purple, foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
+                      child: PrimaryButton(
+                        l?.tr('gallery_add_photo') ?? 'Photo',
+                        icon: Icons.add_photo_alternate_outlined,
+                        color: AppColors.plumFg,
+                        height: 48,
+                        onTap: () => _pickGalleryItem(ctx, setModalState, stepIdx, choiceIdx, ch, items, l, false),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: widget.isPremium
+                      child: SoftButton(
+                        l?.tr('gallery_add_video') ?? 'Vidéo',
+                        icon: widget.isPremium ? Icons.videocam_outlined : Icons.lock_outline_rounded,
+                        bg: widget.isPremium ? AppColors.plumBg : AppColors.beige,
+                        fg: widget.isPremium ? AppColors.plumFg : AppColors.textMuted,
+                        height: 48,
+                        onTap: widget.isPremium
                             ? () => _pickGalleryItem(ctx, setModalState, stepIdx, choiceIdx, ch, items, l, true)
                             : () => _showVideoPremiumDialog(ctx, l),
-                        icon: Icon(
-                          widget.isPremium ? Icons.videocam : Icons.lock_outline,
-                          size: 16,
-                        ),
-                        label: const Text('Vidéo', style: TextStyle(fontSize: 13)),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: widget.isPremium ? Colors.purple : Colors.grey,
-                          side: BorderSide(color: widget.isPremium ? Colors.purple : Colors.grey),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
                       ),
                     ),
                   ],
@@ -1246,44 +1274,15 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     final previewUrl = (item['thumbnailUrl'] ?? item['url'] ?? '') as String;
     final isVideo = item['isVideo'] == true;
 
-    final confirmed = await showDialog<bool>(
-      context: ctx,
-      builder: (dc) => AlertDialog(
-        title: Text(l?.tr('salon_service_gallery_item_title') ?? 'Détails du design'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox(
-              height: 120, width: 280,
-              child: Stack(fit: StackFit.expand, children: [
-                Image.network(previewUrl, fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => Container(color: AppColors.secondary100,
-                    child: const Icon(Icons.image, color: AppColors.secondary300, size: 40))),
-                if (isVideo)
-                  const Center(child: Icon(Icons.play_circle_filled, size: 40, color: Colors.white70)),
-              ]),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(controller: labelCtrl,
-            decoration: InputDecoration(labelText: l?.tr('salon_service_gallery_item_label') ?? 'Nom du design',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(child: TextField(controller: priceCtrl, keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: '+${CurrencyHelper.symbol(widget.currency)}', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
-            const SizedBox(width: 8),
-            Expanded(child: TextField(controller: durationCtrl, keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: '+min', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
-          ]),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dc, false), child: Text(l?.tr('common_cancel') ?? 'Annuler')),
-          ElevatedButton(onPressed: () => Navigator.pop(dc, true),
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.brand600),
-            child: Text(l?.tr('common_save') ?? 'Enregistrer', style: const TextStyle(color: Colors.white))),
-        ],
-      ),
+    final confirmed = await _designDetailsDialog(
+      ctx,
+      l,
+      previewUrl: previewUrl,
+      isVideo: isVideo,
+      labelCtrl: labelCtrl,
+      priceCtrl: priceCtrl,
+      durationCtrl: durationCtrl,
+      confirmLabel: l?.tr('common_save') ?? 'Enregistrer',
     );
 
     if (confirmed == true) {
@@ -1307,33 +1306,107 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     showDialog(
       context: ctx,
       builder: (dCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         icon: Container(
           width: 56, height: 56,
-          decoration: BoxDecoration(
-            color: Colors.purple.withValues(alpha: 0.1),
+          decoration: const BoxDecoration(
+            color: AppColors.plumBg,
             shape: BoxShape.circle,
           ),
-          child: const Icon(Icons.workspace_premium_rounded, color: Colors.purple, size: 28),
+          child: const Icon(Icons.workspace_premium_rounded, color: AppColors.plumFg, size: 28),
         ),
         title: Text(
           l?.tr('video_premium_dialog_title') ?? 'Fonctionnalité Business',
           textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+          style: AppText.title(21),
         ),
         content: Text(
           l?.tr('gallery_premium_required') ?? 'Les vidéos sont disponibles avec le plan Business',
           textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 14, color: AppColors.secondary600),
+          style: AppText.body(14, c: AppColors.textMuted, h: 1.5),
         ),
         actions: [
           Center(
             child: TextButton(
               onPressed: () => Navigator.pop(dCtx),
-              child: Text(l?.tr('ok') ?? 'OK'),
+              child: Text(l?.tr('common_ok') ?? 'OK'),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Name / price / duration dialog for a gallery design (new or existing).
+  Future<bool?> _designDetailsDialog(
+    BuildContext ctx,
+    AppLocalizations? l, {
+    required String previewUrl,
+    required bool isVideo,
+    required TextEditingController labelCtrl,
+    required TextEditingController priceCtrl,
+    required TextEditingController durationCtrl,
+    required String confirmLabel,
+  }) {
+    return showDialog<bool>(
+      context: ctx,
+      builder: (dc) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(l?.tr('salon_service_gallery_item_title') ?? 'Détails du design', style: AppText.title(21)),
+                const SizedBox(height: 14),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    height: 140,
+                    child: Stack(fit: StackFit.expand, children: [
+                      Image.network(previewUrl, fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(color: AppColors.beige,
+                          child: const Icon(Icons.image_outlined, color: AppColors.textDisabled, size: 36))),
+                      if (isVideo)
+                        Center(child: Container(
+                          width: 40, height: 40,
+                          decoration: const BoxDecoration(color: Color(0x731F241C), shape: BoxShape.circle),
+                          child: const Icon(Icons.play_arrow_rounded, color: Colors.white),
+                        )),
+                    ]),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                AppField(
+                  label: l?.tr('salon_service_gallery_item_label') ?? 'Nom du design',
+                  controller: labelCtrl,
+                ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(child: AppField(
+                    label: '+${CurrencyHelper.symbol(widget.currency)}',
+                    controller: priceCtrl,
+                    keyboard: TextInputType.number,
+                  )),
+                  const SizedBox(width: 10),
+                  Expanded(child: AppField(
+                    label: '+min',
+                    controller: durationCtrl,
+                    keyboard: TextInputType.number,
+                  )),
+                ]),
+                const SizedBox(height: 18),
+                Row(children: [
+                  Expanded(child: SoftButton(l?.tr('common_cancel') ?? 'Annuler', height: 48, onTap: () => Navigator.pop(dc, false))),
+                  const SizedBox(width: 10),
+                  Expanded(child: PrimaryButton(confirmLabel, height: 48, onTap: () => Navigator.pop(dc, true))),
+                ]),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1405,11 +1478,21 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
         showDialog(
           context: ctx,
           builder: (dialogCtx) => AlertDialog(
-            icon: const Icon(Icons.cloud_off_rounded, color: Colors.orange, size: 48),
-            title: const Text('Stockage plein'),
-            content: Text('Vous avez atteint la limite de ${widget.isPremium ? "5" : "3"} GB. Supprimez des fichiers pour en ajouter.'),
+            icon: const IconTile(Icons.cloud_off_rounded, bg: AppColors.orangeBg, fg: AppColors.orangeFg, size: 56, radius: 28),
+            title: Text(
+              l?.tr('services_storage_full_title') ?? 'Stockage plein',
+              textAlign: TextAlign.center,
+              style: AppText.title(21),
+            ),
+            content: Text(
+              (l?.tr('services_storage_full_body') ??
+                      'Vous avez atteint la limite de {gb} GB. Supprimez des fichiers pour en ajouter.')
+                  .replaceAll('{gb}', widget.isPremium ? '5' : '3'),
+              textAlign: TextAlign.center,
+              style: AppText.body(14, c: AppColors.textMuted, h: 1.5),
+            ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogCtx), child: const Text('OK')),
+              TextButton(onPressed: () => Navigator.pop(dialogCtx), child: Text(l?.tr('common_ok') ?? 'OK')),
             ],
           ),
         );
@@ -1424,16 +1507,23 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
       progressOverlay = OverlayEntry(
         builder: (_) => ValueListenableBuilder<double>(
           valueListenable: progressNotifier,
-          builder: (_, progress, __) => Container(
+          builder: (_, progress, _) => Container(
             color: Colors.black54,
             child: Center(
               child: Container(
                 padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(AppRadius.card)),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  CircularProgressIndicator(value: progress > 0 ? progress : null, color: AppColors.brand600),
+                  CircularProgressIndicator(value: progress > 0 ? progress : null, color: AppColors.green),
                   const SizedBox(height: 12),
-                  Text('Upload ${(progress * 100).toInt()}%', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: Text(
+                      (l?.tr('services_upload_progress') ?? 'Envoi {p} %')
+                          .replaceAll('{p}', '${(progress * 100).toInt()}'),
+                      style: AppText.body(14, w: FontWeight.w700),
+                    ),
+                  ),
                 ]),
               ),
             ),
@@ -1504,44 +1594,15 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
       final priceCtrl = TextEditingController(text: '0');
       final durationCtrl = TextEditingController(text: '0');
       final previewUrl = thumbnailUrl ?? url;
-      final confirmed = await showDialog<bool>(
-        context: ctx,
-        builder: (dc) => AlertDialog(
-          title: Text(l?.tr('salon_service_gallery_item_title') ?? 'Détails du design'),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            ClipRRect(borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                height: 120, width: 280,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.network(previewUrl, fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(color: AppColors.secondary100,
-                        child: const Icon(Icons.check_circle, color: Colors.green, size: 40))),
-                    if (isVideo)
-                      const Center(child: Icon(Icons.play_circle_filled, size: 40, color: Colors.white70)),
-                  ],
-                ))),
-            const SizedBox(height: 12),
-            TextField(controller: labelCtrl,
-              decoration: InputDecoration(labelText: l?.tr('salon_service_gallery_item_label') ?? 'Nom du design',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
-            const SizedBox(height: 8),
-            Row(children: [
-              Expanded(child: TextField(controller: priceCtrl, keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: '+${CurrencyHelper.symbol(widget.currency)}', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
-              const SizedBox(width: 8),
-              Expanded(child: TextField(controller: durationCtrl, keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: '+min', border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
-            ]),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dc, false), child: Text(l?.tr('common_cancel') ?? 'Annuler')),
-            ElevatedButton(onPressed: () => Navigator.pop(dc, true),
-              style: ElevatedButton.styleFrom(backgroundColor: AppColors.brand600),
-              child: Text(l?.tr('common_add') ?? 'Ajouter', style: const TextStyle(color: Colors.white))),
-          ],
-        ),
+      final confirmed = await _designDetailsDialog(
+        ctx,
+        l,
+        previewUrl: previewUrl,
+        isVideo: isVideo,
+        labelCtrl: labelCtrl,
+        priceCtrl: priceCtrl,
+        durationCtrl: durationCtrl,
+        confirmLabel: l?.tr('common_add') ?? 'Ajouter',
       );
 
       if (confirmed == true) {
@@ -1562,7 +1623,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     } catch (e) {
       progressOverlay?.remove();
       if (ctx.mounted) {
-        ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(AppLocalizations.of(ctx)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(AppLocalizations.of(ctx)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: AppColors.redFg));
       }
     }
   }
@@ -1621,39 +1682,8 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
       _deleteGalleryFileFromStorage(Map<String, dynamic>.from(item));
     }
   }
-
-  Widget _label(String text) => Text(
-        text,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: AppColors.secondary700,
-        ),
-      );
-
-  Widget _field(TextEditingController ctrl, String hint,
-      {int maxLines = 1, TextInputType? keyboardType}) {
-    return TextField(
-      controller: ctrl,
-      maxLines: maxLines,
-      keyboardType: keyboardType,
-      style: const TextStyle(fontSize: 14, color: AppColors.brand950),
-      decoration: InputDecoration(
-        hintText: hint,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary300),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary300),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.brand500),
-        ),
-      ),
-    );
-  }
 }
+
+/// Strips the trailing " *" some legacy labels carry, so the required
+/// marker can be drawn by [FieldLabel] instead.
+String _stripStar(String s) => s.replaceAll(RegExp(r'\s*\*\s*$'), '');

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../models/inventory_model.dart';
 import '../models/product_model.dart';
@@ -9,10 +8,93 @@ import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
 import '../services/database_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
+import 'main_app_scaffold.dart';
 import 'owner_boutique_screen.dart';
 import '../utils/currency_helper.dart';
 
 final _db = DatabaseService();
+
+/// Display label for a stored inventory category (Firestore keeps the
+/// French value, only the label is localized).
+String _categoryLabel(AppLocalizations? l, String cat) {
+  const keys = {
+    'Produit': 'inventory_category_product',
+    'Consommable': 'inventory_category_consumable',
+    'Équipement': 'inventory_category_equipment',
+  };
+  final k = keys[cat];
+  return k == null ? cat : (l?.tr(k) ?? cat);
+}
+
+/// Display label for a stored unit.
+String _unitLabel(AppLocalizations? l, String unit) {
+  const keys = {
+    'unité': 'inventory_unit_piece',
+    'ml': 'inventory_unit_ml',
+    'L': 'inventory_unit_l',
+    'g': 'inventory_unit_g',
+    'kg': 'inventory_unit_kg',
+  };
+  final k = keys[unit];
+  return k == null ? unit : (l?.tr(k) ?? unit);
+}
+
+/// Short form: bottom sheet on phone, centered dialog (max 600 px) on tablet.
+Future<void> _showFormSheet(BuildContext context,
+    {required String title, required Widget child}) {
+  if (isTablet(context)) {
+    return showAdaptiveSheet<void>(context, title: title, builder: (_) => child);
+  }
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 20, 22, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(child: Text(title, style: AppText.title(23))),
+              RoundIconButton(
+                icon: Icons.close_rounded,
+                bg: AppColors.beige,
+                size: 40,
+                onTap: () => Navigator.pop(ctx),
+              ),
+            ]),
+            const SizedBox(height: 16),
+            child,
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Full-width button showing a spinner while saving.
+class _BusyButton extends StatelessWidget {
+  const _BusyButton();
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 54,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+            color: AppColors.green.withValues(alpha: .7),
+            borderRadius: BorderRadius.circular(27)),
+        child: const SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+                color: Colors.white, strokeWidth: 2)),
+      );
+}
 
 class OwnerInventoryScreen extends ConsumerWidget {
   const OwnerInventoryScreen({super.key});
@@ -22,175 +104,181 @@ class OwnerInventoryScreen extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final salonAsync = ref.watch(ownerSalonProvider);
     final inventoryAsync = ref.watch(ownerInventoryProvider);
+    final tablet = isTablet(context);
+    final hp = tablet ? 28.0 : 20.0;
+    // Embedded in the tablet sidebar shell → no back button. Pushed as a
+    // route (phone "+" sheet, dashboard tasks, notifications) → back.
+    final inShell =
+        context.findAncestorWidgetOfExactType<MainAppScaffold>() != null;
+
+    void openAdd() {
+      final salonId = salonAsync.value?.id;
+      if (salonId != null) {
+        _showAddItemSheet(context, salonId, salonAsync.value?.currency ?? 'MAD');
+      }
+    }
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            backgroundColor: Colors.white,
-            elevation: 0,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                  color: AppColors.brand950, size: 18),
-              onPressed: () => Navigator.pop(context),
-            ),
-            title: Text(
-              l?.tr('inventory_title') ?? 'Stock & Produits',
-              style: GoogleFonts.dmSans(
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-                fontSize: 20,
-              ),
-            ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.add_rounded,
-                    color: AppColors.brand600, size: 24),
-                onPressed: () {
-                  final salonId = salonAsync.value?.id;
-                  if (salonId != null) {
-                    _showAddItemSheet(context, salonId, salonAsync.value?.currency ?? 'MAD');
-                  }
-                },
-              ),
-              const SizedBox(width: 8),
-            ],
-          ),
-
-          inventoryAsync.when(
-            loading: () => const SliverFillRemaining(
-              child: Center(child: CircularProgressIndicator()),
-            ),
-            error: (e, _) => SliverFillRemaining(
-              child: Center(child: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e')),
-            ),
-            data: (items) {
-              final lowCount = items.where((i) => i.isLow).length;
-              return SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Summary cards
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _SummaryCard(
-                              icon: Icons.inventory_2_outlined,
-                              iconBg: AppColors.brand50,
-                              iconColor: AppColors.brand600,
-                              label: l?.tr('inventory_products_tab') ?? 'Produits',
-                              value: '${items.length}',
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _SummaryCard(
-                              icon: Icons.warning_amber_rounded,
-                              iconBg: const Color(0xFFFEF3C7),
-                              iconColor: const Color(0xFFD97706),
-                              label: l?.tr('inventory_low_stock_tab') ?? 'Stock faible',
-                              value: '$lowCount',
-                            ),
-                          ),
-                        ],
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(hp, tablet ? 24 : 12, hp, 32),
+          child: MaxWidth(
+            width: 1100,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ScreenTitle(
+                  l?.tr('inventory_title') ?? 'Stock & Produits',
+                  onBack: inShell ? null : () => Navigator.maybePop(context),
+                  actions: [
+                    Tooltip(
+                      message: l?.tr('inventory_add_product') ??
+                          'Ajouter un produit',
+                      child: RoundIconButton(
+                        icon: Icons.add_rounded,
+                        bg: AppColors.green,
+                        fg: Colors.white,
+                        onTap: openAdd,
                       ),
-                      const SizedBox(height: 28),
-
-                      if (items.isEmpty)
-                        _EmptySection(
-                          icon: Icons.inventory_2_outlined,
-                          title: l?.tr('inventory_empty_title') ?? 'Aucun produit ajouté',
-                          subtitle: l?.tr('inventory_empty_subtitle') ??
-                              'Gérez vos produits et consommables en ajoutant des articles à votre inventaire.',
-                          actionLabel: l?.tr('inventory_add_product') ?? 'Ajouter un produit',
-                          onAction: () {
-                            final salonId = salonAsync.value?.id;
-                            if (salonId != null) {
-                              _showAddItemSheet(context, salonId, salonAsync.value?.currency ?? 'MAD');
-                            }
-                          },
-                        )
-                      else ...[
-                        Text(
-                          l?.tr('inventory_section_title') ?? 'Inventaire',
-                          style: GoogleFonts.dmSans(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.brand950,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        ...items.map((item) => Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: _InventoryTile(
-                                item: item,
-                                onEdit: () =>
-                                    _showEditQuantitySheet(context, item),
-                                onDelete: () =>
-                                    _confirmDelete(context, item.id),
-                              ),
-                            )),
-                        const SizedBox(height: 24),
-                      ],
-
-                      // Boutique products section
-                      _BoutiqueStockSection(),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              );
-            },
+                const SizedBox(height: 16),
+                inventoryAsync.when(
+                  loading: () => const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 60),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                  error: (e, _) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 60),
+                    child: Center(
+                        child: Text(
+                            '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
+                            style: AppText.muted(14))),
+                  ),
+                  data: (items) {
+                    final lowCount = items.where((i) => i.isLow).length;
+
+                    final inventorySection = items.isEmpty
+                        ? _EmptySection(
+                            icon: Icons.inventory_2_outlined,
+                            title: l?.tr('inventory_empty_title') ?? 'Aucun produit ajouté',
+                            subtitle: l?.tr('inventory_empty_subtitle') ??
+                                'Gérez vos produits et consommables en ajoutant des articles à votre inventaire.',
+                            actionLabel: l?.tr('inventory_add_product') ?? 'Ajouter un produit',
+                            onAction: openAdd,
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SectionLabel(
+                                l?.tr('inventory_section_title') ?? 'Inventaire',
+                                count: items.length,
+                              ),
+                              const SizedBox(height: 8),
+                              DividedList(
+                                children: [
+                                  for (final item in items)
+                                    _InventoryTile(
+                                      item: item,
+                                      onEdit: () =>
+                                          _showEditQuantitySheet(context, item),
+                                      onDelete: () =>
+                                          _confirmDelete(context, item.id),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          );
+
+                    // Two columns on tablet when the shop has products.
+                    final hasProducts =
+                        ref.watch(ownerProductsProvider).value?.isNotEmpty ??
+                            false;
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Summary cards
+                        Row(
+                          children: [
+                            Expanded(
+                              child: StatTile(
+                                icon: Icons.inventory_2_outlined,
+                                label: l?.tr('inventory_products_tab') ?? 'Produits',
+                                value: '${items.length}',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: StatTile(
+                                icon: Icons.warning_amber_rounded,
+                                iconBg: AppColors.orangeBg,
+                                iconFg: AppColors.orangeFg,
+                                valueColor:
+                                    lowCount > 0 ? AppColors.orangeFg : null,
+                                label: l?.tr('inventory_low_stock_tab') ?? 'Stock faible',
+                                value: '$lowCount',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        if (tablet && hasProducts)
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: inventorySection),
+                              const SizedBox(width: 20),
+                              Expanded(child: _BoutiqueStockSection()),
+                            ],
+                          )
+                        else ...[
+                          inventorySection,
+                          const SizedBox(height: 24),
+                          // Boutique products section
+                          _BoutiqueStockSection(),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
 
   void _showAddItemSheet(BuildContext context, String salonId, String currency) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _AddItemSheet(salonId: salonId, currency: currency),
+    final l = AppLocalizations.of(context);
+    _showFormSheet(
+      context,
+      title: l?.tr('inventory_add_product') ?? 'Ajouter un produit',
+      child: _AddItemSheet(salonId: salonId, currency: currency),
     );
   }
 
   void _showEditQuantitySheet(BuildContext context, InventoryModel item) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _EditQuantitySheet(item: item),
+    final l = AppLocalizations.of(context);
+    _showFormSheet(
+      context,
+      title: l?.tr('inventory_edit_stock') ?? 'Modifier le stock',
+      child: _EditQuantitySheet(item: item),
     );
   }
 
   Future<void> _confirmDelete(BuildContext context, String id) async {
     final l = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l?.tr('inventory_delete_title') ?? 'Supprimer ce produit ?'),
-        content: Text(l?.tr('inventory_delete_message') ?? 'Cette action est irréversible.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l?.tr('common_cancel') ?? 'Annuler')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(l?.tr('common_delete') ?? 'Supprimer',
-                  style: const TextStyle(color: Colors.red))),
-        ],
-      ),
+    final confirmed = await showConfirm(
+      context,
+      icon: Icons.delete_outline,
+      title: l?.tr('inventory_delete_title') ?? 'Supprimer ce produit ?',
+      text: l?.tr('inventory_delete_message') ?? 'Cette action est irréversible.',
+      confirm: l?.tr('common_delete') ?? 'Supprimer',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
     if (confirmed == true) {
       await _db.deleteInventoryItem(id);
@@ -256,7 +344,7 @@ class _AddItemSheetState extends State<_AddItemSheet> {
       if (mounted) {
         final l = AppLocalizations.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e'), backgroundColor: Colors.redAccent),
+          SnackBar(content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e'), backgroundColor: AppColors.redFg),
         );
       }
     } finally {
@@ -267,64 +355,50 @@ class _AddItemSheetState extends State<_AddItemSheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l?.tr('inventory_add_product') ?? 'Ajouter un produit',
-              style: GoogleFonts.dmSans(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950)),
-          const SizedBox(height: 20),
-          _Field(label: l?.tr('inventory_product_name') ?? 'Nom du produit', controller: _nameCtrl),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l?.tr('inventory_category') ?? 'Catégorie',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.secondary500,
-                            fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 6),
-                    _DropdownField<String>(
-                      value: _category,
-                      items: _categories,
-                      onChanged: (v) => setState(() => _category = v!),
-                    ),
-                  ],
-                ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Field(label: l?.tr('inventory_product_name') ?? 'Nom du produit', controller: _nameCtrl),
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FieldLabel(l?.tr('inventory_category') ?? 'Catégorie'),
+                  _DropdownField<String>(
+                    value: _category,
+                    items: _categories,
+                    label: (c) => _categoryLabel(l, c),
+                    onChanged: (v) => setState(() => _category = v!),
+                  ),
+                ],
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l?.tr('inventory_unit') ?? 'Unité',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.secondary500,
-                            fontWeight: FontWeight.w500)),
-                    const SizedBox(height: 6),
-                    _DropdownField<String>(
-                      value: _unit,
-                      items: _units,
-                      onChanged: (v) => setState(() => _unit = v!),
-                    ),
-                  ],
-                ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FieldLabel(l?.tr('inventory_unit') ?? 'Unité'),
+                  _DropdownField<String>(
+                    value: _unit,
+                    items: _units,
+                    label: (u) => _unitLabel(l, u),
+                    onChanged: (v) => setState(() => _unit = v!),
+                  ),
+                ],
               ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Row(children: [
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Expanded(
                 child: _Field(
                     label: l?.tr('inventory_quantity') ?? 'Quantité',
@@ -338,39 +412,23 @@ class _AddItemSheetState extends State<_AddItemSheet> {
                     controller: _minCtrl,
                     keyboard: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly])),
-          ]),
-          const SizedBox(height: 14),
-          _Field(
-              label: l?.tr('inventory_unit_price') ?? 'Prix unitaire (${CurrencyHelper.symbol(widget.currency)}, optionnel)',
-              controller: _priceCtrl,
-              keyboard:
-                  const TextInputType.numberWithOptions(decimal: true)),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _saving ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brand700,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                elevation: 0,
+          ],
+        ),
+        const SizedBox(height: 14),
+        _Field(
+            label: l?.tr('inventory_unit_price') ?? 'Prix unitaire (${CurrencyHelper.symbol(widget.currency)}, optionnel)',
+            controller: _priceCtrl,
+            keyboard:
+                const TextInputType.numberWithOptions(decimal: true)),
+        const SizedBox(height: 22),
+        _saving
+            ? const _BusyButton()
+            : PrimaryButton(
+                l?.tr('common_add') ?? 'Ajouter',
+                icon: Icons.add_rounded,
+                onTap: _save,
               ),
-              child: _saving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child:
-                          CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                  : Text(l?.tr('common_add') ?? 'Ajouter',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 14)),
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -417,55 +475,38 @@ class _EditQuantitySheetState extends State<_EditQuantitySheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l?.tr('inventory_edit_stock') ?? 'Modifier le stock',
-              style: GoogleFonts.dmSans(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950)),
-          const SizedBox(height: 4),
-          Text(widget.item.name,
-              style: const TextStyle(
-                  color: AppColors.secondary500, fontSize: 13)),
-          const SizedBox(height: 20),
-          _Field(
-            label: '${l?.tr('inventory_new_quantity') ?? 'Nouvelle quantité'} (${widget.item.unit})',
-            controller: _qtyCtrl,
-            keyboard: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _saving ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brand700,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                elevation: 0,
-              ),
-              child: _saving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2))
-                  : Text(l?.tr('common_save') ?? 'Enregistrer',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 14)),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            IconTile(Icons.inventory_2_outlined,
+                bg: widget.item.isLow ? AppColors.orangeBg : AppColors.greenSoft,
+                fg: widget.item.isLow ? AppColors.orangeFg : AppColors.green),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(widget.item.name,
+                  style: AppText.body(15, w: FontWeight.w700)),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _Field(
+          label: '${l?.tr('inventory_new_quantity') ?? 'Nouvelle quantité'} (${_unitLabel(l, widget.item.unit)})',
+          controller: _qtyCtrl,
+          keyboard: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        ),
+        const SizedBox(height: 22),
+        _saving
+            ? const _BusyButton()
+            : PrimaryButton(
+                l?.tr('common_save') ?? 'Enregistrer',
+                icon: Icons.check_rounded,
+                onTap: _save,
+              ),
+      ],
     );
   }
 }
@@ -484,165 +525,76 @@ class _InventoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     final isLow = item.isLow;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-            color: isLow
-                ? const Color(0xFFFEF3C7)
-                : AppColors.secondary100),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: isLow
-                  ? const Color(0xFFFEF3C7)
-                  : AppColors.brand50,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              Icons.inventory_2_outlined,
-              color: isLow
-                  ? const Color(0xFFD97706)
-                  : AppColors.brand600,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(item.name,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                      color: AppColors.brand950,
-                    )),
-                const SizedBox(height: 2),
-                Row(
+    return InkWell(
+      onTap: onEdit,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 64),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+          child: Row(
+            children: [
+              IconTile(
+                Icons.inventory_2_outlined,
+                bg: isLow ? AppColors.orangeBg : AppColors.greenSoft,
+                fg: isLow ? AppColors.orangeFg : AppColors.green,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text('${item.quantity} ${item.unit}',
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: isLow
-                                ? const Color(0xFFD97706)
-                                : AppColors.secondary500,
-                            fontWeight: isLow
-                                ? FontWeight.w600
-                                : FontWeight.normal)),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.secondary100,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(item.category,
-                          style: const TextStyle(
-                              fontSize: 10,
-                              color: AppColors.secondary500)),
+                    Text(item.name,
+                        style: AppText.body(14.5, w: FontWeight.w700)),
+                    const SizedBox(height: 3),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('${item.quantity} ${_unitLabel(l, item.unit)}',
+                            style: AppText.body(12.5,
+                                w: isLow ? FontWeight.w700 : FontWeight.w500,
+                                c: isLow
+                                    ? AppColors.orangeFg
+                                    : AppColors.textMuted)),
+                        Pill(_categoryLabel(l, item.category), height: 20),
+                        if (isLow)
+                          Pill(
+                            l?.tr('inventory_low_stock_tab') ?? 'Stock faible',
+                            icon: Icons.warning_amber_rounded,
+                            bg: AppColors.orangeBg,
+                            fg: AppColors.orangeFg,
+                            height: 20,
+                          ),
+                      ],
                     ),
-                    if (isLow) ...[
-                      const SizedBox(width: 6),
-                      const Icon(Icons.warning_amber_rounded,
-                          size: 14, color: Color(0xFFD97706)),
-                    ],
                   ],
                 ),
-              ],
-            ),
+              ),
+              IconButton(
+                tooltip: l?.tr('inventory_edit_stock') ?? 'Modifier le stock',
+                icon: const Icon(Icons.edit_outlined,
+                    size: 19, color: AppColors.textMuted),
+                onPressed: onEdit,
+              ),
+              IconButton(
+                tooltip: l?.tr('common_delete') ?? 'Supprimer',
+                icon: const Icon(Icons.delete_outline,
+                    size: 19, color: AppColors.redFg),
+                onPressed: onDelete,
+              ),
+            ],
           ),
-          IconButton(
-            icon: const Icon(Icons.edit_outlined,
-                size: 18, color: AppColors.secondary400),
-            onPressed: onEdit,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-            icon: const Icon(Icons.delete_outline,
-                size: 18, color: AppColors.secondary400),
-            onPressed: onDelete,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
 // ── Shared Widgets ─────────────────────────────────────────────────────────
-
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({
-    required this.icon,
-    required this.iconBg,
-    required this.iconColor,
-    required this.label,
-    required this.value,
-  });
-  final IconData icon;
-  final Color iconBg;
-  final Color iconColor;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: iconColor, size: 18),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
-          ),
-          Text(
-            label,
-            style: const TextStyle(
-                fontSize: 12, color: AppColors.secondary500),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _EmptySection extends StatelessWidget {
   const _EmptySection({
@@ -660,60 +612,18 @@ class _EmptySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding:
-          const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 22),
       child: Column(
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: const BoxDecoration(
-              color: AppColors.secondary50,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 30, color: AppColors.secondary300),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            style: GoogleFonts.dmSans(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.secondary400,
-              height: 1.5,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: onAction,
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: Text(actionLabel),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brand700,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 24, vertical: 12),
-              textStyle: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13),
-              elevation: 0,
+          EmptyState(icon: icon, title: title, text: subtitle, boxed: false),
+          Center(
+            child: PrimaryButton(
+              actionLabel,
+              icon: Icons.add_rounded,
+              height: 48,
+              expand: false,
+              onTap: onAction,
             ),
           ),
         ],
@@ -739,27 +649,12 @@ class _Field extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.secondary500,
-                fontWeight: FontWeight.w500)),
-        const SizedBox(height: 6),
+        FieldLabel(label),
         TextField(
           controller: controller,
           keyboardType: keyboard,
           inputFormatters: inputFormatters,
-          style: const TextStyle(
-              fontSize: 14, color: AppColors.brand950),
-          decoration: InputDecoration(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            filled: true,
-            fillColor: AppColors.secondary50,
-            border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide.none),
-          ),
+          style: AppText.body(14.5, w: FontWeight.w600),
         ),
       ],
     );
@@ -770,30 +665,36 @@ class _DropdownField<T> extends StatelessWidget {
   const _DropdownField({
     required this.value,
     required this.items,
+    required this.label,
     required this.onChanged,
   });
   final T value;
   final List<T> items;
+  final String Function(T) label;
   final ValueChanged<T?> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        color: AppColors.secondary50,
-        borderRadius: BorderRadius.circular(10),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        border: Border.all(color: AppColors.border),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: value,
           isExpanded: true,
-          style: const TextStyle(
-              fontSize: 14, color: AppColors.brand950),
+          borderRadius: BorderRadius.circular(16),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+              color: AppColors.textMuted),
+          style: AppText.body(14.5, w: FontWeight.w600),
           items: items
               .map((e) => DropdownMenuItem<T>(
                     value: e,
-                    child: Text(e.toString()),
+                    child: Text(label(e)),
                   ))
               .toList(),
           onChanged: onChanged,
@@ -813,132 +714,78 @@ class _BoutiqueStockSection extends ConsumerWidget {
 
     return productsAsync.when(
       loading: () => const SizedBox.shrink(),
-      error: (_, __) => const SizedBox.shrink(),
+      error: (_, _) => const SizedBox.shrink(),
       data: (products) {
         if (products.isEmpty) return const SizedBox.shrink();
 
         final lowStock = products.where((p) => p.isLowStock).toList();
+        final currency = ref.watch(ownerSalonProvider).value?.currency ?? 'MAD';
 
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l?.tr('inventory_boutique_products') ?? 'Produits Boutique',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.brand950,
-                    ),
-                  ),
+            SectionLabel(
+              l?.tr('inventory_boutique_products') ?? 'Produits Boutique',
+              count: products.length,
+              trailing: LinkText(
+                l?.tr('inventory_see_all') ?? 'Voir tout',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => const OwnerBoutiqueScreen()),
                 ),
-                TextButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                        builder: (_) => const OwnerBoutiqueScreen()),
-                  ),
-                  child: Text(l?.tr('inventory_see_all') ?? 'Voir tout',
-                      style: const TextStyle(fontSize: 13)),
-                ),
-              ],
+              ),
             ),
             const SizedBox(height: 8),
             if (lowStock.isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFFECACA)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.warning_amber_rounded,
-                        color: Color(0xFFDC2626), size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${lowStock.length} produit${lowStock.length > 1 ? 's' : ''} en stock bas',
-                        style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFFDC2626)),
-                      ),
-                    ),
-                  ],
-                ),
+              InfoBox(
+                icon: Icons.warning_amber_rounded,
+                bg: AppColors.orangeBg,
+                fg: AppColors.orangeFg,
+                text: (l?.tr('inventory_boutique_low_stock_count') ??
+                        '{count} produit(s) en stock bas')
+                    .replaceAll('{count}', '${lowStock.length}'),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
             ],
-            ...products.take(5).map((p) => Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.secondary100),
-                  ),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: p.images.isNotEmpty
-                            ? Image.network(p.images.first,
-                                width: 44, height: 44, fit: BoxFit.cover)
-                            : Container(
-                                width: 44,
-                                height: 44,
-                                color: AppColors.brand50,
-                                child: const Icon(Icons.image_outlined,
-                                    color: AppColors.brand300, size: 20),
-                              ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(p.name,
-                                style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600)),
-                            Text(CurrencyHelper.format(p.price, ref.watch(ownerSalonProvider).value?.currency ?? 'MAD'),
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.brand600)),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: p.isLowStock
-                              ? const Color(0xFFFEF2F2)
-                              : const Color(0xFFF0FDF4),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          '${p.stock}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: p.isLowStock
-                                ? const Color(0xFFDC2626)
-                                : const Color(0xFF16A34A),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )),
-            const SizedBox(height: 16),
+            DividedList(
+              children: [
+                for (final p in products.take(5)) _productRow(p, currency),
+              ],
+            ),
           ],
         );
       },
+    );
+  }
+
+  Widget _productRow(ProductModel p, String currency) {
+    final placeholder = Container(
+      width: 44,
+      height: 44,
+      color: AppColors.greenSoft,
+      child: const Icon(Icons.image_outlined,
+          color: AppColors.greenBar, size: 20),
+    );
+    final (bg, fg) = p.stock <= 0
+        ? (AppColors.redBg, AppColors.redFg)
+        : p.isLowStock
+            ? (AppColors.orangeBg, AppColors.orangeFg)
+            : (AppColors.greenLight, AppColors.greenOk);
+    return ListRow(
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: p.images.isNotEmpty
+            ? Image.network(p.images.first,
+                width: 44,
+                height: 44,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => placeholder)
+            : placeholder,
+      ),
+      title: p.name,
+      subtitle: CurrencyHelper.format(p.price, currency),
+      trailing: Pill('${p.stock}', bg: bg, fg: fg),
     );
   }
 }

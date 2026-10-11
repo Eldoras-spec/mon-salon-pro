@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import '../services/database_service.dart';
 import '../services/auth_service.dart';
 import '../models/notification_model.dart';
@@ -80,254 +83,239 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
-  IconData _iconForType(String type) {
+  /// Icon + tile colours per notification type (presentation only).
+  (IconData, Color, Color) _styleForType(String type) {
     switch (type) {
       case 'appointment':
-        return Icons.calendar_today_rounded;
+      case 'new_appointment':
+      case 'appointment_rescheduled':
+      case 'rescheduled':
+      case 'reschedule_escalated':
+      case 'reminder':
+      case 'status_change':
+      case 'assignment':
+      case 'waitlist':
+      case 'waitlist_available':
+      case 'closure_reminder':
+        return (Icons.calendar_today_outlined, AppColors.blueBg, AppColors.blueFg);
+      case 'new_message':
+      case 'custom_request_approved':
+        return (Icons.chat_bubble_outline, AppColors.greenLight, AppColors.greenOk);
+      case 'new_order':
+      case 'order_status':
+      case 'low_stock':
+        return (Icons.shopping_bag_outlined, AppColors.goldBg, AppColors.goldFg);
       case 'payment':
-        return Icons.receipt_rounded;
+        return (Icons.credit_card, AppColors.greenLight, AppColors.greenOk);
       case 'promotion':
-        return Icons.local_offer_rounded;
+      case 'new_promotion':
+      case 'birthday':
+        return (Icons.sell_outlined, AppColors.terraBg, AppColors.terraFg);
+      case 'review_reward_pending':
+      case 'review_reward_validated':
+        return (Icons.star_outline_rounded, AppColors.goldBg, AppColors.goldFg);
+      case 'bot_handover':
+        return (Icons.auto_awesome, AppColors.greenDark, AppColors.greenMint);
       default:
-        return Icons.notifications_rounded;
+        return (Icons.notifications_none_rounded, AppColors.beige, AppColors.greenDeep);
     }
   }
 
-  Color _colorForType(String type, bool isRead) {
-    if (isRead) return AppColors.secondary400;
-    switch (type) {
-      case 'appointment':
-        return AppColors.brand600;
-      case 'payment':
-        return const Color(0xFF22C55E);
-      case 'promotion':
-        return const Color(0xFFF59E0B);
-      default:
-        return AppColors.brand600;
-    }
-  }
-
-  Color _bgForType(String type, bool isRead) {
-    if (isRead) return AppColors.secondary100;
-    switch (type) {
-      case 'appointment':
-        return AppColors.brand50;
-      case 'payment':
-        return const Color(0xFFF0FDF4);
-      case 'promotion':
-        return const Color(0xFFFFFBEB);
-      default:
-        return AppColors.brand50;
-    }
+  /// Day-group header: Today / Yesterday / "lundi 6 octobre".
+  String _dayLabel(DateTime day, AppLocalizations? l) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return l?.tr('chat_today') ?? "Aujourd'hui";
+    if (diff == 1) return l?.tr('notifications_yesterday') ?? 'Hier';
+    final locale = Localizations.localeOf(context).languageCode;
+    final pattern = day.year == now.year ? 'EEEE d MMMM' : 'd MMMM yyyy';
+    return DateFormat(pattern, locale).format(day);
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final uid = widget.userId ?? _auth.currentUserId;
+    final canPop = ModalRoute.of(context)?.canPop ?? false;
+
+    Widget body;
+    if (uid == null) {
+      body = EmptyState(
+        icon: Icons.lock_outline_rounded,
+        boxed: false,
+        title: l?.tr('notifications_not_connected') ?? 'Non connecté',
+      );
+    } else {
+      body = StreamBuilder<List<NotificationModel>>(
+        stream: _stream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(
+                child: CircularProgressIndicator(color: AppColors.green),
+              ),
+            );
+          }
+          if (snapshot.hasError) {
+            return EmptyState(
+              icon: Icons.error_outline_rounded,
+              title: l?.tr('common_load_error') ??
+                  'Impossible de charger les notifications.',
+            );
+          }
+
+          final notifications = snapshot.data ?? [];
+
+          if (notifications.isEmpty) {
+            return EmptyState(
+              icon: Icons.notifications_off_outlined,
+              boxed: false,
+              title: l?.tr('notifications_empty') ?? 'Aucune notification',
+            );
+          }
+
+          // Group by calendar day (stream order — newest first — is kept).
+          final groups = <DateTime, List<NotificationModel>>{};
+          for (final n in notifications) {
+            final d = DateTime(
+                n.createdAt.year, n.createdAt.month, n.createdAt.day);
+            groups.putIfAbsent(d, () => []).add(n);
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final g in groups.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 8),
+                  child: Text(_dayLabel(g.key, l).toUpperCase(),
+                      style: AppText.label()),
+                ),
+                DividedList(children: [
+                  for (final n in g.value) _row(n, l),
+                ]),
+                const SizedBox(height: 18),
+              ],
+            ],
+          );
+        },
+      );
+    }
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      appBar: AppBar(
-        title: Text(
-          l?.tr('notifications_title') ?? 'Notifications',
-          style: GoogleFonts.dmSans(
-            fontWeight: FontWeight.bold,
-            color: AppColors.brand950,
-          ),
-        ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.brand950),
-          onPressed: () => Navigator.pop(context),
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+              AppSpace.screen, 12, AppSpace.screen, 32),
+          children: [
+            MaxWidth(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ScreenTitle(
+                    l?.tr('notifications_title') ?? 'Notifications',
+                    onBack: canPop ? () => Navigator.pop(context) : null,
+                  ),
+                  const SizedBox(height: 18),
+                  body,
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-      body: uid == null
-          ? Center(child: Text(l?.tr('notifications_not_connected') ?? 'Non connecté'))
-          : StreamBuilder<List<NotificationModel>>(
-              stream: _stream,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: AppColors.brand500),
-                  );
-                }
-                if (snapshot.hasError) {
-                  return Center(
-                    child: Text(l?.tr('common_load_error') ??
-                        'Impossible de charger les notifications.'),
-                  );
-                }
+    );
+  }
 
-                final notifications = snapshot.data ?? [];
-
-                if (notifications.isEmpty) {
-                  return Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+  Widget _row(NotificationModel n, AppLocalizations? l) {
+    final isHandover =
+        n.type == 'bot_handover' && (n.clientPhone?.trim().isNotEmpty ?? false);
+    final style = _styleForType(n.type);
+    final unread = !n.isRead;
+    return Material(
+      color: unread ? const Color(0xFFFBFAF6) : Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          _db.markNotificationRead(n.id);
+          // A handover means a client is waiting — tapping opens
+          // the WhatsApp chat with them directly.
+          if (isHandover) _openClientWhatsApp(n.clientPhone!);
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              IconTile(style.$1, bg: style.$2, fg: style.$3, size: 40, radius: 13),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.notifications_off_outlined,
-                          size: 64,
-                          color: AppColors.secondary300,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          l?.tr('notifications_empty') ?? 'Aucune notification',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: AppColors.secondary500,
-                            fontSize: 16,
+                        Expanded(
+                          child: Text(
+                            n.title,
+                            style: AppText.body(14.5,
+                                w: unread ? FontWeight.w800 : FontWeight.w700),
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            _formatTime(n.createdAt, l),
+                            style: AppText.body(11.5,
+                                w: FontWeight.w600, c: AppColors.textMuted),
+                          ),
+                        ),
+                        if (unread)
+                          Container(
+                            width: 8,
+                            height: 8,
+                            margin: const EdgeInsets.only(left: 6, top: 6),
+                            decoration: const BoxDecoration(
+                              color: AppColors.green,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
                       ],
                     ),
-                  );
-                }
-
-                return ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: notifications.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final n = notifications[index];
-                    final isHandover = n.type == 'bot_handover' &&
-                        (n.clientPhone?.trim().isNotEmpty ?? false);
-                    return GestureDetector(
-                      onTap: () {
-                        _db.markNotificationRead(n.id);
-                        // A handover means a client is waiting — tapping opens
-                        // the WhatsApp chat with them directly.
-                        if (isHandover) _openClientWhatsApp(n.clientPhone!);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: n.isRead
-                                ? Colors.transparent
-                                : AppColors.brand200,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.04),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(9),
-                              decoration: BoxDecoration(
-                                color: _bgForType(n.type, n.isRead),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                _iconForType(n.type),
-                                color: _colorForType(n.type, n.isRead),
-                                size: 20,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          n.title,
-                                          style: GoogleFonts.plusJakartaSans(
-                                            fontWeight: n.isRead
-                                                ? FontWeight.w500
-                                                : FontWeight.bold,
-                                            fontSize: 14,
-                                            color: AppColors.secondary900,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        _formatTime(n.createdAt, l),
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 11,
-                                          color: AppColors.secondary400,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    n.body,
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13,
-                                      color: AppColors.secondary600,
-                                    ),
-                                  ),
-                                  if (isHandover) ...[
-                                    const SizedBox(height: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 10, vertical: 6),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF25D366)
-                                            .withValues(alpha: 0.10),
-                                        borderRadius: BorderRadius.circular(20),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Icon(Icons.chat_rounded,
-                                              size: 14, color: Color(0xFF128C7E)),
-                                          const SizedBox(width: 6),
-                                          Flexible(
-                                            child: Text(
-                                              '${l?.tr('notif_handover_reply') ?? 'Répondre sur WhatsApp'}'
-                                              '${(n.clientName?.trim().isNotEmpty ?? false) ? ' · ${n.clientName}' : ''}'
-                                              ' · ${n.clientPhone}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: GoogleFonts.plusJakartaSans(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: const Color(0xFF128C7E),
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            if (!n.isRead) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.brand500,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
+                    const SizedBox(height: 3),
+                    Text(
+                      n.body,
+                      style: AppText.body(13,
+                          c: AppColors.secondary600, h: 1.45),
+                    ),
+                    if (isHandover) ...[
+                      const SizedBox(height: 8),
+                      PrimaryButton(
+                        '${l?.tr('notif_handover_reply') ?? 'Répondre sur WhatsApp'}'
+                        '${(n.clientName?.trim().isNotEmpty ?? false) ? ' · ${n.clientName}' : ''}'
+                        ' · ${n.clientPhone}',
+                        icon: Icons.chat_bubble_outline,
+                        color: AppColors.whatsapp,
+                        height: 40,
+                        expand: false,
+                        onTap: () {
+                          _db.markNotificationRead(n.id);
+                          _openClientWhatsApp(n.clientPhone!);
+                        },
                       ),
-                    );
-                  },
-                );
-              },
-            ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

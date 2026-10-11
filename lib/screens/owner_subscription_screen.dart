@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -11,8 +10,11 @@ import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
 import '../services/plan_config.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
 import '../widgets/bot_quota_card.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import 'owner_upgrade_screen.dart';
 
 /// "Mon abonnement" — central place for the owner to see current plan,
@@ -29,169 +31,187 @@ class OwnerSubscriptionScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final salonAsync = ref.watch(ownerSalonProvider);
+    // Embedded in the tablet sidebar shell (root route) → no back button.
+    final canPop = Navigator.of(context).canPop();
+    final title = ScreenTitle(
+      l?.tr('subscription.title') ?? 'Mon abonnement',
+      onBack: canPop ? () => Navigator.maybePop(context) : null,
+    );
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppColors.brand950, size: 18),
-          onPressed: () => Navigator.pop(context),
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: salonAsync.when(
+          data: (salon) {
+            if (salon == null) {
+              return _Loading(title: title);
+            }
+            return _Body(salon: salon, title: title);
+          },
+          loading: () => _Loading(title: title),
+          error: (e, _) => Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Column(children: [
+              title,
+              Expanded(child: Center(child: Text('$e', style: AppText.muted()))),
+            ]),
+          ),
         ),
-        title: Text(
-          l?.tr('subscription.title') ?? 'Mon abonnement',
-          style: GoogleFonts.dmSans(
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-              fontSize: 18),
-        ),
-      ),
-      body: salonAsync.when(
-        data: (salon) {
-          if (salon == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return _Body(salon: salon);
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('$e')),
       ),
     );
   }
 }
 
+class _Loading extends StatelessWidget {
+  final Widget title;
+  const _Loading({required this.title});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        child: Column(children: [
+          title,
+          const Expanded(
+            child: Center(
+                child: CircularProgressIndicator(color: AppColors.green)),
+          ),
+        ]),
+      );
+}
+
 class _Body extends StatelessWidget {
   final SalonModel salon;
-  const _Body({required this.salon});
+  final Widget title;
+  const _Body({required this.salon, required this.title});
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
+    final showTrial = salon.isEssentiel &&
+        salon.trialEndsAt != null &&
+        salon.trialEndsAt!.isAfter(DateTime.now());
+
+    // ── Plan tiles (current one highlighted, others carry the existing
+    //    upgrade / downgrade actions) ─────────────────────────────────
+    final tiles = <Widget>[
+      _PlanTile(
+        name: l?.tr('plan.free') ?? 'Free',
+        desc: salon.isFree
+            ? (l?.tr('plan.freeDesc') ??
+                'Toutes les fonctionnalités sauf l\'assistante Zayna, jusqu\'à 5 employés.')
+            : (l?.tr('subscription.downgrade_free_desc') ??
+                'Gratuit, équipe limitée à 5 membres'),
+        price: l?.tr('plan.freePrice') ?? 'Gratuit',
+        current: salon.isFree,
+        vertical: tablet,
+        onTap: salon.isFree ? null : () => _confirmCancelToFree(context),
+      ),
+      _PlanTile(
+        name: l?.tr('plan.essential') ?? 'Essentiel',
+        desc: salon.isEssentiel
+            ? (l?.tr('plan.essentialDesc') ?? 'Tout le Free + équipe illimitée.')
+            : salon.isBusiness
+                ? (l?.tr('subscription.downgrade_essentiel_desc') ??
+                    'Équipe illimitée, sans assistante IA ni paiements en ligne')
+                : (salon.isTrialEligible
+                    ? (l?.tr('subscription.upgrade_essentiel_desc') ??
+                        'Équipe illimitée + 3 mois offerts')
+                    : (l?.tr('subscription.upgrade_essentiel_desc_no_trial') ??
+                        'Équipe illimitée')),
+        price: _priceLabel(context, PlanConfig.planEssentiel, salon.currency),
+        current: salon.isEssentiel,
+        vertical: tablet,
+        onTap: salon.isEssentiel
+            ? null
+            : () => _goToUpgrade(context, PlanConfig.planEssentiel),
+      ),
+      _PlanTile(
+        name: l?.tr('plan.business') ?? 'Business',
+        desc: salon.isBusiness
+            ? (l?.tr('plan.businessDesc') ??
+                'Tout l\'Essentiel + outils avancés pro.')
+            : (l?.tr('subscription.upgrade_business_desc') ??
+                'Vidéos, vérif WhatsApp, chatbot WhatsApp IA'),
+        price: _priceLabel(context, PlanConfig.planBusiness, salon.currency),
+        current: salon.isBusiness,
+        vertical: tablet,
+        onTap: salon.isBusiness
+            ? null
+            : () => _goToUpgrade(context, PlanConfig.planBusiness),
+      ),
+    ];
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _CurrentPlanCard(salon: salon),
-          const SizedBox(height: 12),
-          if (salon.isEssentiel &&
-              salon.trialEndsAt != null &&
-              salon.trialEndsAt!.isAfter(DateTime.now()))
-            _TrialCard(trialEndsAt: salon.trialEndsAt!),
-          if (salon.isEssentiel &&
-              salon.trialEndsAt != null &&
-              salon.trialEndsAt!.isAfter(DateTime.now()))
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      child: MaxWidth(
+        width: tablet ? 860 : 720,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            title,
+            const SizedBox(height: 16),
+            _CurrentPlanCard(salon: salon),
             const SizedBox(height: 12),
-          _FeaturesCard(salon: salon),
-          const SizedBox(height: 16),
-          // ── Upgrade / Downgrade actions ────────────────────────
-          Text(
-            l?.tr('subscription.change_plan') ?? 'Changer de plan',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.secondary600,
-            ),
-          ),
-            const SizedBox(height: 8),
-            if (!salon.isFree)
-            _ActionTile(
-              icon: Icons.arrow_downward_rounded,
-              color: AppColors.secondary500,
-              title: l?.tr('subscription.downgrade_free') ??
-                  'Passer au plan Free',
-              subtitle: l?.tr('subscription.downgrade_free_desc') ??
-                  'Gratuit, équipe limitée à 2 membres',
-              onTap: () => _confirmCancelToFree(context),
-            ),
-          if (!salon.isEssentiel)
-            _ActionTile(
-              icon: salon.isBusiness
-                  ? Icons.arrow_downward_rounded
-                  : Icons.auto_awesome_rounded,
-              color: salon.isBusiness
-                  ? AppColors.secondary500
-                  : AppColors.brand600,
-              title: salon.isBusiness
-                  ? (l?.tr('subscription.downgrade_essentiel') ??
-                      'Passer au plan Essentiel')
-                  : (l?.tr('subscription.upgrade_essentiel') ??
-                      'Passer au plan Essentiel'),
-              subtitle: salon.isBusiness
-                  ? (l?.tr('subscription.downgrade_essentiel_desc') ??
-                      'Équipe illimitée, sans assistante IA ni paiements en ligne')
-                  : (salon.isTrialEligible
-                      ? (l?.tr('subscription.upgrade_essentiel_desc') ??
-                          'Équipe illimitée + 3 mois offerts')
-                      : (l?.tr('subscription.upgrade_essentiel_desc_no_trial') ??
-                          'Équipe illimitée')),
-              trailing: _priceChip(
-                context, PlanConfig.planEssentiel, salon.currency),
-              onTap: () => _goToUpgrade(context, PlanConfig.planEssentiel),
-            ),
-          if (!salon.isBusiness)
-            _ActionTile(
-              icon: Icons.workspace_premium_rounded,
-              color: Colors.purple,
-              title: l?.tr('subscription.upgrade_business') ??
-                  'Passer au plan Business',
-              subtitle: l?.tr('subscription.upgrade_business_desc') ??
-                  'Vidéos, vérif WhatsApp, chatbot WhatsApp IA',
-              trailing:
-                  _priceChip(context, PlanConfig.planBusiness, salon.currency),
-              onTap: () => _goToUpgrade(context, PlanConfig.planBusiness),
-            ),
-          // Was only reachable from the upgrade checkout.
-          _ActionTile(
-            icon: Icons.restore_rounded,
-            color: AppColors.secondary500,
-            title: l?.tr('upgrade.restore') ?? 'Restaurer mes achats',
-            subtitle: l?.tr('subscription.restore_desc') ??
-                'Abonnement déjà payé sur ce compte Apple / Google',
-            onTap: () => _restorePurchases(context),
-          ),
-          const SizedBox(height: 16),
-          // ── Bot Zayna message quota (Business plan only) ──────
-          if (salon.isBusiness) ...[
-            Text(
-              l?.tr('subscription.bot_section_title') ??
-                  'Assistante WhatsApp Zayna',
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: AppColors.secondary600,
+            if (showTrial) ...[
+              _TrialCard(trialEndsAt: salon.trialEndsAt!),
+              const SizedBox(height: 12),
+            ],
+            _FeaturesCard(salon: salon),
+            const SizedBox(height: 16),
+            // ── Upgrade / Downgrade actions ────────────────────────
+            SectionLabel(
+                l?.tr('subscription.change_plan') ?? 'Changer de plan'),
+            const SizedBox(height: 4),
+            if (tablet)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < tiles.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 12),
+                      Expanded(child: tiles[i]),
+                    ],
+                  ],
+                ),
+              )
+            else
+              for (final t in tiles)
+                Padding(padding: const EdgeInsets.only(bottom: 10), child: t),
+            if (tablet) const SizedBox(height: 12),
+            // Was only reachable from the upgrade checkout.
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: ListRow(
+                leading: const IconTile(Icons.restore_rounded,
+                    bg: AppColors.beige, fg: AppColors.greenDeep, size: 36),
+                title: l?.tr('upgrade.restore') ?? 'Restaurer mes achats',
+                subtitle: l?.tr('subscription.restore_desc') ??
+                    'Abonnement déjà payé sur ce compte Apple / Google',
+                chevron: true,
+                onTap: () => _restorePurchases(context),
               ),
             ),
-            const SizedBox(height: 8),
-            BotQuotaCard(salonId: salon.id),
             const SizedBox(height: 16),
+            // ── Bot Zayna message quota (Business plan only) ──────
+            if (salon.isBusiness) ...[
+              SectionLabel(l?.tr('subscription.bot_section_title') ??
+                  'Assistante WhatsApp Zayna'),
+              const SizedBox(height: 4),
+              BotQuotaCard(salonId: salon.id),
+              const SizedBox(height: 16),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
 
-  Widget _priceChip(BuildContext context, String plan, String currency) {
+  String _priceLabel(BuildContext context, String plan, String currency) {
     final price = PlanConfig.priceFor(plan, currency);
     final l = AppLocalizations.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: AppColors.brand50,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Text(
-        '${CurrencyHelper.format(price.toDouble(), currency)}${l?.tr('plan.perMonth') ?? '/mois'}',
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: AppColors.brand700,
-        ),
-      ),
-    );
+    return '${CurrencyHelper.format(price.toDouble(), currency)}${l?.tr('plan.perMonth') ?? '/mois'}';
   }
 
   void _goToUpgrade(BuildContext context, String targetPlan) {
@@ -239,26 +259,17 @@ class _Body extends StatelessWidget {
         ? 'Impossible d\'ouvrir Play Store. Allez manuellement dans Play Store → Profil → Paiements et abonnements → Abonnements.'
         : 'Impossible d\'ouvrir Réglages. Allez manuellement dans Réglages → Apple ID → Abonnements.';
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dCtx) => AlertDialog(
-        title: Text(l?.tr('subscription.cancel_to_free_title') ??
-            'Passer au plan Free ?'),
-        content: Text(l?.tr(bodyKey) ?? bodyFallback),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dCtx, false),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dCtx, true),
-            child: Text(
-              l?.tr('subscription.cancel_to_free_open_settings') ??
-                  'Ouvrir Réglages',
-            ),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirm(
+      context,
+      icon: Icons.arrow_downward_rounded,
+      title: l?.tr('subscription.cancel_to_free_title') ??
+          'Passer au plan Free ?',
+      text: l?.tr(bodyKey) ?? bodyFallback,
+      confirm: l?.tr('subscription.cancel_to_free_open_settings') ??
+          'Ouvrir Réglages',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
+      tone: AppColors.green,
+      toneBg: AppColors.greenLight,
     );
     if (confirmed != true || !context.mounted) return;
 
@@ -292,11 +303,6 @@ class _CurrentPlanCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final color = salon.isBusiness
-        ? Colors.purple
-        : salon.isEssentiel
-            ? AppColors.brand600
-            : AppColors.secondary500;
     final label = salon.isBusiness
         ? l?.tr('plan.business') ?? 'Business'
         : salon.isEssentiel
@@ -304,53 +310,43 @@ class _CurrentPlanCard extends StatelessWidget {
             : l?.tr('plan.free') ?? 'Free';
     final price = PlanConfig.priceFor(salon.plan, salon.currency);
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [color, color.withValues(alpha: 0.8)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return HeroCard(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(
-            l?.tr('subscription.current_plan_label') ?? 'Plan actuel',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: Colors.white.withValues(alpha: 0.85),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  (l?.tr('subscription.current_plan_label') ?? 'Plan actuel')
+                      .toUpperCase(),
+                  style: AppText.label(c: AppColors.greenMint),
+                ),
+                const SizedBox(height: 6),
+                Text(label, style: AppText.display(34, c: AppColors.cream)),
+                if (price > 0)
+                  Text(
+                    '${CurrencyHelper.format(price.toDouble(), salon.currency)}${l?.tr('plan.perMonth') ?? '/mois'}',
+                    style: AppText.body(14,
+                        c: AppColors.cream.withValues(alpha: .8)),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.playfairDisplay(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              const Spacer(),
-              if (price > 0)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    '${CurrencyHelper.format(price.toDouble(), salon.currency)}${l?.tr('plan.perMonth') ?? '/mois'}',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-            ],
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: AppColors.cream.withValues(alpha: .1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              salon.isBusiness
+                  ? Icons.auto_awesome
+                  : Icons.workspace_premium_outlined,
+              color: AppColors.greenMint,
+            ),
           ),
         ],
       ),
@@ -374,62 +370,48 @@ class _TrialCard extends StatelessWidget {
         .clamp(0.0, 1.0);
     final isUrgent = daysLeft <= 7;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isUrgent ? Colors.amber.shade50 : AppColors.brand50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-            color: isUrgent ? Colors.amber.shade200 : AppColors.brand200),
-      ),
+    return AppCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               Icon(
                 isUrgent ? Icons.warning_amber_rounded : Icons.timer_outlined,
                 size: 18,
-                color: isUrgent ? Colors.amber.shade800 : AppColors.brand700,
+                color: isUrgent ? AppColors.amberFg : AppColors.green,
               ),
               const SizedBox(width: 8),
-              Text(
-                (l?.tr('subscription.trial_days_left') ??
-                        'Plus que {days} jours d\'essai gratuit')
-                    .replaceAll('{days}', daysLeft.toString()),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: isUrgent
-                      ? Colors.amber.shade900
-                      : AppColors.brand950,
+              Expanded(
+                child: Text(
+                  (l?.tr('subscription.trial_days_left') ??
+                          'Plus que {days} jours d\'essai gratuit')
+                      .replaceAll('{days}', daysLeft.toString()),
+                  style: AppText.body(15, w: FontWeight.w700),
                 ),
+              ),
+              const SizedBox(width: 8),
+              Pill(
+                (l?.tr('subscription.days_left_pill') ?? '{days} jours restants')
+                    .replaceAll('{days}', daysLeft.toString()),
+                bg: isUrgent ? AppColors.amberBg : AppColors.goldBg,
+                fg: isUrgent ? AppColors.amberFg : AppColors.goldFg,
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 6,
-              backgroundColor: Colors.white,
-              valueColor: AlwaysStoppedAnimation(
-                isUrgent ? Colors.amber.shade700 : AppColors.brand600,
-              ),
-            ),
+          const SizedBox(height: 12),
+          ProgressBar(
+            progress,
+            color: isUrgent ? AppColors.amberFg : AppColors.green,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
             (l?.tr('subscription.trial_ends_on') ?? 'Expire le {date}')
                 .replaceAll(
               '{date}',
               '${trialEndsAt.day.toString().padLeft(2, '0')}/${trialEndsAt.month.toString().padLeft(2, '0')}/${trialEndsAt.year}',
             ),
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.secondary500,
-            ),
+            style: AppText.muted(13),
           ),
         ],
       ),
@@ -465,6 +447,18 @@ class _FeaturesCard extends StatelessWidget {
             'Équipe illimitée',
         enabled: !salon.isFree,
       ),
+      // Card payments are open on every plan; the all-inclusive rate
+      // depends on the plan (existing plan.* copy).
+      _FeatureRow(
+        label: salon.isBusiness
+            ? (l?.tr('plan.biz_f5') ?? 'Paiements par carte (6 % tout compris)')
+            : salon.isEssentiel
+                ? (l?.tr('plan.ess_f5') ??
+                    'Paiements par carte (8 % tout compris)')
+                : (l?.tr('plan.free_f14') ??
+                    'Paiements par carte (10 % tout compris)'),
+        enabled: true,
+      ),
       _FeatureRow(
         label: l?.tr('subscription.feat_videos') ??
             'Vidéos dans la galerie et les services',
@@ -482,57 +476,46 @@ class _FeaturesCard extends StatelessWidget {
       ),
     ];
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    return AppCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            l?.tr('subscription.features_label') ??
-                'Fonctionnalités incluses',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.brand950,
-            ),
-          ),
-          const SizedBox(height: 10),
-          ...features.map((f) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  children: [
-                    Icon(
-                      f.enabled
-                          ? Icons.check_circle_rounded
-                          : Icons.cancel_outlined,
-                      size: 16,
+          SectionLabel(l?.tr('subscription.features_label') ??
+              'Fonctionnalités incluses'),
+          for (final f in features)
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Row(
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: f.enabled ? AppColors.greenLight : AppColors.beige,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      f.enabled ? Icons.check_rounded : Icons.close_rounded,
+                      size: 13,
                       color: f.enabled
-                          ? AppColors.brand600
-                          : AppColors.secondary300,
+                          ? AppColors.greenOk
+                          : AppColors.textDisabled,
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        f.label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: f.enabled
-                              ? AppColors.brand950
-                              : AppColors.secondary400,
-                          decoration: f.enabled
-                              ? null
-                              : TextDecoration.lineThrough,
-                        ),
-                      ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      f.label,
+                      style: AppText.body(14,
+                          w: FontWeight.w600,
+                          c: f.enabled
+                              ? AppColors.greenDeep
+                              : AppColors.textDisabled),
                     ),
-                  ],
-                ),
-              )),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -545,61 +528,89 @@ class _FeatureRow {
   _FeatureRow({required this.label, required this.enabled});
 }
 
-class _ActionTile extends StatelessWidget {
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
-  final Widget? trailing;
-  final VoidCallback onTap;
+/// One plan in the "Changer de plan" list. Horizontal row on phone,
+/// vertical card on tablet (3 side by side).
+class _PlanTile extends StatelessWidget {
+  final String name;
+  final String desc;
+  final String price;
+  final bool current;
+  final bool vertical;
+  final VoidCallback? onTap;
 
-  const _ActionTile({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.trailing,
+  const _PlanTile({
+    required this.name,
+    required this.desc,
+    required this.price,
+    required this.current,
+    required this.vertical,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.secondary100),
-      ),
-      child: ListTile(
-        onTap: onTap,
-        leading: Container(
-          width: 40, height: 40,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(10),
+    final l = AppLocalizations.of(context);
+    final nameRow = Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(name, style: AppText.body(15.5, w: FontWeight.w800)),
+        if (current)
+          Pill(
+            l?.tr('subscription.current_badge') ?? 'Actuel',
+            bg: AppColors.greenLight,
+            fg: AppColors.greenOk,
+            height: 22,
           ),
-          child: Icon(icon, color: color, size: 20),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 14,
-              color: AppColors.brand950),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: const TextStyle(fontSize: 12, color: AppColors.secondary500),
-        ),
-        trailing: trailing ??
-            const Icon(Icons.chevron_right_rounded,
-                color: AppColors.secondary300, size: 20),
-      ),
+      ],
+    );
+    final priceText = Text(price, style: AppText.body(14, w: FontWeight.w800));
+
+    final child = vertical
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              nameRow,
+              const SizedBox(height: 6),
+              Expanded(child: Text(desc, style: AppText.muted(12.5))),
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: priceText),
+                if (!current)
+                  const Icon(Icons.chevron_right_rounded,
+                      color: AppColors.textMuted),
+              ]),
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    nameRow,
+                    const SizedBox(height: 2),
+                    Text(desc, style: AppText.muted(12.5)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              priceText,
+              if (!current)
+                const Icon(Icons.chevron_right_rounded,
+                    color: AppColors.textMuted),
+            ],
+          );
+
+    return AppCard(
+      border: current ? AppColors.green : null,
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: child,
     );
   }
 }
-
 
 Future<void> _restorePurchases(BuildContext context) async {
   final l = AppLocalizations.of(context);
@@ -617,7 +628,7 @@ Future<void> _restorePurchases(BuildContext context) async {
     messenger.showSnackBar(SnackBar(
       content: Text(l?.tr('common_error_retry') ??
           'Une erreur est survenue. Réessayez.'),
-      backgroundColor: Colors.red.shade600,
+      backgroundColor: AppColors.redFg,
     ));
   }
 }

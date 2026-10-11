@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../services/app_localizations.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 
 class ForceUpdateScreen extends StatelessWidget {
   const ForceUpdateScreen({super.key});
@@ -26,69 +28,41 @@ class ForceUpdateScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return Scaffold(
+      backgroundColor: AppColors.cream,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: CenteredPanel(
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Spacer(),
               Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  borderRadius: BorderRadius.circular(24),
+                width: 88,
+                height: 88,
+                decoration: const BoxDecoration(
+                  color: AppColors.greenSoft,
+                  shape: BoxShape.circle,
                 ),
                 child: const Icon(
-                  Icons.system_update,
-                  size: 48,
-                  color: AppColors.brand600,
+                  Icons.system_update_alt_rounded,
+                  size: 38,
+                  color: AppColors.green,
                 ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 20),
               Text(
-                l?.tr('force_update_title') ?? 'Mise \u00e0 jour requise',
-                style: GoogleFonts.playfairDisplay(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950,
-                ),
+                l?.tr('force_update_title') ?? 'Mise à jour requise',
+                style: AppText.title(28),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 10),
               Text(
-                l?.tr('force_update_message') ?? 'Une nouvelle version de Mon Salon est disponible. Veuillez mettre \u00e0 jour pour continuer.',
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 15,
-                  color: AppColors.secondary500,
-                  height: 1.6,
-                ),
+                l?.tr('force_update_message') ?? 'Une nouvelle version de Mon Salon est disponible. Veuillez mettre à jour pour continuer.',
+                style: AppText.body(15, c: AppColors.textMuted, h: 1.5),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 40),
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _openStore,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.brand600,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: Text(
-                    l?.tr('force_update_button') ?? 'Mettre \u00e0 jour',
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
+              const SizedBox(height: 24),
+              PrimaryButton(
+                l?.tr('force_update_button') ?? 'Mettre à jour',
+                onTap: _openStore,
               ),
-              const Spacer(),
             ],
           ),
         ),

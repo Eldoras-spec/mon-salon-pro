@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import 'ds/ui.dart';
 
 /// First-time tutorial shown when an owner activates "options" on a service.
 ///
@@ -82,7 +83,7 @@ class _ServiceOptionsTutorialDialogState
       ),
       _Slide(
         illustrationBuilder: (key) => _GalleryIllustration(key: key),
-        accent: Colors.purple,
+        accent: AppColors.plumFg,
         title:
             l?.tr('tutorial_options_gallery_title') ?? 'Galerie de designs',
         body: l?.tr('tutorial_options_gallery_body') ??
@@ -97,7 +98,7 @@ class _ServiceOptionsTutorialDialogState
       ),
       _Slide(
         illustrationBuilder: (key) => _WhatsAppIllustration(key: key),
-        accent: const Color(0xFF25D366),
+        accent: AppColors.whatsapp,
         title: l?.tr('tutorial_options_whatsapp_title') ??
             'Demander via WhatsApp',
         body: l?.tr('tutorial_options_whatsapp_body') ??
@@ -106,51 +107,43 @@ class _ServiceOptionsTutorialDialogState
     ];
 
     return Dialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.white,
       insetPadding: EdgeInsets.symmetric(
         horizontal: 20,
         vertical: math.max(40, media.padding.top + 24),
       ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.hero)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
+        constraints: const BoxConstraints(maxWidth: 400),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // ─── Header (skip button) ───
+            // ─── Header (eyebrow + skip button) ───
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+              padding: const EdgeInsets.fromLTRB(8, 10, 10, 0),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  // Pill: title at the very top of the modal
                   Padding(
-                    padding: const EdgeInsets.only(left: 12),
-                    child: Text(
-                      l?.tr('tutorial_options_eyebrow') ?? 'Astuce',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                        color: AppColors.secondary500,
-                      ),
+                    padding: const EdgeInsets.only(left: 14),
+                    child: Pill(
+                      (l?.tr('tutorial_options_eyebrow') ?? 'Astuce').toUpperCase(),
+                      icon: Icons.lightbulb_outline_rounded,
+                      bg: AppColors.greenSoft,
+                      fg: AppColors.green,
                     ),
                   ),
                   TextButton(
                     onPressed: _skip,
                     style: TextButton.styleFrom(
-                      foregroundColor: AppColors.secondary500,
+                      foregroundColor: AppColors.textMuted,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 6),
-                      minimumSize: const Size(0, 32),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      minimumSize: const Size(0, AppSpace.minTouch),
                     ),
                     child: Text(
                       l?.tr('tutorial_options_skip') ?? 'Passer',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: AppText.body(13.5, w: FontWeight.w700, c: AppColors.textMuted),
                     ),
                   ),
                 ],
@@ -181,8 +174,8 @@ class _ServiceOptionsTutorialDialogState
                     width: active ? 22 : 6,
                     decoration: BoxDecoration(
                       color: active
-                          ? AppColors.brand600
-                          : AppColors.secondary200,
+                          ? AppColors.green
+                          : AppColors.border,
                       borderRadius: BorderRadius.circular(4),
                     ),
                   );
@@ -193,29 +186,13 @@ class _ServiceOptionsTutorialDialogState
             Padding(
               padding:
                   const EdgeInsets.fromLTRB(20, 0, 20, 20),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _next,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.brand600,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: Text(
-                    isLast
-                        ? (l?.tr('tutorial_options_finish') ?? 'C\'est parti')
-                        : (l?.tr('tutorial_options_next') ?? 'Suivant'),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+              child: PrimaryButton(
+                isLast
+                    ? (l?.tr('tutorial_options_finish') ?? 'C\'est parti')
+                    : (l?.tr('tutorial_options_next') ?? 'Suivant'),
+                icon: isLast ? Icons.check_rounded : null,
+                height: 52,
+                onTap: _next,
               ),
             ),
           ],
@@ -276,23 +253,14 @@ class _SlideView extends StatelessWidget {
           Text(
             slide.title,
             textAlign: TextAlign.center,
-            style: GoogleFonts.playfairDisplay(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: AppColors.brand950,
-              height: 1.2,
-            ),
+            style: AppText.title(23).copyWith(height: 1.2),
           ),
           const SizedBox(height: 10),
           Flexible(
             child: Text(
               slide.body,
               textAlign: TextAlign.center,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 13.5,
-                color: AppColors.secondary600,
-                height: 1.5,
-              ),
+              style: AppText.body(13.5, c: AppColors.textMuted, h: 1.5),
             ),
           ),
         ],
@@ -522,7 +490,7 @@ class _GalleryIllustrationState extends State<_GalleryIllustration>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
 
-  static const _purple = Colors.purple;
+  static const _purple = AppColors.plumFg;
 
   @override
   void initState() {
@@ -1082,7 +1050,7 @@ class _KebabIntroIllustrationState extends State<_KebabIntroIllustration>
                             _menuItem(
                               t: item1T,
                               icon: Icons.photo_library,
-                              color: Colors.purple,
+                              color: AppColors.plumFg,
                               label: 'Galerie',
                             ),
                             _menuItem(

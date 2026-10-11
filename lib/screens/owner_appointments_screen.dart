@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import 'owner_agenda_screen.dart';
 import '../models/appointment_model.dart';
 import '../models/promotion_model.dart';
@@ -18,6 +18,8 @@ import '../services/database_service.dart';
 import '../utils/currency_helper.dart';
 import '../utils/timezone_helper.dart';
 import '../widgets/country_phone_field.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/reschedule_appointment_sheet.dart';
 
@@ -35,6 +37,66 @@ extension _FilterLabel on _Filter {
       };
 }
 
+// ── Shared helpers (status, payment, day label) ─────────────────────────────
+
+/// (label, bg, fg) of an appointment status pill.
+(String, Color, Color) _statusStyle(String status, AppLocalizations? l) =>
+    switch (status) {
+      'completed' => (
+          l?.tr('appointments_status_completed') ?? 'Terminé',
+          AppColors.greenLight,
+          AppColors.greenOk,
+        ),
+      'no_show' => (
+          l?.tr('appointments_status_no_show') ?? 'Absent',
+          AppColors.orangeBg,
+          AppColors.orangeFg,
+        ),
+      'cancelled' => (
+          l?.tr('appointments_status_cancelled') ?? 'Annulé',
+          AppColors.redBg,
+          AppColors.redFg,
+        ),
+      _ => (
+          l?.tr('appointments_status_upcoming') ?? 'À venir',
+          AppColors.blueBg,
+          AppColors.blueFg,
+        ),
+    };
+
+/// Payment pill (paid / deposit) — null when nothing was paid online.
+(String, Color, Color)? _paymentStyle(
+    AppointmentModel a, AppLocalizations? l, String currency) {
+  if (a.paymentStatus == 'paid') {
+    return (l?.tr('appt_paid_badge') ?? 'Payé', AppColors.greenLight, AppColors.greenOk);
+  }
+  if (a.paymentStatus == 'deposit_paid') {
+    return (
+      '${l?.tr('appt_deposit_badge') ?? 'Acompte'} ${CurrencyHelper.format(a.paymentAmount ?? 0, currency)}',
+      AppColors.amberBg,
+      AppColors.amberFg,
+    );
+  }
+  return null;
+}
+
+/// "Aujourd'hui" / "Demain" / "lun. 12 oct." — compared against the
+/// salon's wall-clock now (`a.dateTime` is wall-clock-UTC).
+String _dayLabel(BuildContext context, DateTime dt, String? tz) {
+  final l = AppLocalizations.of(context);
+  final now = TimezoneHelper.salonWallClockNow(tz);
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final day = DateTime.utc(dt.year, dt.month, dt.day);
+  final diff = day.difference(today).inDays;
+  if (diff == 0) return l?.tr('appointments_filter_today') ?? "Aujourd'hui";
+  if (diff == 1) return l?.tr('appointments_day_tomorrow') ?? 'Demain';
+  return DateFormat('EEE d MMM', Localizations.localeOf(context).languageCode)
+      .format(dt);
+}
+
+bool _hasPhoneDigits(AppointmentModel a) =>
+    (a.clientPhone ?? '').replaceAll(RegExp(r'\D'), '').isNotEmpty;
+
 // ── Screen ───────────────────────────────────────────────────────────────────
 
 class OwnerAppointmentsScreen extends ConsumerStatefulWidget {
@@ -50,6 +112,8 @@ class _OwnerAppointmentsScreenState
   _Filter _selected = _Filter.all;
   String _searchQuery = '';
   String? _memberFilterId; // null = tous les employés
+  String? _selectedApptId; // tablet master-detail selection
+  bool _panelUpdating = false;
   final _searchCtrl = TextEditingController();
 
   @override
@@ -62,22 +126,30 @@ class _OwnerAppointmentsScreenState
     final salon = ref.read(ownerSalonProvider).value;
     final team = ref.read(ownerTeamProvider).value ?? [];
     if (salon == null) return;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.9,
-        ),
-        child: OwnerAddAppointmentSheet(
-          salon: salon,
-          teamMembers: team,
-          onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
-        ),
+    showOwnerAddAppointmentSheet(
+      context,
+      salon: salon,
+      teamMembers: team,
+      onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
+    );
+  }
+
+  void _onStatusChanged() {
+    ref.invalidate(ownerAppointmentsRangeProvider);
+    // Aggregation queries don't auto-refresh; bust them
+    // so the dashboard reflects the new status next open.
+    ref.invalidate(ownerCurrentMonthRevenueProvider);
+    ref.invalidate(ownerCurrentMonthCompletedCountProvider);
+  }
+
+  void _openAgenda() {
+    final salon = ref.read(ownerSalonProvider).value;
+    if (salon == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            OwnerAgendaScreen(salonId: salon.id, currency: salon.currency),
       ),
     );
   }
@@ -120,236 +192,270 @@ class _OwnerAppointmentsScreenState
     return result;
   }
 
+  Widget _header(AppLocalizations? l) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ScreenTitle(
+          l?.tr('appointments_title') ?? 'Rendez-vous',
+          actions: [
+            // Agenda (timeline) one tap away from the list — it was only
+            // reachable through the "+" menu on mobile.
+            Tooltip(
+              message: l?.tr('menu_agenda') ?? 'Agenda',
+              child: RoundIconButton(
+                icon: Icons.calendar_month_outlined,
+                onTap: _openAgenda,
+              ),
+            ),
+            Tooltip(
+              message: l?.tr('appointments_add_tooltip') ?? 'Ajouter un rendez-vous',
+              child: RoundIconButton(
+                icon: Icons.add_rounded,
+                bg: AppColors.green,
+                fg: Colors.white,
+                onTap: () => _showAddAppointmentSheet(context),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        ChipRow(
+          items: [for (final f in _Filter.values) f.localizedLabel(l)],
+          selected: _Filter.values.indexOf(_selected),
+          onSelect: (i) => setState(() => _selected = _Filter.values[i]),
+        ),
+        const SizedBox(height: 2),
+        // ── Period + Member dropdowns (side by side) ──
+        Row(
+          children: [
+            Expanded(
+              child: _PeriodDropdown(
+                selected: ref.watch(appointmentsPeriodProvider),
+                onSelect: (p) =>
+                    ref.read(appointmentsPeriodProvider.notifier).state = p,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _MemberDropdown(
+                selectedMemberId: _memberFilterId,
+                onSelect: (id) => setState(() => _memberFilterId = id),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        // ── Search bar ──
+        TextField(
+          controller: _searchCtrl,
+          onChanged: (v) => setState(() => _searchQuery = v.trim()),
+          style: AppText.body(14, w: FontWeight.w600),
+          decoration: InputDecoration(
+            hintText: l?.tr('appointments_search_hint') ?? 'Rechercher par client, service…',
+            prefixIcon: const Icon(Icons.search_rounded,
+                size: 20, color: AppColors.textMuted),
+            suffixIcon: _searchQuery.isNotEmpty
+                ? IconButton(
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                    icon: const Icon(Icons.close_rounded,
+                        size: 18, color: AppColors.textMuted),
+                  )
+                : null,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(23),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(23),
+              borderSide: const BorderSide(color: AppColors.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(23),
+              borderSide: const BorderSide(color: AppColors.green, width: 1.5),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+      ],
+    );
+  }
+
+  /// List slivers (loading / error / empty / tiles).
+  Widget _listSliver(
+    AsyncValue<List<AppointmentModel>> appointmentsAsync,
+    AppLocalizations? l, {
+    required bool masterDetail,
+  }) {
+    return appointmentsAsync.when(
+      loading: () => const SliverFillRemaining(
+        hasScrollBody: false,
+        child: Padding(
+          padding: EdgeInsets.only(top: 40),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: CircularProgressIndicator(color: AppColors.green),
+          ),
+        ),
+      ),
+      error: (e, _) => SliverToBoxAdapter(
+        child: EmptyState(
+          icon: Icons.error_outline_rounded,
+          title: (l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e'),
+        ),
+      ),
+      data: (all) {
+        final items = _filter(all);
+        if (items.isEmpty) {
+          return SliverToBoxAdapter(child: _EmptyState(filter: _selected));
+        }
+        return SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, i) => OwnerAppointmentTile(
+              key: ValueKey(items[i].id),
+              appointment: items[i],
+              onStatusChanged: _onStatusChanged,
+              selected: masterDetail && items[i].id == _selectedApptId,
+              onTap: masterDetail
+                  ? () => setState(() {
+                        _selectedApptId = items[i].id;
+                        _panelUpdating = false;
+                      })
+                  : null,
+            ),
+            childCount: items.length,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _detailPanel(
+      AsyncValue<List<AppointmentModel>> appointmentsAsync, AppLocalizations? l) {
+    final all = appointmentsAsync.value ?? const <AppointmentModel>[];
+    // Looked up in the full range (not the filtered list) so the fiche
+    // stays open after a status change moves the RDV to another filter.
+    final selected =
+        all.where((a) => a.id == _selectedApptId).firstOrNull;
+    if (selected == null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 64),
+        child: EmptyState(
+          icon: Icons.touch_app_outlined,
+          title: l?.tr('appointments_select_prompt') ?? 'Sélectionnez un rendez-vous',
+          text: l?.tr('appointments_select_prompt_hint') ??
+              'Touchez un rendez-vous dans la liste pour afficher sa fiche.',
+          boxed: false,
+        ),
+      );
+    }
+    final actions = _ApptActions(
+      host: this,
+      ref: ref,
+      appointment: selected,
+      onStatusChanged: _onStatusChanged,
+      setUpdating: (v) => setState(() => _panelUpdating = v),
+    );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 28),
+      child: AppCard(
+        padding: const EdgeInsets.all(22),
+        child: _AppointmentDetail(
+          key: ValueKey('detail_${selected.id}'),
+          appointment: selected,
+          actions: actions,
+          inSheet: false,
+          updating: _panelUpdating,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final appointmentsAsync = ref.watch(ownerAppointmentsRangeProvider);
+    final tablet = isTablet(context);
+
+    Future<void> refresh() async {
+      ref.invalidate(ownerAppointmentsRangeProvider);
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+
+    Widget master({required bool masterDetail, required EdgeInsets padding}) =>
+        RefreshIndicator(
+          color: AppColors.green,
+          onRefresh: refresh,
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                    padding.left, padding.top, padding.right, 0),
+                sliver: SliverToBoxAdapter(child: _header(l)),
+              ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                    padding.left, 0, padding.right, padding.bottom),
+                sliver: _listSliver(appointmentsAsync, l,
+                    masterDetail: masterDetail),
+              ),
+            ],
+          ),
+        );
+
+    if (!tablet) {
+      return Scaffold(
+        backgroundColor: AppColors.cream,
+        body: SafeArea(
+          bottom: false,
+          child: master(
+            masterDetail: false,
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      body: RefreshIndicator(
-        color: AppColors.brand600,
-        onRefresh: () async {
-          ref.invalidate(ownerAppointmentsRangeProvider);
-          await Future.delayed(const Duration(milliseconds: 500));
-        },
-        child: CustomScrollView(
-        slivers: [
-          // ── App bar ────────────────────────────────────────────────────────
-          SliverAppBar(
-            pinned: true,
-            backgroundColor: Colors.white,
-            elevation: 0,
-            centerTitle: false,
-            title: Text(
-              l?.tr('appointments_title') ?? 'Rendez-vous',
-              style: GoogleFonts.dmSans(
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-                fontSize: 20,
-              ),
-            ),
-            actions: [
-              // Agenda (timeline) one tap away from the list — it was only
-              // reachable through the "+" menu on mobile.
-              IconButton(
-                tooltip: AppLocalizations.of(context)?.tr('menu_agenda') ?? 'Agenda',
-                icon: const Icon(Icons.view_timeline_outlined,
-                    color: AppColors.brand600),
-                onPressed: () {
-                  final salon = ref.read(ownerSalonProvider).value;
-                  if (salon == null) return;
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => OwnerAgendaScreen(
-                          salonId: salon.id, currency: salon.currency),
-                    ),
-                  );
-                },
-              ),
-              IconButton(
-                onPressed: () => _showAddAppointmentSheet(context),
-                icon: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: AppColors.brand50,
-                    border: Border.all(color: AppColors.brand200),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.add_rounded,
-                      size: 18, color: AppColors.brand600),
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: LayoutBuilder(builder: (context, c) {
+          // Master-detail only when the detail panel gets a usable width;
+          // a narrow tablet viewport keeps the list and opens the fiche
+          // in a centered dialog.
+          final split = c.maxWidth >= 760;
+          if (!split) {
+            return master(
+              masterDetail: false,
+              padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
+            );
+          }
+          final masterWidth = (c.maxWidth * 0.42).clamp(340.0, 420.0);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: masterWidth,
+                child: master(
+                  masterDetail: true,
+                  padding: const EdgeInsets.fromLTRB(28, 24, 10, 28),
                 ),
-                splashRadius: 20,
-                tooltip: l?.tr('appointments_add_tooltip') ?? 'Ajouter un rendez-vous',
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 24, 28, 0),
+                  child: _detailPanel(appointmentsAsync, l),
+                ),
+              ),
             ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(52),
-              child: _FilterBar(
-                selected: _selected,
-                onSelect: (f) => setState(() => _selected = f),
-              ),
-            ),
-          ),
-
-          // ── Period + Member dropdowns (side by side) ───────────────────────
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _PeriodDropdown(
-                      selected: ref.watch(appointmentsPeriodProvider),
-                      onSelect: (p) =>
-                          ref.read(appointmentsPeriodProvider.notifier).state = p,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _MemberDropdown(
-                      selectedMemberId: _memberFilterId,
-                      onSelect: (id) => setState(() => _memberFilterId = id),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          // ── Search bar ──────────────────────────────────────────────────────
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: TextField(
-                controller: _searchCtrl,
-                onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                style: const TextStyle(fontSize: 13, color: AppColors.brand950),
-                decoration: InputDecoration(
-                  hintText: l?.tr('appointments_search_hint') ?? 'Rechercher par client, service…',
-                  hintStyle: const TextStyle(
-                      fontSize: 13, color: AppColors.secondary400),
-                  prefixIcon: const Icon(Icons.search_rounded,
-                      size: 18, color: AppColors.secondary400),
-                  suffixIcon: _searchQuery.isNotEmpty
-                      ? GestureDetector(
-                          onTap: () {
-                            _searchCtrl.clear();
-                            setState(() => _searchQuery = '');
-                          },
-                          child: const Icon(Icons.close_rounded,
-                              size: 16, color: AppColors.secondary400),
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: AppColors.secondary50,
-                  contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 10),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: AppColors.secondary200),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: AppColors.secondary200),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: AppColors.brand400),
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // ── Content ────────────────────────────────────────────────────────
-          appointmentsAsync.when(
-            loading: () => const SliverFillRemaining(
-              child: Center(
-                child: CircularProgressIndicator(color: AppColors.brand600),
-              ),
-            ),
-            error: (e, _) => SliverFillRemaining(
-              child: Center(child: Text((l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e'))),
-            ),
-            data: (all) {
-              final items = _filter(all);
-              if (items.isEmpty) {
-                return SliverFillRemaining(
-                  child: _EmptyState(filter: _selected),
-                );
-              }
-              return SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, i) => OwnerAppointmentTile(
-                    key: ValueKey(items[i].id),
-                    appointment: items[i],
-                    onStatusChanged: () {
-                      ref.invalidate(ownerAppointmentsRangeProvider);
-                      // Aggregation queries don't auto-refresh; bust them
-                      // so the dashboard reflects the new status next open.
-                      ref.invalidate(ownerCurrentMonthRevenueProvider);
-                      ref.invalidate(ownerCurrentMonthCompletedCountProvider);
-                    },
-                  ),
-                  childCount: items.length,
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-      ),
-    );
-  }
-}
-
-// ── Filter bar ───────────────────────────────────────────────────────────────
-
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({required this.selected, required this.onSelect});
-  final _Filter selected;
-  final ValueChanged<_Filter> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return Container(
-      color: Colors.white,
-      height: 52,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        children: _Filter.values.map((f) {
-          final active = f == selected;
-          return GestureDetector(
-            onTap: () => onSelect(f),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              margin: const EdgeInsets.only(right: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: active ? AppColors.brand600 : AppColors.secondary100,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                f.localizedLabel(l),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: active ? Colors.white : AppColors.secondary500,
-                ),
-              ),
-            ),
           );
-        }).toList(),
+        }),
       ),
     );
   }
@@ -357,8 +463,22 @@ class _FilterBar extends StatelessWidget {
 
 // ── Dropdowns (period + member) ─────────────────────────────────────────────
 
-const _dropdownPadding = EdgeInsets.symmetric(horizontal: 10, vertical: 8);
-const _dropdownRadius = 10.0;
+class _DropdownShell extends StatelessWidget {
+  const _DropdownShell({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.centerLeft,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: AppColors.border),
+          borderRadius: BorderRadius.circular(AppRadius.field),
+        ),
+        child: DropdownButtonHideUnderline(child: child),
+      );
+}
 
 class _PeriodDropdown extends StatelessWidget {
   const _PeriodDropdown({required this.selected, required this.onSelect});
@@ -379,31 +499,21 @@ class _PeriodDropdown extends StatelessWidget {
             l?.tr('appointments_period_1y') ?? 'Dernière année',
         };
 
-    return Container(
-      padding: _dropdownPadding,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: AppColors.secondary200),
-        borderRadius: BorderRadius.circular(_dropdownRadius),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<AppointmentsPeriod>(
-          value: selected,
-          isExpanded: true,
-          isDense: true,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-              size: 18, color: AppColors.secondary500),
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: AppColors.brand700,
-          ),
-          items: [
-            for (final p in AppointmentsPeriod.values)
-              DropdownMenuItem(value: p, child: Text(label(p), overflow: TextOverflow.ellipsis)),
-          ],
-          onChanged: (p) { if (p != null) onSelect(p); },
-        ),
+    return _DropdownShell(
+      child: DropdownButton<AppointmentsPeriod>(
+        value: selected,
+        isExpanded: true,
+        isDense: true,
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        dropdownColor: Colors.white,
+        icon: const Icon(Icons.keyboard_arrow_down_rounded,
+            size: 20, color: AppColors.textMuted),
+        style: AppText.body(13.5, w: FontWeight.w600),
+        items: [
+          for (final p in AppointmentsPeriod.values)
+            DropdownMenuItem(value: p, child: Text(label(p), overflow: TextOverflow.ellipsis)),
+        ],
+        onChanged: (p) { if (p != null) onSelect(p); },
       ),
     );
   }
@@ -420,567 +530,134 @@ class _MemberDropdown extends ConsumerWidget {
     final team = ref.watch(ownerTeamProvider).value ?? [];
     final allLabel = l?.tr('appointments_members_all') ?? 'Tous les employés';
 
-    return Container(
-      padding: _dropdownPadding,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: AppColors.secondary200),
-        borderRadius: BorderRadius.circular(_dropdownRadius),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String?>(
-          value: selectedMemberId,
-          isExpanded: true,
-          isDense: true,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-              size: 18, color: AppColors.secondary500),
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: AppColors.brand700,
-          ),
-          items: [
-            DropdownMenuItem<String?>(value: null, child: Text(allLabel, overflow: TextOverflow.ellipsis)),
-            for (final m in team)
-              DropdownMenuItem<String?>(value: m.id, child: Text(m.name, overflow: TextOverflow.ellipsis)),
-          ],
-          onChanged: onSelect,
-        ),
+    return _DropdownShell(
+      child: DropdownButton<String?>(
+        value: selectedMemberId,
+        isExpanded: true,
+        isDense: true,
+        borderRadius: BorderRadius.circular(AppRadius.field),
+        dropdownColor: Colors.white,
+        icon: const Icon(Icons.keyboard_arrow_down_rounded,
+            size: 20, color: AppColors.textMuted),
+        style: AppText.body(13.5, w: FontWeight.w600),
+        items: [
+          DropdownMenuItem<String?>(value: null, child: Text(allLabel, overflow: TextOverflow.ellipsis)),
+          for (final m in team)
+            DropdownMenuItem<String?>(value: m.id, child: Text(m.name, overflow: TextOverflow.ellipsis)),
+        ],
+        onChanged: onSelect,
       ),
     );
   }
 }
 
-// ── Appointment tile ─────────────────────────────────────────────────────────
+// ── Client identity resolution (tile + detail) ──────────────────────────────
 
-class OwnerAppointmentTile extends ConsumerStatefulWidget {
-  const OwnerAppointmentTile({
-    super.key,
-    required this.appointment,
-    required this.onStatusChanged,
-  });
-  final AppointmentModel appointment;
-  final VoidCallback onStatusChanged;
+/// Resolves the client name / phone shown for an appointment: the
+/// snapshot written on the appointment first (always present for walk-ins
+/// via website + mobile walk-in bookings), then the user doc for
+/// registered clients missing a field.
+mixin _ClientIdentity<T extends StatefulWidget> on State<T> {
+  String clientName = '…';
+  String? clientPhone;
 
-  @override
-  ConsumerState<OwnerAppointmentTile> createState() => _AppointmentTileState();
-}
-
-class _AppointmentTileState extends ConsumerState<OwnerAppointmentTile> {
-  String _clientName = '…';
-  String? _clientPhone;
-  bool _updating = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final a = widget.appointment;
-
-    // Prefer the name/phone snapshot written on the appointment itself
-    // (always present for walk-ins via website + mobile walk-in bookings).
-    final storedName = a.clientName?.trim();
-    final storedPhone = a.clientPhone?.trim();
+  void resolveClient(AppointmentModel a,
+      {String? knownName, String? knownPhone}) {
+    clientName = '…';
+    clientPhone = null;
+    final storedName = (knownName ?? a.clientName)?.trim();
+    final storedPhone = (knownPhone ?? a.clientPhone)?.trim();
     if (storedName != null && storedName.isNotEmpty) {
-      _clientName = storedName;
+      clientName = storedName;
     }
     if (storedPhone != null && storedPhone.isNotEmpty) {
-      _clientPhone = storedPhone;
+      clientPhone = storedPhone;
     }
 
     if (a.clientId == 'walk-in') {
       if (storedName == null || storedName.isEmpty) {
-        _clientName = 'Client sans compte';
+        clientName = 'Client sans compte';
       }
       return;
     }
 
     // Registered clients: fill any missing fields from the user doc.
+    final id = a.id;
     if (storedName == null || storedName.isEmpty) {
       DatabaseService().getClientName(a.clientId).then((name) {
-        if (mounted) setState(() => _clientName = name);
+        if (mounted && _identityFor == id) setState(() => clientName = name);
       });
     }
     if (storedPhone == null || storedPhone.isEmpty) {
       DatabaseService().getClientPhone(a.clientId).then((phone) {
-        if (mounted) setState(() => _clientPhone = phone);
+        if (mounted && _identityFor == id) setState(() => clientPhone = phone);
       });
     }
+    _identityFor = id;
   }
 
-  Future<void> _updateStatus(String newStatus) async {
-    setState(() => _updating = true);
-    try {
-      await DatabaseService()
-          .updateAppointmentStatus(widget.appointment.id, newStatus);
-      // Loyalty points are awarded server-side by the
-      // `onAppointmentStatusChanged` Cloud Function whenever the status
-      // transitions to "completed" (manual here + auto-complete CF).
-      widget.onStatusChanged();
-    } catch (e) {
-      if (mounted) {
-        final l = AppLocalizations.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text((l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e')), backgroundColor: Colors.red),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _updating = false);
+  String? _identityFor;
+
+  /// Walk-in without a stored name → localized "Client sans compte".
+  String displayName(BuildContext context, AppointmentModel a) {
+    if (a.clientId == 'walk-in' && a.clientName == null) {
+      return AppLocalizations.of(context)?.tr('appointments_walk_in_client') ??
+          'Client sans compte';
     }
+    return clientName;
+  }
+}
+
+// ── Appointment tile ─────────────────────────────────────────────────────────
+
+/// RDV card — same tile on the home screen and the RDV tab. Tap opens the
+/// appointment fiche (bottom sheet on phone, dialog on tablet) unless
+/// [onTap] is given (tablet master-detail selection).
+class OwnerAppointmentTile extends ConsumerStatefulWidget {
+  const OwnerAppointmentTile({
+    super.key,
+    required this.appointment,
+    required this.onStatusChanged,
+    this.onTap,
+    this.selected = false,
+  });
+  final AppointmentModel appointment;
+  final VoidCallback onStatusChanged;
+
+  /// Overrides the default "open fiche" behaviour.
+  final VoidCallback? onTap;
+
+  /// Highlighted (tablet master-detail).
+  final bool selected;
+
+  @override
+  ConsumerState<OwnerAppointmentTile> createState() => _AppointmentTileState();
+}
+
+class _AppointmentTileState extends ConsumerState<OwnerAppointmentTile>
+    with _ClientIdentity {
+  bool _updating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    resolveClient(widget.appointment);
   }
 
-  Widget _noShowTile(AppLocalizations? l) => ListTile(
-        leading: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFEDD5),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(Icons.person_off_outlined,
-              color: Color(0xFFC2410C), size: 20),
-        ),
-        title: Text(l?.tr('appointments_mark_no_show') ?? 'Client absent (no-show)',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(
-            l?.tr('appointments_mark_no_show_hint') ??
-                'Retiré du chiffre d\'affaires, compte dans le risque du client',
-            style: const TextStyle(fontSize: 12)),
-        onTap: () async {
-          Navigator.pop(context);
-          final ok = await showDialog<bool>(
-            context: context,
-            builder: (dctx) => AlertDialog(
-              title: Text(l?.tr('appointments_no_show_confirm_title') ??
-                  'Marquer ce client comme absent ?'),
-              content: Text(l?.tr('appointments_no_show_confirm_body') ??
-                  'Le RDV sort du chiffre d\'affaires et les points de fidélité éventuels sont retirés.'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dctx, false),
-                  child: Text(l?.tr('common_back') ?? 'Retour'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(dctx, true),
-                  style: TextButton.styleFrom(
-                      foregroundColor: const Color(0xFFC2410C)),
-                  child: Text(l?.tr('common_confirm') ?? 'Confirmer'),
-                ),
-              ],
-            ),
-          );
-          if (ok == true) _updateStatus('no_show');
-        },
-      );
-
-  Widget _whatsAppTile(AppLocalizations? l) => ListTile(
-        leading: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: const Color(0xFFDCFCE7),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: const Icon(Icons.chat_rounded,
-              color: Color(0xFF25D366), size: 20),
-        ),
-        title: Text(l?.tr('appointments_whatsapp_client') ?? 'Écrire sur WhatsApp',
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        onTap: () async {
-          Navigator.pop(context);
-          final digits =
-              (widget.appointment.clientPhone ?? '').replaceAll(RegExp(r'\D'), '');
-          final ok = await launchUrl(Uri.parse('https://wa.me/$digits'),
-              mode: LaunchMode.externalApplication);
-          if (!ok && mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              content: Text(l?.tr('common_whatsapp_open_error') ??
-                  "Impossible d'ouvrir WhatsApp."),
-            ));
-          }
-        },
-      );
-
-  void _showAssignSheet(List<TeamMemberModel> members) {
-    final l = AppLocalizations.of(context);
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.secondary200,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: Text(
-                l?.tr('appointments_assign_member') ?? 'Assigner à un membre',
-                style: GoogleFonts.dmSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950,
-                ),
-              ),
-            ),
-            const Divider(height: 1),
-            if (members.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  l?.tr('appointments_no_team_members') ?? 'Aucun membre dans l\'équipe',
-                  style: const TextStyle(color: AppColors.secondary400),
-                ),
-              )
-            else
-              ...members.map((m) => ListTile(
-                    leading: MemberAvatar(
-                      name: m.name,
-                      photoUrl: m.photoUrl,
-                      radius: 20,
-                    ),
-                    title: Text(m.name,
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(
-                      m.role == 'gerant' ? (l?.tr('team_role_manager') ?? 'Gérant(e)') : (l?.tr('team_role_member') ?? 'Employé(e)'),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    trailing: widget.appointment.assignedMemberId == m.id
-                        ? const Icon(Icons.check_circle_rounded,
-                            color: AppColors.brand600)
-                        : null,
-                    onTap: () async {
-                      Navigator.pop(context);
-                      await DatabaseService().assignAppointment(
-                        widget.appointment.id,
-                        m.id,
-                        m.name,
-                      );
-                      widget.onStatusChanged();
-                    },
-                  )),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+  void _openDetail() {
+    final actions = _ApptActions(
+      host: this,
+      ref: ref,
+      appointment: widget.appointment,
+      onStatusChanged: widget.onStatusChanged,
+      setUpdating: (v) => setState(() => _updating = v),
     );
-  }
-
-  void _showActions() {
-    final l = AppLocalizations.of(context);
-    final a = widget.appointment;
-    if (a.status != 'upcoming') return;
-    // Inactive members (incl. those deactivated by the Free cap) can't take
-    // bookings: assigning them bypassed the cap and hid the RDV from the
-    // agenda, which only shows active members.
-    final members = (ref.read(ownerTeamProvider).value ?? [])
-        .where((m) => m.isActive)
-        .toList();
-    // `a.dateTime` is wall-clock-UTC of the salon TZ, so the "is this
-    // RDV in the past?" check below must compare against the salon's
-    // wall-clock-UTC now — not `DateTime.now()` which would drift by
-    // the salon's UTC offset (1h late for Casablanca).
-    final salonTz = ref.read(ownerSalonProvider).value?.timezone;
-    final salonNow = TimezoneHelper.salonWallClockNow(salonTz);
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.secondary200,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Text(
-                    a.serviceName,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.brand950,
-                    ),
-                  ),
-                  if (a.selectedOptions != null && a.selectedOptions!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6, runSpacing: 4,
-                      alignment: WrapAlignment.center,
-                      children: a.selectedOptions!.map((opt) => Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: AppColors.brand50,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColors.brand200),
-                        ),
-                        child: Text(opt, style: const TextStyle(fontSize: 11, color: AppColors.brand700, fontWeight: FontWeight.w500)),
-                      )).toList(),
-                    ),
-                  ],
-                  // Selected design image
-                  if (a.selectedDesignUrl != null) ...[
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Stack(
-                        children: [
-                          Image.network(
-                            a.selectedDesignThumbnail ?? a.selectedDesignUrl!,
-                            height: 100, width: double.infinity, fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                          if (a.selectedDesignIsVideo == true)
-                            const Positioned.fill(
-                              child: Center(child: Icon(Icons.play_circle_filled, size: 36, color: Colors.white70)),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (a.selectedDesignLabel != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text('${a.selectedDesignIsVideo == true ? '🎬' : '🎨'} ${a.selectedDesignLabel!}',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Colors.purple)),
-                      ),
-                  ],
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            if (a.dateTime.isBefore(salonNow))
-              ListTile(
-                leading: Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDCFCE7),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.check_rounded,
-                      color: Color(0xFF16A34A), size: 20),
-                ),
-                title: Text(l?.tr('appointments_mark_completed') ?? 'Marquer comme terminé',
-                    style: const TextStyle(fontWeight: FontWeight.w600)),
-                onTap: () {
-                  Navigator.pop(context);
-                  _updateStatus('completed');
-                },
-              ),
-            if (a.dateTime.isBefore(salonNow))
-              _noShowTile(l),
-            if ((a.clientPhone ?? '').replaceAll(RegExp(r'\D'), '').isNotEmpty)
-              _whatsAppTile(l),
-            ListTile(
-              leading: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.person_pin_outlined,
-                    color: AppColors.brand600, size: 20),
-              ),
-              title: Text(l?.tr('appointments_assign_member') ?? 'Assigner à un membre',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              onTap: () {
-                Navigator.pop(context);
-                _showAssignSheet(members);
-              },
-            ),
-            ListTile(
-              leading: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.schedule_rounded,
-                    color: AppColors.brand600, size: 20),
-              ),
-              title: Text(l?.tr('appointments_reschedule') ?? 'Modifier l\'horaire',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              onTap: () async {
-                Navigator.pop(context);
-                final salon = ref.read(ownerSalonProvider).value;
-                if (salon == null) return;
-                final ok = await showRescheduleAppointmentSheet(
-                  context: context,
-                  appointment: widget.appointment,
-                  salon: salon,
-                  teamMembers: members,
-                );
-                if (ok == true) widget.onStatusChanged();
-              },
-            ),
-            ListTile(
-              leading: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEE2E2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.close_rounded,
-                    color: Color(0xFFDC2626), size: 20),
-              ),
-              title: Text(l?.tr('appointments_cancel') ?? 'Annuler le rendez-vous',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              onTap: () async {
-                Navigator.pop(context);
-                // One mis-tap used to cancel instantly (and notify the client).
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  builder: (dctx) => AlertDialog(
-                    title: Text(l?.tr('appointments_cancel_confirm_title') ??
-                        'Annuler ce rendez-vous ?'),
-                    content: Text(l?.tr('appointments_cancel_confirm_body') ??
-                        "Le client sera prévenu de l'annulation."),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dctx, false),
-                        child: Text(l?.tr('common_back') ?? 'Retour'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(dctx, true),
-                        style: TextButton.styleFrom(
-                            foregroundColor: const Color(0xFFDC2626)),
-                        child: Text(l?.tr('common_confirm') ?? 'Confirmer'),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed == true) _updateStatus('cancelled');
-              },
-            ),
-            _BlacklistTile(appointment: a),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showCompletedActions() {
-    final l = AppLocalizations.of(context);
-    final a = widget.appointment;
-    if (a.status != 'completed') return;
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.secondary200,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                a.serviceName,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.dmSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950,
-                ),
-              ),
-            ),
-            const Divider(height: 1),
-            // The auto-complete CF closes every past RDV as "completed",
-            // absent clients included: let the owner correct it.
-            _noShowTile(l),
-            if ((a.clientPhone ?? '').replaceAll(RegExp(r'\D'), '').isNotEmpty)
-              _whatsAppTile(l),
-            ListTile(
-              leading: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEE2E2),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.close_rounded,
-                    color: Color(0xFFDC2626), size: 20),
-              ),
-              title: Text(
-                l?.tr('appointments_cancel') ?? 'Annuler le rendez-vous',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                l?.tr('appointments_cancel_completed_hint') ??
-                    'Les points crédités au client seront retirés',
-                style: const TextStyle(
-                    fontSize: 11, color: AppColors.secondary400),
-              ),
-              onTap: () async {
-                Navigator.pop(context);
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  builder: (dctx) => AlertDialog(
-                    title: Text(l?.tr('appointments_cancel_completed_title') ??
-                        'Annuler ce rendez-vous terminé ?'),
-                    content: Text(
-                      l?.tr('appointments_cancel_completed_body') ??
-                          'Le rendez-vous passera en "Annulé" et les points de fidélité crédités au client seront supprimés. Action irréversible.',
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dctx, false),
-                        child: Text(l?.tr('common_cancel') ?? 'Retour'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.pop(dctx, true),
-                        style: TextButton.styleFrom(
-                            foregroundColor: const Color(0xFFDC2626)),
-                        child: Text(l?.tr('common_confirm') ?? 'Confirmer'),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed == true) {
-                  _updateStatus('cancelled');
-                }
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    _openAppointmentDetail(
+      context,
+      appointment: widget.appointment,
+      actions: actions,
+      knownName: clientName == '…' ? null : clientName,
+      knownPhone: clientPhone,
     );
   }
 
@@ -988,203 +665,769 @@ class _AppointmentTileState extends ConsumerState<OwnerAppointmentTile> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final a = widget.appointment;
-    if (a.clientId == 'walk-in' && a.clientName == null) {
-      _clientName = l?.tr('appointments_walk_in_client') ?? 'Client sans compte';
-    }
+    final salon = ref.read(ownerSalonProvider).value;
+    final currency = salon?.currency ?? 'MAD';
+    final name = displayName(context, a);
 
     final timeStr = DateFormat('HH:mm').format(a.dateTime);
-    final dateStr =
-        DateFormat('EEE d MMM', Localizations.localeOf(context).languageCode).format(a.dateTime);
+    final dayStr = _dayLabel(context, a.dateTime, salon?.timezone);
+    final (statusLabel, statusBg, statusFg) = _statusStyle(a.status, l);
+    final pay = _paymentStyle(a, l, currency);
+    final memberName = a.assignedMemberName;
 
-    final (statusLabel, statusBg, statusFg) = switch (a.status) {
-      'completed' => (
-          l?.tr('appointments_status_completed') ?? 'Terminé',
-          const Color(0xFFDCFCE7),
-          const Color(0xFF16A34A)
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AppCard(
+        onTap: widget.onTap ?? _openDetail,
+        padding: const EdgeInsets.all(14),
+        border: widget.selected ? AppColors.green : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(timeStr, style: AppText.body(17, w: FontWeight.w800)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    dayStr,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body(12.5,
+                        w: FontWeight.w600, c: AppColors.textMuted),
+                  ),
+                ),
+                if (_updating)
+                  const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                        color: AppColors.green, strokeWidth: 2),
+                  )
+                else
+                  Pill(statusLabel, bg: statusBg, fg: statusFg, dot: true),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              a.serviceName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.body(15, w: FontWeight.w700),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              clientPhone != null ? '$name · $clientPhone' : name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.muted(13),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Divider(height: 1, color: AppColors.divider),
+            ),
+            Row(
+              children: [
+                if (memberName != null && memberName.isNotEmpty) ...[
+                  Avatar(memberName, size: 26),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      memberName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(13, w: FontWeight.w600),
+                    ),
+                  ),
+                ] else
+                  Expanded(
+                    child: Text(
+                      l?.tr('appointments_unassigned') ?? 'Non assigné',
+                      style: AppText.body(13,
+                          w: FontWeight.w600, c: AppColors.orangeFg),
+                    ),
+                  ),
+                if (pay != null) ...[
+                  Flexible(child: Pill(pay.$1, bg: pay.$2, fg: pay.$3)),
+                  const SizedBox(width: 8),
+                ],
+                Text(CurrencyHelper.format(a.price, currency),
+                    style: AppText.display(17)),
+              ],
+            ),
+          ],
         ),
-      'no_show' => (
-          l?.tr('appointments_status_no_show') ?? 'Absent',
-          const Color(0xFFFFEDD5),
-          const Color(0xFFC2410C)
-        ),
-      'cancelled' => (
-          l?.tr('appointments_status_cancelled') ?? 'Annulé',
-          const Color(0xFFFEE2E2),
-          const Color(0xFFDC2626)
-        ),
-      _ => (l?.tr('appointments_status_upcoming') ?? 'À venir', const Color(0xFFEFF6FF), const Color(0xFF2563EB)),
-    };
+      ),
+    );
+  }
+}
 
-    final canAct = a.status == 'upcoming' || a.status == 'completed';
+// ── Appointment fiche (sheet / dialog / tablet panel) ──────────────────────
 
-    return InkWell(
-      onTap: canAct
-          ? (a.status == 'completed' ? _showCompletedActions : _showActions)
-          : null,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(
-            bottom: BorderSide(color: Color(0xFFF1F5F9), width: 1),
+/// Opens the appointment fiche: bottom sheet on phone, centered dialog
+/// (max 600 px) on tablet.
+void _openAppointmentDetail(
+  BuildContext context, {
+  required AppointmentModel appointment,
+  required _ApptActions actions,
+  String? knownName,
+  String? knownPhone,
+}) {
+  Widget body(BuildContext ctx) => _AppointmentDetail(
+        appointment: appointment,
+        actions: actions,
+        inSheet: true,
+        knownName: knownName,
+        knownPhone: knownPhone,
+      );
+
+  if (isTablet(context)) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 600,
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.9,
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
+            child: body(ctx),
           ),
         ),
-        child: Row(
-          children: [
-            // Date/Time column
-            SizedBox(
-              width: 48,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    timeStr,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 15,
-                      color: AppColors.brand700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    dateStr,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: AppColors.secondary400,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ),
+      ),
+    );
+    return;
+  }
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(ctx).height * 0.92,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 30),
+        child: body(ctx),
+      ),
+    ),
+  );
+}
+
+/// Executes the fiche actions from a host [State] (tile or screen) that
+/// outlives the sheet: the sheet is closed before the action runs, as
+/// before the redesign.
+class _ApptActions {
+  _ApptActions({
+    required this.host,
+    required this.ref,
+    required this.appointment,
+    required this.onStatusChanged,
+    required this.setUpdating,
+  });
+  final State host;
+  final WidgetRef ref;
+  final AppointmentModel appointment;
+  final VoidCallback onStatusChanged;
+  final ValueChanged<bool> setUpdating;
+
+  BuildContext get context => host.context;
+  bool get mounted => host.mounted;
+
+  Future<void> updateStatus(String newStatus) async {
+    setUpdating(true);
+    try {
+      await DatabaseService()
+          .updateAppointmentStatus(appointment.id, newStatus);
+      // Loyalty points are awarded server-side by the
+      // `onAppointmentStatusChanged` Cloud Function whenever the status
+      // transitions to "completed" (manual here + auto-complete CF).
+      onStatusChanged();
+    } catch (e) {
+      final ctx = host.mounted ? context : null;
+      if (ctx != null && ctx.mounted) {
+        final l = AppLocalizations.of(ctx);
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          SnackBar(content: Text((l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e')), backgroundColor: AppColors.redFg),
+        );
+      }
+    } finally {
+      if (mounted) setUpdating(false);
+    }
+  }
+
+  Future<void> markCompleted() => updateStatus('completed');
+
+  Future<void> markNoShow() async {
+    final l = AppLocalizations.of(context);
+    final ok = await showConfirm(
+      context,
+      icon: Icons.person_off_outlined,
+      tone: AppColors.orangeFg,
+      toneBg: AppColors.orangeBg,
+      title: l?.tr('appointments_no_show_confirm_title') ??
+          'Marquer ce client comme absent ?',
+      text: l?.tr('appointments_no_show_confirm_body') ??
+          'Le RDV sort du chiffre d\'affaires et les points de fidélité éventuels sont retirés.',
+      confirm: l?.tr('appointments_no_show_confirm_cta') ?? 'Marquer absent',
+      cancel: l?.tr('common_back') ?? 'Retour',
+    );
+    if (ok) await updateStatus('no_show');
+  }
+
+  Future<void> openWhatsApp() async {
+    final l = AppLocalizations.of(context);
+    final digits =
+        (appointment.clientPhone ?? '').replaceAll(RegExp(r'\D'), '');
+    final ok = await launchUrl(Uri.parse('https://wa.me/$digits'),
+        mode: LaunchMode.externalApplication);
+    final ctx = host.mounted ? context : null;
+    if (!ok && ctx != null && ctx.mounted) {
+      ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+        content: Text(l?.tr('common_whatsapp_open_error') ??
+            "Impossible d'ouvrir WhatsApp."),
+      ));
+    }
+  }
+
+  /// Inactive members (incl. those deactivated by the Free cap) can't take
+  /// bookings: assigning them bypassed the cap and hid the RDV from the
+  /// agenda, which only shows active members.
+  List<TeamMemberModel> _activeMembers() =>
+      (ref.read(ownerTeamProvider).value ?? [])
+          .where((m) => m.isActive)
+          .toList();
+
+  Future<void> assignMember() async {
+    final l = AppLocalizations.of(context);
+    final members = _activeMembers();
+    final picked = await _showPickerSheet<TeamMemberModel>(
+      context,
+      title: l?.tr('appointments_assign_member') ?? 'Assigner à un membre',
+      builder: (ctx) {
+        if (members.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              l?.tr('appointments_no_team_members') ?? 'Aucun membre dans l\'équipe',
+              textAlign: TextAlign.center,
+              style: AppText.muted(14),
             ),
+          );
+        }
+        return DividedList(children: [
+          for (final m in members)
+            ListRow(
+              leading: MemberAvatar(name: m.name, photoUrl: m.photoUrl, radius: 20),
+              title: m.name,
+              subtitle: m.role == 'gerant'
+                  ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
+                  : (l?.tr('team_role_member') ?? 'Employé(e)'),
+              trailing: appointment.assignedMemberId == m.id
+                  ? const Icon(Icons.check_circle_rounded, color: AppColors.green)
+                  : null,
+              onTap: () => Navigator.pop(ctx, m),
+            ),
+        ]);
+      },
+    );
+    if (picked == null) return;
+    await DatabaseService().assignAppointment(
+      appointment.id,
+      picked.id,
+      picked.name,
+    );
+    onStatusChanged();
+  }
 
-            Container(
-                width: 1, height: 40, color: AppColors.secondary100,
-                margin: const EdgeInsets.symmetric(horizontal: 14)),
+  Future<void> reschedule() async {
+    final salon = ref.read(ownerSalonProvider).value;
+    if (salon == null) return;
+    final ok = await showRescheduleAppointmentSheet(
+      context: context,
+      appointment: appointment,
+      salon: salon,
+      teamMembers: _activeMembers(),
+    );
+    if (ok == true) onStatusChanged();
+  }
 
-            // Info
+  Future<void> cancelUpcoming() async {
+    final l = AppLocalizations.of(context);
+    // One mis-tap used to cancel instantly (and notify the client).
+    final ok = await showConfirm(
+      context,
+      icon: Icons.close_rounded,
+      title: l?.tr('appointments_cancel_confirm_title') ?? 'Annuler ce rendez-vous ?',
+      text: l?.tr('appointments_cancel_confirm_body') ??
+          "Le client sera prévenu de l'annulation.",
+      confirm: l?.tr('appointments_cancel') ?? 'Annuler le rendez-vous',
+      cancel: l?.tr('common_back') ?? 'Retour',
+    );
+    if (ok) await updateStatus('cancelled');
+  }
+
+  Future<void> cancelCompleted() async {
+    final l = AppLocalizations.of(context);
+    final ok = await showConfirm(
+      context,
+      icon: Icons.close_rounded,
+      title: l?.tr('appointments_cancel_completed_title') ??
+          'Annuler ce rendez-vous terminé ?',
+      text: l?.tr('appointments_cancel_completed_body') ??
+          'Le rendez-vous passera en "Annulé" et les points de fidélité crédités au client seront supprimés. Action irréversible.',
+      confirm: l?.tr('appointments_cancel') ?? 'Annuler le rendez-vous',
+      cancel: l?.tr('common_back') ?? 'Retour',
+    );
+    if (ok) await updateStatus('cancelled');
+  }
+}
+
+/// Short picker: bottom sheet on phone, centered dialog on tablet.
+Future<T?> _showPickerSheet<T>(
+  BuildContext context, {
+  required String title,
+  required Widget Function(BuildContext) builder,
+}) {
+  if (isTablet(context)) {
+    return showAdaptiveSheet<T>(context, title: title, builder: builder);
+  }
+  return showContentSheet<T>(
+    context,
+    title: title,
+    child: Builder(
+      builder: (ctx) => ConstrainedBox(
+        constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.6),
+        child: SingleChildScrollView(child: builder(ctx)),
+      ),
+    ),
+  );
+}
+
+/// Content of the appointment fiche: header, prestation, date / employee /
+/// price cells, payment, then the status-dependent actions.
+class _AppointmentDetail extends ConsumerStatefulWidget {
+  const _AppointmentDetail({
+    super.key,
+    required this.appointment,
+    required this.actions,
+    required this.inSheet,
+    this.updating = false,
+    this.knownName,
+    this.knownPhone,
+  });
+  final AppointmentModel appointment;
+  final _ApptActions actions;
+
+  /// Shown in a sheet / dialog: rows close it before running the action.
+  final bool inSheet;
+  final bool updating;
+  final String? knownName;
+  final String? knownPhone;
+
+  @override
+  ConsumerState<_AppointmentDetail> createState() => _AppointmentDetailState();
+}
+
+class _AppointmentDetailState extends ConsumerState<_AppointmentDetail>
+    with _ClientIdentity {
+  @override
+  void initState() {
+    super.initState();
+    resolveClient(widget.appointment,
+        knownName: widget.knownName, knownPhone: widget.knownPhone);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppointmentDetail old) {
+    super.didUpdateWidget(old);
+    if (old.appointment.id != widget.appointment.id) {
+      resolveClient(widget.appointment);
+    }
+  }
+
+  /// Closes the sheet (if any) then runs [action] from the host context.
+  VoidCallback _run(Future<void> Function() action) => () {
+        if (widget.inSheet) Navigator.pop(context);
+        action();
+      };
+
+  Widget _cell(String label, Widget value) => Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.divider, width: 1.5),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.muted(11.5)),
+            const SizedBox(height: 6),
+            value,
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final a = widget.appointment;
+    final salon = ref.watch(ownerSalonProvider).value;
+    final currency = salon?.currency ?? 'MAD';
+    final lang = Localizations.localeOf(context).languageCode;
+    final name = displayName(context, a);
+    final (statusLabel, statusBg, statusFg) = _statusStyle(a.status, l);
+    final pay = _paymentStyle(a, l, currency);
+
+    // `a.dateTime` is wall-clock-UTC of the salon TZ, so the "is this
+    // RDV in the past?" check must compare against the salon's
+    // wall-clock-UTC now — not `DateTime.now()` which would drift by
+    // the salon's UTC offset (1h late for Casablanca).
+    final salonNow = TimezoneHelper.salonWallClockNow(salon?.timezone);
+    final isPast = a.dateTime.isBefore(salonNow);
+    final upcoming = a.status == 'upcoming';
+    final completed = a.status == 'completed';
+
+    TeamMemberModel? member;
+    if (a.assignedMemberId != null) {
+      for (final m in ref.watch(ownerTeamProvider).value ?? const <TeamMemberModel>[]) {
+        if (m.id == a.assignedMemberId) member = m;
+      }
+    }
+    final memberName = member?.name ?? a.assignedMemberName;
+
+    final dateStr =
+        '${_dayLabel(context, a.dateTime, salon?.timezone)} · ${DateFormat('HH:mm').format(a.dateTime)}';
+    final fullDate = DateFormat('EEEE d MMMM', lang).format(a.dateTime);
+
+    // ── Actions (same gates as the former action sheets) ──
+    final rows = <Widget>[];
+    void addRow(IconData icon, String title, Color bg, Color fg,
+        VoidCallback onTap, {String? subtitle, bool danger = false}) {
+      rows.add(ListRow(
+        minHeight: 54,
+        leading: IconTile(icon, bg: bg, fg: fg, size: 34, radius: 11),
+        title: title,
+        subtitle: subtitle,
+        titleColor: danger ? AppColors.redFg : null,
+        chevron: true,
+        onTap: onTap,
+      ));
+    }
+
+    final noShowTitle = l?.tr('appointments_mark_no_show') ?? 'Client absent (no-show)';
+    final noShowHint = l?.tr('appointments_mark_no_show_hint') ??
+        'Retiré du chiffre d\'affaires, compte dans le risque du client';
+    final waTitle = l?.tr('appointments_whatsapp_client') ?? 'Écrire sur WhatsApp';
+    final cancelTitle = l?.tr('appointments_cancel') ?? 'Annuler le rendez-vous';
+
+    if (upcoming) {
+      if (isPast) {
+        addRow(Icons.person_off_outlined, noShowTitle, AppColors.orangeBg,
+            AppColors.orangeFg, _run(widget.actions.markNoShow),
+            subtitle: noShowHint);
+      }
+      if (_hasPhoneDigits(a)) {
+        addRow(Icons.chat_rounded, waTitle, AppColors.greenLight,
+            AppColors.whatsapp, _run(widget.actions.openWhatsApp));
+      }
+      addRow(
+          Icons.person_pin_outlined,
+          l?.tr('appointments_assign_member') ?? 'Assigner à un membre',
+          AppColors.beige,
+          AppColors.greenDeep,
+          _run(widget.actions.assignMember));
+      addRow(
+          Icons.schedule_rounded,
+          l?.tr('appointments_reschedule') ?? 'Modifier l\'horaire',
+          AppColors.beige,
+          AppColors.greenDeep,
+          _run(widget.actions.reschedule));
+      addRow(Icons.close_rounded, cancelTitle, AppColors.redBg, AppColors.redFg,
+          _run(widget.actions.cancelUpcoming),
+          danger: true);
+      rows.add(_BlacklistTile(appointment: a, closeOnDone: widget.inSheet));
+    } else if (completed) {
+      // The auto-complete CF closes every past RDV as "completed",
+      // absent clients included: let the owner correct it.
+      addRow(Icons.person_off_outlined, noShowTitle, AppColors.orangeBg,
+          AppColors.orangeFg, _run(widget.actions.markNoShow),
+          subtitle: noShowHint);
+      if (_hasPhoneDigits(a)) {
+        addRow(Icons.chat_rounded, waTitle, AppColors.greenLight,
+            AppColors.whatsapp, _run(widget.actions.openWhatsApp));
+      }
+      addRow(Icons.close_rounded, cancelTitle, AppColors.redBg, AppColors.redFg,
+          _run(widget.actions.cancelCompleted),
+          subtitle: l?.tr('appointments_cancel_completed_hint') ??
+              'Les points crédités au client seront retirés',
+          danger: true);
+    }
+
+    final options = a.selectedOptions ?? const <String>[];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ── Status + close ──
+        Row(
+          children: [
+            Pill(statusLabel, bg: statusBg, fg: statusFg, dot: true, height: 26),
+            if (widget.updating) ...[
+              const SizedBox(width: 10),
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                    color: AppColors.green, strokeWidth: 2),
+              ),
+            ],
+            const Spacer(),
+            if (widget.inSheet)
+              RoundIconButton(
+                icon: Icons.close_rounded,
+                bg: AppColors.beige,
+                size: 36,
+                onTap: () => Navigator.pop(context),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // ── Client ──
+        Row(
+          children: [
+            Avatar(name, size: 52, serif: true),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    a.serviceName.length > 21
-                        ? '${a.serviceName.substring(0, 21)}…'
-                        : a.serviceName,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: AppColors.brand950,
+                  Text(name, style: AppText.title(23)),
+                  if (clientPhone != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(clientPhone!, style: AppText.muted(13)),
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _clientPhone != null
-                        ? '$_clientName  •  $_clientPhone'
-                        : _clientName,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.secondary500,
+                  if (a.clientId == 'walk-in' && a.clientName != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Pill(l?.tr('appointments_walk_in_client') ??
+                          'Client sans compte'),
                     ),
-                  ),
-                  if (a.assignedMemberName != null) ...[
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        const Icon(Icons.person_pin_outlined,
-                            size: 12, color: AppColors.brand600),
-                        const SizedBox(width: 3),
-                        Text(
-                          a.assignedMemberName!,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.brand600,
-                            fontWeight: FontWeight.w500,
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // ── Prestation ──
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.beige,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (l?.tr('appointments_detail_service') ?? 'Prestation').toUpperCase(),
+                      style: AppText.label().copyWith(fontSize: 11),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(a.serviceName, style: AppText.body(17, w: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text('${a.durationMinutes} min', style: AppText.muted(12.5)),
+                    if (options.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final o in options)
+                            Pill(o, bg: Colors.white, height: 26),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              // Selected design image / video
+              if (a.selectedDesignUrl != null) ...[
+                const SizedBox(width: 12),
+                Column(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: SizedBox(
+                        width: 84,
+                        height: 84,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.network(
+                              a.selectedDesignThumbnail ?? a.selectedDesignUrl!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => Container(
+                                color: AppColors.beigeDark,
+                                child: const Icon(Icons.image_outlined,
+                                    color: AppColors.textMuted),
+                              ),
+                            ),
+                            if (a.selectedDesignIsVideo == true)
+                              Center(
+                                child: Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0x731F241C),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.play_arrow_rounded,
+                                      color: Colors.white),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (a.selectedDesignLabel != null)
+                      SizedBox(
+                        width: 84,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            a.selectedDesignLabel!,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.body(11.5, w: FontWeight.w700),
                           ),
                         ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // ── Date / employee / price ──
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 5,
+                child: Tooltip(
+                  message: fullDate,
+                  child: _cell(
+                    l?.tr('appointments_detail_datetime') ?? 'Date et heure',
+                    Text(dateStr, style: AppText.body(13.5, w: FontWeight.w700)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 4,
+                child: _cell(
+                  l?.tr('appointments_detail_employee') ?? 'Employé',
+                  Row(
+                    children: [
+                      if (memberName != null && memberName.isNotEmpty) ...[
+                        MemberAvatar(
+                            name: memberName,
+                            photoUrl: member?.photoUrl,
+                            radius: 11,
+                            fontSize: 9),
+                        const SizedBox(width: 6),
                       ],
-                    ),
+                      Flexible(
+                        child: Text(
+                          (memberName != null && memberName.isNotEmpty)
+                              ? memberName
+                              : (l?.tr('appointments_unassigned') ?? 'Non assigné'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body(13.5,
+                              w: FontWeight.w700,
+                              c: (memberName != null && memberName.isNotEmpty)
+                                  ? AppColors.greenDeep
+                                  : AppColors.orangeFg),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: _cell(
+                  l?.tr('appointments_detail_price') ?? 'Prix',
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(CurrencyHelper.format(a.price, currency),
+                        style: AppText.display(16)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (pay != null) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Pill(pay.$1, bg: pay.$2, fg: pay.$3, height: 26,
+                icon: Icons.credit_card_rounded),
+          ),
+        ],
+        const SizedBox(height: 16),
+
+        // ── Primary action ──
+        if (upcoming && isPast) ...[
+          PrimaryButton(
+            l?.tr('appointments_mark_completed') ?? 'Marquer comme terminé',
+            icon: Icons.check_rounded,
+            onTap: _run(widget.actions.markCompleted),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // ── Action list ──
+        if (rows.isNotEmpty)
+          Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.divider, width: 1.5),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: Column(
+                children: [
+                  for (var i = 0; i < rows.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: AppColors.divider),
+                    rows[i],
                   ],
                 ],
               ),
             ),
-
-            const SizedBox(width: 12),
-
-            // Right: price + status + action
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  CurrencyHelper.format(a.price, ref.read(ownerSalonProvider).value?.currency ?? 'MAD'),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: AppColors.brand950,
-                  ),
-                ),
-                if (a.paymentStatus == 'paid' || a.paymentStatus == 'deposit_paid') ...[
-                  const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: a.paymentStatus == 'paid'
-                          ? const Color(0xFFDCFCE7)
-                          : const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      a.paymentStatus == 'paid'
-                          ? (l?.tr('appt_paid_badge') ?? 'Payé')
-                          : '${l?.tr('appt_deposit_badge') ?? 'Acompte'} ${CurrencyHelper.format(a.paymentAmount ?? 0, ref.read(ownerSalonProvider).value?.currency ?? 'MAD')}',
-                      style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.bold,
-                        color: a.paymentStatus == 'paid'
-                            ? const Color(0xFF16A34A)
-                            : const Color(0xFFB45309),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 4),
-                _updating
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                            color: AppColors.brand600, strokeWidth: 2),
-                      )
-                    : Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: statusBg,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          statusLabel,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: statusFg,
-                          ),
-                        ),
-                      ),
-              ],
-            ),
-
-            if (canAct) ...[
-              const SizedBox(width: 8),
-              const Icon(Icons.more_vert_rounded,
-                  color: AppColors.secondary300, size: 18),
-            ],
-          ],
-        ),
-      ),
+          ),
+      ],
     );
   }
 }
@@ -1218,39 +1461,62 @@ class _EmptyState extends StatelessWidget {
       _ => (Icons.calendar_month_outlined, l?.tr('appointments_empty_all') ?? 'Aucun rendez-vous pour l\'instant'),
     };
 
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 90,
-              height: 90,
-              decoration: const BoxDecoration(
-                color: AppColors.brand50,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, size: 40, color: AppColors.brand200),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              msg,
-              style: const TextStyle(
-                color: AppColors.brand950,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
+    return EmptyState(icon: icon, title: msg);
   }
 }
 
 // ── Add appointment sheet ───────────────────────────────────────────────────
+
+/// Opens [OwnerAddAppointmentSheet]: bottom sheet on phone, centered
+/// dialog (max 600 px) on tablet.
+Future<void> showOwnerAddAppointmentSheet(
+  BuildContext context, {
+  required SalonModel salon,
+  required List<TeamMemberModel> teamMembers,
+  required VoidCallback onCreated,
+  String? initialClientName,
+  String? initialClientPhoneE164,
+}) {
+  if (isTablet(context)) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 600,
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.9,
+          ),
+          child: OwnerAddAppointmentSheet(
+            salon: salon,
+            teamMembers: teamMembers,
+            onCreated: onCreated,
+            initialClientName: initialClientName,
+            initialClientPhoneE164: initialClientPhoneE164,
+            asDialog: true,
+          ),
+        ),
+      ),
+    );
+  }
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheetCtx) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(sheetCtx).size.height * 0.92,
+      ),
+      child: OwnerAddAppointmentSheet(
+        salon: salon,
+        teamMembers: teamMembers,
+        onCreated: onCreated,
+        initialClientName: initialClientName,
+        initialClientPhoneE164: initialClientPhoneE164,
+      ),
+    ),
+  );
+}
 
 /// Owner / employee booking sheet. Exposed publicly so other screens
 /// (notably `ClientDetailSheet`) can open it pre-filled for a known
@@ -1263,6 +1529,7 @@ class OwnerAddAppointmentSheet extends StatefulWidget {
     required this.onCreated,
     this.initialClientName,
     this.initialClientPhoneE164,
+    this.asDialog = false,
   });
   final SalonModel salon;
   final List<TeamMemberModel> teamMembers;
@@ -1275,6 +1542,9 @@ class OwnerAddAppointmentSheet extends StatefulWidget {
   /// Pre-fills the WhatsApp number in E.164 format
   /// (e.g. `+212612345678`) from the client-detail "Book now" flow.
   final String? initialClientPhoneE164;
+
+  /// Hosted in a centered dialog (tablet) instead of a bottom sheet.
+  final bool asDialog;
 
   @override
   State<OwnerAddAppointmentSheet> createState() => _OwnerAddAppointmentSheetState();
@@ -1369,7 +1639,7 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
         SnackBar(
           content: Text(l?.tr('booking_max_services') ??
               'Maximum 5 prestations par réservation. Merci de créer une seconde réservation pour plus.'),
-          backgroundColor: Colors.redAccent,
+          backgroundColor: AppColors.redFg,
         ),
       );
       return;
@@ -1572,41 +1842,29 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
     }
   }
 
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-      selectableDayPredicate: (date) {
-        // Check if salon is open
-        final wh = _getHoursForDate(date);
-        if (wh == null || wh['isOpen'] != true) return false;
-        // Check if selected member is unavailable the whole day
-        if (_selectedMember != null) {
-          if (_selectedMember!.isUnavailableOnDate(date)) return false;
-        }
-        return true;
-      },
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.light(
-            primary: AppColors.brand600,
-            onPrimary: Colors.white,
-            surface: Colors.white,
-          ),
-        ),
-        child: child!,
-      ),
-    );
-    if (picked != null) {
-      setState(() {
-        _selectedDate = picked;
-        _snapTimeToOpenHours();
-      });
-      _loadAppointments();
-      _recomputeAppliedPromo();
+  /// Same rule as the former date picker's `selectableDayPredicate`:
+  /// salon open that day, selected member not unavailable the whole day.
+  bool _isPickableDay(DateTime date) {
+    // Check if salon is open
+    final wh = _getHoursForDate(date);
+    if (wh == null || wh['isOpen'] != true) return false;
+    // Check if selected member is unavailable the whole day
+    if (_selectedMember != null) {
+      if (_selectedMember!.isUnavailableOnDate(date)) return false;
     }
+    return true;
+  }
+
+  // Month shown by the inline calendar (null = month of _selectedDate).
+  DateTime? _calMonth;
+
+  void _onDatePicked(DateTime picked) {
+    setState(() {
+      _selectedDate = picked;
+      _snapTimeToOpenHours();
+    });
+    _loadAppointments();
+    _recomputeAppliedPromo();
   }
 
   /// Generate 30-min time slots from salon working hours for selected date.
@@ -2168,7 +2426,7 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(l?.tr('appointments_created_success') ?? 'RDV créé avec succès'),
-            backgroundColor: const Color(0xFF16A34A),
+            backgroundColor: AppColors.greenOk,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -2184,7 +2442,7 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
 
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: Colors.redAccent),
+      SnackBar(content: Text(msg), backgroundColor: AppColors.redFg),
     );
   }
 
@@ -2202,64 +2460,40 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
       children: [
         // Category chips
         if (categories.isNotEmpty) ...[
-          SizedBox(
-            height: 34,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: categories.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (context, i) {
-                final isAll = i == 0;
-                final cat = isAll ? null : categories[i - 1];
-                final active = _activeServiceCategory == cat;
-                return GestureDetector(
-                  onTap: () => setState(() {
-                    _activeServiceCategory = cat;
-                    _showAllServices = false;
-                  }),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: active ? AppColors.brand600 : Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: active ? AppColors.brand600 : AppColors.secondary200,
-                      ),
-                    ),
-                    child: Text(
-                      isAll ? (l?.tr('booking_all') ?? 'Tous') : cat!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: active ? Colors.white : AppColors.brand800,
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+          ChipRow(
+            items: [l?.tr('booking_all') ?? 'Tous', ...categories],
+            selected: _activeServiceCategory == null
+                ? 0
+                : categories.indexOf(_activeServiceCategory!) + 1,
+            onSelect: (i) => setState(() {
+              _activeServiceCategory = i == 0 ? null : categories[i - 1];
+              _showAllServices = false;
+            }),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
         ],
 
         // Packs (only when no category filter and no services selected)
         if (showPacks) ...[
           ...packs.map((pack) => _buildPackTile(pack, l)),
-          const SizedBox(height: 8),
+          const SizedBox(height: 2),
         ],
 
-        // Service tiles
+        // Service rows
         if (filtered.isEmpty)
           Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
               l?.tr('appointments_no_services') ?? 'Aucun service dans cette catégorie',
-              style: const TextStyle(fontSize: 12, color: AppColors.secondary400),
+              style: AppText.muted(13),
             ),
           )
         else
-          ...visibleServices.map((svc) => _buildServiceTile(svc, l)),
+          DividedList(
+            children: [
+              for (final svc in visibleServices) _buildServiceTile(svc, l),
+            ],
+          ),
 
         // "Voir plus" toggle
         if (filtered.length > 4)
@@ -2271,39 +2505,19 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
                     ? (l?.tr('booking_see_less') ?? 'Voir moins')
                     : (l?.tr('booking_see_all_services') ?? 'Voir tous les services ({count})')
                         .replaceAll('{count}', filtered.length.toString()),
-                style: const TextStyle(
-                  color: AppColors.brand700,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
               ),
             ),
           ),
 
         // Summary bar when multi-service
         if (_selectedServices.length >= 2)
-          Container(
-            margin: const EdgeInsets.only(top: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppColors.brand50,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.check_circle, size: 16, color: AppColors.brand600),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${(AppLocalizations.of(context)?.tr('appointments_n_services') ?? '{n} services').replaceAll('{n}', '${_selectedServices.length}')} · ${_totalDuration} min · ${CurrencyHelper.format(_totalPrice, widget.salon.currency)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.brand800,
-                    ),
-                  ),
-                ),
-              ],
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: InfoBox(
+              icon: Icons.check_circle_rounded,
+              bg: AppColors.greenSoft,
+              text:
+                  '${(l?.tr('appointments_n_services') ?? '{n} services').replaceAll('{n}', '${_selectedServices.length}')} · $_totalDuration min · ${CurrencyHelper.format(_totalPrice, widget.salon.currency)}',
             ),
           ),
       ],
@@ -2317,61 +2531,28 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
     final selected = _selectedServices.any(
       (s) => (s['name'] ?? s['title'] ?? '') == name,
     );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        onTap: () => _toggleService(svc),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.brand50 : Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? AppColors.brand400 : AppColors.secondary200,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: selected ? AppColors.brand600 : Colors.white,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: selected ? AppColors.brand600 : AppColors.secondary300,
-                    width: 2,
-                  ),
-                ),
-                child: selected
-                    ? const Icon(Icons.check, color: Colors.white, size: 14)
-                    : null,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(name,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.brand950,
-                        )),
-                    const SizedBox(height: 2),
-                    Text('${duration}min · ${CurrencyHelper.format(price, widget.salon.currency)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.secondary500,
-                        )),
-                  ],
-                ),
-              ),
-            ],
-          ),
+    return ListRow(
+      onTap: () => _toggleService(svc),
+      leading: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.green : Colors.white,
+          borderRadius: BorderRadius.circular(7),
+          border: selected
+              ? null
+              : Border.all(color: const Color(0xFFCFC8BB), width: 1.5),
         ),
+        child: selected
+            ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
+            : null,
+      ),
+      title: name,
+      subtitle: '$duration min',
+      trailing: Text(
+        CurrencyHelper.format(price, widget.salon.currency),
+        style: AppText.body(14, w: FontWeight.w700),
       ),
     );
   }
@@ -2392,7 +2573,7 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
     final selected = _selectedPack == pack;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
+      child: AppCard(
         onTap: () {
           setState(() {
             if (selected) {
@@ -2412,45 +2593,225 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
           });
           _recomputeAppliedPromo();
         },
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.brand100 : AppColors.brand50,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? AppColors.brand600 : AppColors.brand200,
-              width: selected ? 1.5 : 1,
+        padding: const EdgeInsets.all(12),
+        color: selected ? AppColors.greenLight : AppColors.greenSoft,
+        border: selected ? AppColors.green : null,
+        child: Row(
+          children: [
+            const IconTile(Icons.inventory_2_outlined,
+                bg: Colors.white, fg: AppColors.green, size: 38),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: AppText.body(14.5, w: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${(l?.tr('appointments_n_services') ?? '{n} services').replaceAll('{n}', '${packServices.length}')} · $totalDur min · ${CurrencyHelper.format(price, widget.salon.currency)}',
+                    style: AppText.muted(12.5),
+                  ),
+                ],
+              ),
             ),
-          ),
-          child: Row(
-            children: [
-              const Text('📦', style: TextStyle(fontSize: 22)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(name,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.brand950,
-                        )),
-                    const SizedBox(height: 2),
-                    Text('${(AppLocalizations.of(context)?.tr('appointments_n_services') ?? '{n} services').replaceAll('{n}', '${packServices.length}')} · ${totalDur} min · ${CurrencyHelper.format(price, widget.salon.currency)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.brand700,
-                        )),
-                  ],
+            if (selected)
+              const Icon(Icons.check_circle_rounded, color: AppColors.green, size: 22),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMemberPicker(AppLocalizations? l) {
+    if (_selectedService == null) {
+      return Text(
+        l?.tr('appointments_select_service_first') ?? 'Sélectionnez d\'abord un service',
+        style: AppText.muted(13),
+      );
+    }
+    // Pack mode OR multi-service mode → auto-assign
+    if (_selectedPack != null || _isMultiService) {
+      return InfoBox(
+        icon: Icons.auto_awesome,
+        bg: AppColors.greenSoft,
+        text: l?.tr('appointments_auto_assign') ??
+            'Attribution automatique des employés pour chaque service du pack',
+      );
+    }
+    final serviceName = _selectedService?['name'] as String? ?? '';
+    final filteredMembers = serviceName.isEmpty
+        ? widget.teamMembers
+        : widget.teamMembers
+            .where((m) =>
+                m.isActive && m.assignedServiceNames.contains(serviceName))
+            .toList();
+    if (filteredMembers.isEmpty) {
+      return Text(
+        l?.tr('appointments_no_employee_for_service') ?? 'Aucun employé assigné à ce service',
+        style: AppText.muted(13),
+      );
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final m in filteredMembers)
+            Padding(
+              padding: const EdgeInsets.only(right: 14),
+              child: GestureDetector(
+                onTap: () => setState(() => _selectedMember = m),
+                child: SizedBox(
+                  width: 64,
+                  child: Column(
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _selectedMember?.id == m.id
+                                ? AppColors.green
+                                : Colors.transparent,
+                            width: 2,
+                          ),
+                        ),
+                        child: MemberAvatar(
+                          name: m.name,
+                          photoUrl: m.photoUrl,
+                          radius: 24,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        m.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: AppText.body(12,
+                            w: _selectedMember?.id == m.id
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                            c: _selectedMember?.id == m.id
+                                ? AppColors.greenDeep
+                                : AppColors.textMuted),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              if (selected)
-                const Icon(Icons.check_circle, color: AppColors.brand600, size: 20),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Inline month calendar. Same bounds and predicate as the former
+  /// date picker: today (device date) → +365 days, salon open that day,
+  /// selected member not unavailable the whole day.
+  Widget _buildCalendar() {
+    final lang = Localizations.localeOf(context).languageCode;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final last = today.add(const Duration(days: 365));
+    final month = _calMonth ?? DateTime(_selectedDate.year, _selectedDate.month);
+    final daysInMonth = DateUtils.getDaysInMonth(month.year, month.month);
+    final lead = DateTime(month.year, month.month, 1).weekday - 1; // Monday first
+    final canPrev = DateTime(month.year, month.month)
+        .isAfter(DateTime(today.year, today.month));
+    final canNext = !DateTime(month.year, month.month + 1, 1).isAfter(last);
+    final salonNow = TimezoneHelper.salonWallClockNow(widget.salon.timezone);
+    final weekdayFmt = DateFormat('EEEEE', lang);
+
+    Widget navBtn(IconData icon, bool enabled, int delta) => IconButton(
+          onPressed: enabled
+              ? () => setState(() =>
+                  _calMonth = DateTime(month.year, month.month + delta))
+              : null,
+          icon: Icon(icon,
+              color: enabled ? AppColors.greenDeep : AppColors.textDisabled),
+        );
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.divider, width: 1.5),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              navBtn(Icons.chevron_left_rounded, canPrev, -1),
+              Expanded(
+                child: Text(
+                  toBeginningOfSentenceCase(
+                          DateFormat('MMMM yyyy', lang).format(month)),
+                  textAlign: TextAlign.center,
+                  style: AppText.body(14.5, w: FontWeight.w700),
+                ),
+              ),
+              navBtn(Icons.chevron_right_rounded, canNext, 1),
             ],
           ),
-        ),
+          const SizedBox(height: 4),
+          GridView.count(
+            crossAxisCount: 7,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            childAspectRatio: 1.15,
+            children: [
+              for (var i = 0; i < 7; i++)
+                Center(
+                  child: Text(
+                    // 2024-01-01 is a Monday.
+                    weekdayFmt.format(DateTime(2024, 1, 1 + i)).toUpperCase(),
+                    style: AppText.body(11.5,
+                        w: FontWeight.w700, c: AppColors.textMuted),
+                  ),
+                ),
+              for (var i = 0; i < lead; i++) const SizedBox(),
+              for (var d = 1; d <= daysInMonth; d++)
+                Builder(builder: (_) {
+                  final date = DateTime(month.year, month.month, d);
+                  final enabled = !date.isBefore(today) &&
+                      !date.isAfter(last) &&
+                      _isPickableDay(date);
+                  final isSel = date.year == _selectedDate.year &&
+                      date.month == _selectedDate.month &&
+                      date.day == _selectedDate.day;
+                  final isToday = date.year == salonNow.year &&
+                      date.month == salonNow.month &&
+                      date.day == salonNow.day;
+                  return GestureDetector(
+                    onTap: enabled ? () => _onDatePicked(date) : null,
+                    child: Container(
+                      margin: const EdgeInsets.all(2),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isSel ? AppColors.green : null,
+                        shape: BoxShape.circle,
+                        border: isToday && !isSel
+                            ? Border.all(color: AppColors.green, width: 1.5)
+                            : null,
+                      ),
+                      child: Text(
+                        '$d',
+                        style: AppText.body(13.5,
+                            w: isSel || isToday ? FontWeight.w700 : FontWeight.w500,
+                            c: isSel
+                                ? Colors.white
+                                : (enabled
+                                    ? AppColors.greenDeep
+                                    : const Color(0xFFB9B3A8))),
+                      ),
+                    ),
+                  );
+                }),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -2458,59 +2819,75 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    final dateStr = DateFormat('EEE d MMM yyyy', Localizations.localeOf(context).languageCode).format(_selectedDate);
+    final bottom = widget.asDialog ? 0.0 : MediaQuery.of(context).viewInsets.bottom;
+    final lang = Localizations.localeOf(context).languageCode;
+    final dateStr = DateFormat('EEE d MMM yyyy', lang).format(_selectedDate);
     final timeStr =
         '${_selectedTime.hour.toString().padLeft(2, '0')}:${_selectedTime.minute.toString().padLeft(2, '0')}';
+    final currency = widget.salon.currency;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bottom + 20),
+      padding: EdgeInsets.fromLTRB(22, widget.asDialog ? 22 : 0, 22, bottom + 24),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Handle
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.secondary200,
-                  borderRadius: BorderRadius.circular(2),
+            // Handle (bottom sheet only)
+            if (!widget.asDialog)
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDDD6CA),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
 
-            Text(
-              l?.tr('appointments_new_title') ?? 'Nouveau rendez-vous',
-              style: GoogleFonts.dmSans(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              l?.tr('appointments_new_subtitle') ?? 'Ajoutez un rendez-vous reçu par téléphone ou WhatsApp',
-              style: const TextStyle(fontSize: 12, color: AppColors.secondary400),
+            // Header
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l?.tr('appointments_new_title') ?? 'Nouveau rendez-vous',
+                        style: AppText.title(23),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        l?.tr('appointments_new_subtitle') ?? 'Ajoutez un rendez-vous reçu par téléphone ou WhatsApp',
+                        style: AppText.muted(13),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                RoundIconButton(
+                  icon: Icons.close_rounded,
+                  bg: AppColors.beige,
+                  size: 40,
+                  onTap: () => Navigator.pop(context),
+                ),
+              ],
             ),
             const SizedBox(height: 20),
 
             // Client name
-            _label(l?.tr('appointments_client_name') ?? 'Nom du client *'),
-            const SizedBox(height: 6),
-            TextField(
+            AppField(
+              label: l?.tr('appointments_client_name') ?? 'Nom du client *',
+              hint: l?.tr('appointments_client_name_hint') ?? 'ex. Mohamed Alami',
               controller: _clientNameCtrl,
-              style: const TextStyle(fontSize: 14, color: AppColors.brand950),
-              decoration: _inputDecoration(l?.tr('appointments_client_name_hint') ?? 'ex. Mohamed Alami'),
             ),
             const SizedBox(height: 16),
 
-            // Client WhatsApp (used for OTP verification on Business plan)
-            _label(l?.tr('appointments_client_whatsapp') ?? 'WhatsApp'),
-            const SizedBox(height: 6),
+            // Client WhatsApp (saved on the appointment for messaging)
+            FieldLabel(l?.tr('appointments_client_whatsapp') ?? 'WhatsApp'),
             CountryPhoneField(
               initialE164: _clientWhatsappE164,
               onChanged: (e164) {
@@ -2519,184 +2896,42 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
                 });
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
 
             // Service / Pack selection
-            _label(l?.tr('appointments_service_label') ?? 'Service *'),
-            const SizedBox(height: 6),
-            _buildServicePicker(l),
-            const SizedBox(height: 16),
-
-            // Employee selection (filtered by selected service)
-            _label(l?.tr('appointments_employee_label') ?? 'Employé *'),
-            const SizedBox(height: 6),
-            Builder(builder: (_) {
-              if (_selectedService == null) {
-                return Text(
-                  l?.tr('appointments_select_service_first') ?? 'Sélectionnez d\'abord un service',
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.secondary400),
-                );
-              }
-              // Pack mode OR multi-service mode → auto-assign
-              if (_selectedPack != null || _isMultiService) {
-                return Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.brand50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.brand100),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.auto_awesome, size: 16, color: AppColors.brand600),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          l?.tr('appointments_auto_assign') ?? 'Attribution automatique des employés pour chaque service du pack',
-                          style: const TextStyle(fontSize: 12, color: AppColors.brand700),
-                        ),
-                      ),
-                    ],
-                  ),
-                );
-              }
-              final serviceName =
-                  _selectedService?['name'] as String? ?? '';
-              final filteredMembers = serviceName.isEmpty
-                  ? widget.teamMembers
-                  : widget.teamMembers
-                      .where((m) =>
-                          m.isActive &&
-                          m.assignedServiceNames.contains(serviceName))
-                      .toList();
-              if (filteredMembers.isEmpty) {
-                return Text(
-                  l?.tr('appointments_no_employee_for_service') ?? 'Aucun employé assigné à ce service',
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.secondary400),
-                );
-              }
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: filteredMembers.map((m) {
-                  final selected = _selectedMember?.id == m.id;
-                  return GestureDetector(
-                    onTap: () => setState(() => _selectedMember = m),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      decoration: BoxDecoration(
-                        color:
-                            selected ? AppColors.brand100 : Colors.white,
-                        border: Border.all(
-                          color: selected
-                              ? AppColors.brand400
-                              : AppColors.secondary200,
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          selected
-                              ? const CircleAvatar(
-                                  radius: 12,
-                                  backgroundColor: AppColors.brand500,
-                                  child: Icon(Icons.check,
-                                      size: 12, color: Colors.white),
-                                )
-                              : MemberAvatar(
-                                  name: m.name,
-                                  photoUrl: m.photoUrl,
-                                  radius: 12,
-                                ),
-                          const SizedBox(width: 6),
-                          Text(
-                            m.name,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                              color: selected
-                                  ? AppColors.brand700
-                                  : AppColors.secondary600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              );
-            }),
-            const SizedBox(height: 16),
-
-            // Date
-            _label(l?.tr('appointments_date_label') ?? 'Date *'),
-            const SizedBox(height: 6),
-            GestureDetector(
-              onTap: _pickDate,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.secondary50,
-                  border: Border.all(color: AppColors.secondary200),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.calendar_today_outlined,
-                        size: 16, color: AppColors.secondary400),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        dateStr,
-                        style: const TextStyle(
-                            fontSize: 13, color: AppColors.brand950),
-                      ),
-                    ),
-                    const Icon(Icons.keyboard_arrow_down_rounded,
-                        size: 18, color: AppColors.secondary400),
-                  ],
-                ),
+            FieldLabel(
+              l?.tr('appointments_service_label') ?? 'Service *',
+              trailing: Text(
+                (l?.tr('appointments_services_max') ?? '{n} sur 5 max.')
+                    .replaceAll('{n}', '${_selectedServices.length}'),
+                style: AppText.muted(12),
               ),
             ),
-            const SizedBox(height: 16),
+            _buildServicePicker(l),
+            const SizedBox(height: 18),
+
+            // Employee selection (filtered by selected service)
+            FieldLabel(l?.tr('appointments_employee_label') ?? 'Employé *'),
+            _buildMemberPicker(l),
+            const SizedBox(height: 18),
+
+            // Date
+            FieldLabel(l?.tr('appointments_date_label') ?? 'Date *'),
+            _buildCalendar(),
+            const SizedBox(height: 18),
 
             // Time slots
-            _label(l?.tr('appointments_time_label') ?? 'Heure *'),
-            const SizedBox(height: 6),
+            FieldLabel(
+              l?.tr('appointments_time_label') ?? 'Heure *',
+              trailing: Text(dateStr, style: AppText.muted(12)),
+            ),
             Builder(builder: (_) {
               if (!_isDayOpen(_selectedDate)) {
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEE2E2),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.warning_amber_rounded,
-                          size: 16, color: Color(0xFFDC2626)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          l?.tr('appointments_salon_closed') ?? 'Le salon est fermé ce jour-là',
-                          style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFFDC2626),
-                              fontWeight: FontWeight.w500),
-                        ),
-                      ),
-                    ],
-                  ),
+                return InfoBox(
+                  icon: Icons.warning_amber_rounded,
+                  bg: AppColors.redBg,
+                  fg: AppColors.redFg,
+                  text: l?.tr('appointments_salon_closed') ?? 'Le salon est fermé ce jour-là',
                 );
               }
               final slots = _generateTimeSlots();
@@ -2710,7 +2945,6 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
                   if (morning.isNotEmpty) ...[
                     _timeSlotSection(
                       label: l?.tr('appointments_morning') ?? 'Matin',
-                      icon: Icons.wb_sunny_outlined,
                       slots: morning,
                     ),
                     const SizedBox(height: 12),
@@ -2718,7 +2952,6 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
                   if (afternoon.isNotEmpty)
                     _timeSlotSection(
                       label: l?.tr('appointments_afternoon') ?? 'Après-midi',
-                      icon: Icons.wb_twilight_outlined,
                       slots: afternoon,
                     ),
                 ],
@@ -2727,90 +2960,103 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
 
             // Summary
             if (_selectedService != null) ...[
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
               Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
                 decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.brand100),
+                  color: AppColors.beige,
+                  borderRadius: BorderRadius.circular(AppRadius.card),
                 ),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(l?.tr('appointments_summary') ?? 'Résumé',
-                        style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.brand700)),
-                    const SizedBox(height: 6),
-                    Text(
-                      _selectedPack != null
-                          ? 'Pack: ${_selectedPack!['name']} · ${CurrencyHelper.format((_selectedPack!['price'] as num?)?.toDouble() ?? 0, widget.salon.currency)} · ${_packDuration ?? 0} min'
-                          : '${_selectedService!['name']} · ${CurrencyHelper.format((_selectedService!['price'] as num?)?.toDouble() ?? 0, widget.salon.currency)} · ${_selectedService!['duration'] ?? 30} min',
-                      style: const TextStyle(
-                          fontSize: 13, color: AppColors.brand950),
-                    ),
-                    if (_appliedPromo != null && _promoDiscount > 0) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        '${_appliedPromo!.title} (-${_appliedPromo!.discountPercent!.toStringAsFixed(0)}%) → ${CurrencyHelper.format((_totalPrice - _promoDiscount).clamp(0.0, _totalPrice), widget.salon.currency)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.brand700,
-                        ),
+                    SectionLabel(l?.tr('appointments_summary') ?? 'Résumé'),
+                    if (_selectedPack != null)
+                      KvRow(
+                        'Pack: ${_selectedPack!['name']} · ${_packDuration ?? 0} min',
+                        CurrencyHelper.format((_selectedPack!['price'] as num?)?.toDouble() ?? 0, currency),
+                      )
+                    else if (_selectedServices.isNotEmpty)
+                      for (final s in _selectedServices)
+                        KvRow(
+                          '${s['name'] ?? s['title'] ?? ''} · ${(s['duration'] as int?) ?? 30} min',
+                          CurrencyHelper.format((s['price'] as num?)?.toDouble() ?? 0, currency),
+                        )
+                    else
+                      KvRow(
+                        '${_selectedService!['name']} · ${_selectedService!['duration'] ?? 30} min',
+                        CurrencyHelper.format((_selectedService!['price'] as num?)?.toDouble() ?? 0, currency),
                       ),
-                    ],
+                    if (_appliedPromo != null && _promoDiscount > 0)
+                      KvRow(
+                        '${_appliedPromo!.title} (-${_appliedPromo!.discountPercent!.toStringAsFixed(0)}%)',
+                        '-${CurrencyHelper.format(_promoDiscount, currency)}',
+                      ),
                     if (_selectedMember != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          (l?.tr('appointments_with') ?? 'Avec {name}').replaceAll('{name}', _selectedMember!.name),
-                          style: const TextStyle(
-                              fontSize: 12, color: AppColors.secondary500),
-                        ),
+                      KvRow(
+                        l?.tr('appointments_detail_employee') ?? 'Employé',
+                        _selectedMember!.name,
                       ),
-                    Text(
-                      '$dateStr à $timeStr',
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.secondary500),
+                    KvRow(
+                      l?.tr('appointments_detail_datetime') ?? 'Date et heure',
+                      '$dateStr · $timeStr',
+                    ),
+                    const Divider(color: Color(0xFFE2DBCF)),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(l?.tr('appointments_total') ?? 'Total',
+                              style: AppText.body(14, w: FontWeight.w700)),
+                        ),
+                        Text(
+                          CurrencyHelper.format(
+                            _selectedPack != null
+                                ? (_selectedPack!['price'] as num?)?.toDouble() ?? 0
+                                : (_totalPrice - _promoDiscount).clamp(0.0, _totalPrice),
+                            currency,
+                          ),
+                          style: AppText.display(24),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
             ],
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
 
             // Submit button
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton.icon(
-                onPressed: _loading ? null : _submit,
-                icon: _loading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2))
-                    : const Icon(Icons.check_rounded, size: 18),
-                label: Text(
-                  _loading ? (l?.tr('appointments_creating') ?? 'Création...') : (l?.tr('appointments_create') ?? 'Créer le rendez-vous'),
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 14),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-            ),
+            _loading
+                ? Container(
+                    height: 54,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.green.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(27),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              color: Colors.white, strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(l?.tr('appointments_creating') ?? 'Création...',
+                            style: AppText.body(15.5,
+                                w: FontWeight.w700, c: Colors.white)),
+                      ],
+                    ),
+                  )
+                : PrimaryButton(
+                    l?.tr('appointments_create') ?? 'Créer le rendez-vous',
+                    icon: Icons.check_rounded,
+                    onTap: _submit,
+                  ),
           ],
         ),
       ),
@@ -2819,7 +3065,6 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
 
   Widget _timeSlotSection({
     required String label,
-    required IconData icon,
     required List<String> slots,
   }) {
     final selectedStr =
@@ -2829,139 +3074,91 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
       children: [
         Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: AppColors.secondary50,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Icon(icon, size: 14, color: AppColors.secondary500),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.secondary600,
-              ),
-            ),
+            Text(label.toUpperCase(), style: AppText.label(c: AppColors.textMuted)),
             const SizedBox(width: 8),
             Text(
               (AppLocalizations.of(context)?.tr('appointments_slots_count') ?? '{count} créneaux').replaceAll('{count}', '${slots.length}'),
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppColors.secondary400,
-              ),
+              style: AppText.muted(11.5),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        SizedBox(
-          height: 46,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: slots.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final time = slots[index];
-              final isSelected = selectedStr == time;
-              final isBlocked = _isSlotBlocked(time);
-              return GestureDetector(
-                onTap: isBlocked ? null : () {
-                  final parts = time.split(':');
-                  setState(() => _selectedTime = TimeOfDay(
-                        hour: int.parse(parts[0]),
-                        minute: int.parse(parts[1]),
-                      ));
-                  _recomputeAppliedPromo();
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 18, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: isBlocked
-                        ? AppColors.secondary100
-                        : isSelected ? AppColors.brand600 : Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isBlocked
-                          ? AppColors.secondary200
-                          : isSelected
-                              ? AppColors.brand600
-                              : AppColors.secondary200,
-                      width: isSelected && !isBlocked ? 1.5 : 1,
+        LayoutBuilder(builder: (context, c) {
+          const gap = 8.0;
+          final cols = (c.maxWidth / 84).floor().clamp(4, 7);
+          final w = (c.maxWidth - gap * (cols - 1)) / cols;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final time in slots)
+                Builder(builder: (_) {
+                  final isSelected = selectedStr == time;
+                  final isBlocked = _isSlotBlocked(time);
+                  return GestureDetector(
+                    onTap: isBlocked
+                        ? null
+                        : () {
+                            final parts = time.split(':');
+                            setState(() => _selectedTime = TimeOfDay(
+                                  hour: int.parse(parts[0]),
+                                  minute: int.parse(parts[1]),
+                                ));
+                            _recomputeAppliedPromo();
+                          },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      width: w,
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isBlocked
+                            ? const Color(0xFFEFECE6)
+                            : isSelected
+                                ? AppColors.green
+                                : Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: isBlocked || isSelected
+                            ? null
+                            : Border.all(color: AppColors.border),
+                        boxShadow: isSelected && !isBlocked
+                            ? AppShadows.cta
+                            : null,
+                      ),
+                      child: Text(
+                        time,
+                        style: AppText.body(13.5,
+                                w: FontWeight.w700,
+                                c: isBlocked
+                                    ? const Color(0xFFB9B3A8)
+                                    : isSelected
+                                        ? Colors.white
+                                        : AppColors.greenDeep)
+                            .copyWith(
+                                decoration: isBlocked
+                                    ? TextDecoration.lineThrough
+                                    : null),
+                      ),
                     ),
-                    boxShadow: isSelected && !isBlocked
-                        ? [
-                            BoxShadow(
-                              color: AppColors.brand600
-                                  .withValues(alpha: 0.25),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Text(
-                    time,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                      color: isBlocked
-                          ? AppColors.secondary300
-                          : isSelected
-                              ? Colors.white
-                              : AppColors.secondary700,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
+                  );
+                }),
+            ],
+          );
+        }),
       ],
     );
   }
-
-  Widget _label(String text) => Text(
-        text,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: AppColors.secondary700,
-        ),
-      );
-
-  InputDecoration _inputDecoration(String hint) => InputDecoration(
-        hintText: hint,
-        hintStyle: const TextStyle(fontSize: 13, color: AppColors.secondary400),
-        filled: true,
-        fillColor: AppColors.secondary50,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.brand400, width: 1.5),
-        ),
-      );
 }
 
-// ─── Blacklist Tile (used in appointment bottom sheet) ────────────────────────
+// ─── Blacklist Tile (used in the appointment fiche) ──────────────────────────
 
 class _BlacklistTile extends StatefulWidget {
-  const _BlacklistTile({required this.appointment});
+  const _BlacklistTile({required this.appointment, this.closeOnDone = true});
   final AppointmentModel appointment;
+
+  /// Closes the enclosing sheet / dialog after a toggle (false in the
+  /// tablet detail panel, which is not a route).
+  final bool closeOnDone;
 
   @override
   State<_BlacklistTile> createState() => _BlacklistTileState();
@@ -3003,42 +3200,29 @@ class _BlacklistTileState extends State<_BlacklistTile> {
         await DatabaseService().removeFromBlacklist(a.salonId, entry);
         if (mounted) {
           setState(() => _isBlocked = false);
-          Navigator.pop(context);
-          ScaffoldMessenger.of(context).showSnackBar(
+          final messenger = ScaffoldMessenger.of(context);
+          if (widget.closeOnDone) Navigator.pop(context);
+          messenger.showSnackBar(
             SnackBar(
               content: Text(l?.tr('clients_bl_unblock') ?? 'Client débloqué'),
-              backgroundColor: AppColors.brand600,
+              backgroundColor: AppColors.greenOk,
             ),
           );
         }
       }
     } else {
       // Add to blacklist
-      final confirm = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l?.tr('clients_block_title') ?? 'Bloquer ce client ?'),
-          content: Text(
-            (l?.tr('clients_block_msg') ?? '{name} ne pourra plus réserver dans votre salon.')
-                .replaceAll('{name}', a.clientName ?? a.clientPhone ?? ''),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(
-                l?.tr('clients_block') ?? 'Bloquer',
-                style: const TextStyle(color: Colors.red),
-              ),
-            ),
-          ],
-        ),
+      final confirm = await showConfirm(
+        context,
+        icon: Icons.block,
+        title: l?.tr('clients_block_title') ?? 'Bloquer ce client ?',
+        text: (l?.tr('clients_block_msg') ?? '{name} ne pourra plus réserver dans votre salon.')
+            .replaceAll('{name}', a.clientName ?? a.clientPhone ?? ''),
+        confirm: l?.tr('clients_block') ?? 'Bloquer',
+        cancel: l?.tr('common_cancel') ?? 'Annuler',
       );
 
-      if (confirm == true) {
+      if (confirm) {
         final entry = <String, dynamic>{
           'name': a.clientName ?? a.clientPhone ?? '—',
           'blockedAt': Timestamp.now(),
@@ -3052,14 +3236,15 @@ class _BlacklistTileState extends State<_BlacklistTile> {
         await DatabaseService().addToBlacklist(a.salonId, entry);
         if (mounted) {
           setState(() => _isBlocked = true);
-          Navigator.pop(context);
-          ScaffoldMessenger.of(context).showSnackBar(
+          final messenger = ScaffoldMessenger.of(context);
+          if (widget.closeOnDone) Navigator.pop(context);
+          messenger.showSnackBar(
             SnackBar(
               content: Text(
                 (l?.tr('clients_blocked_success') ?? '{name} a été bloqué')
                     .replaceAll('{name}', a.clientName ?? ''),
               ),
-              backgroundColor: Colors.red,
+              backgroundColor: AppColors.redFg,
             ),
           );
         }
@@ -3071,33 +3256,24 @@ class _BlacklistTileState extends State<_BlacklistTile> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     if (_isBlocked == null) {
-      return const SizedBox(height: 48, child: Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.secondary300))));
+      return const SizedBox(height: 54, child: Center(child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.textDisabled))));
     }
 
     final isBlocked = _isBlocked!;
-    return ListTile(
-      leading: Container(
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          color: isBlocked ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(
-          isBlocked ? Icons.lock_open_rounded : Icons.block,
-          color: isBlocked ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
-          size: 20,
-        ),
+    return ListRow(
+      minHeight: 54,
+      leading: IconTile(
+        isBlocked ? Icons.lock_open_rounded : Icons.block,
+        bg: isBlocked ? AppColors.greenLight : AppColors.redBg,
+        fg: isBlocked ? AppColors.greenOk : AppColors.redFg,
+        size: 34,
+        radius: 11,
       ),
-      title: Text(
-        isBlocked
-            ? (l?.tr('clients_bl_unblock') ?? 'Débloquer')
-            : (l?.tr('clients_block') ?? 'Bloquer'),
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          color: isBlocked ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
-        ),
-      ),
+      title: isBlocked
+          ? (l?.tr('clients_bl_unblock') ?? 'Débloquer')
+          : (l?.tr('clients_block') ?? 'Bloquer'),
+      titleColor: isBlocked ? AppColors.greenOk : AppColors.redFg,
+      chevron: true,
       onTap: _toggleBlacklist,
     );
   }

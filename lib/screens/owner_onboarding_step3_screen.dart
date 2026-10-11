@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_colors.dart';
-import '../widgets/custom_button.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/ui.dart';
 import '../services/app_localizations.dart';
 import '../services/onboarding_progress.dart';
+import 'owner_onboarding_step1_screen.dart' show OnboardingStepScaffold;
 import 'owner_onboarding_step5_screen.dart';
 
 class DaySchedule {
@@ -91,70 +92,29 @@ class _OwnerOnboardingStep3ScreenState
       )['label']!;
 
   void _showTimezoneSelector() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => Column(
-        mainAxisSize: MainAxisSize.min,
+    showAdaptiveSheet<void>(
+      context,
+      title: AppLocalizations.of(context)?.tr('onboarding_step3_timezone') ??
+          'Choisir le fuseau horaire',
+      heightFactor: 0.75,
+      builder: (sheetCtx) => DividedList(
         children: [
-          // Handle
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 12),
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.secondary200,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-            child: Text(
-              AppLocalizations.of(context)?.tr('onboarding_step3_timezone') ?? 'Choisir le fuseau horaire',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-              ),
-            ),
-          ),
-          const Divider(height: 1, color: AppColors.secondary100),
-          Flexible(
-            child: ListView.separated(
-              itemCount: _kTimezones.length,
-              separatorBuilder: (_, _) =>
-                  const Divider(height: 1, color: AppColors.secondary100),
-              itemBuilder: (_, i) {
-                final tz = _kTimezones[i];
-                final selected = tz['value'] == _selectedTimezone;
-                return ListTile(
-                  title: Text(
-                    tz['label']!,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight:
-                          selected ? FontWeight.bold : FontWeight.normal,
-                      color: selected
-                          ? AppColors.brand700
-                          : AppColors.secondary800,
-                    ),
-                  ),
-                  trailing: selected
-                      ? const Icon(Icons.check_rounded,
-                          color: AppColors.brand600, size: 18)
-                      : null,
-                  onTap: () {
-                    setState(() => _selectedTimezone = tz['value']!);
-                    Navigator.pop(sheetCtx);
-                  },
-                );
+          for (final tz in _kTimezones)
+            ListRow(
+              title: tz['label']!,
+              titleColor: tz['value'] == _selectedTimezone
+                  ? AppColors.green
+                  : null,
+              minHeight: 52,
+              trailing: tz['value'] == _selectedTimezone
+                  ? const Icon(Icons.check_rounded,
+                      color: AppColors.green, size: 20)
+                  : null,
+              onTap: () {
+                setState(() => _selectedTimezone = tz['value']!);
+                Navigator.pop(sheetCtx);
               },
             ),
-          ),
-          SizedBox(height: MediaQuery.of(context).padding.bottom + 8),
         ],
       ),
     );
@@ -234,402 +194,187 @@ class _OwnerOnboardingStep3ScreenState
 
   // ── Build ────────────────────────────────────────────────────────────────────
 
+  // Display names only — `DaySchedule.dayName` stays the French storage key
+  // (lower-cased into `workingHours`).
+  static const _dayKeys = [
+    'day_monday',
+    'day_tuesday',
+    'day_wednesday',
+    'day_thursday',
+    'day_friday',
+    'day_saturday',
+    'day_sunday',
+  ];
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(child: _buildFormSection()),
-    );
-  }
-
-  Widget _buildFormSection() {
     final l = AppLocalizations.of(context);
-    return Container(
-      color: Colors.white,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Nav
-                Row(
+    return OnboardingStepScaffold(
+      step: 4,
+      stepLabel: l?.tr('onboarding_step3_step') ?? 'Étape 4 sur 6',
+      title: l?.tr('onboarding_step3_title') ?? 'Horaires d\'ouverture',
+      subtitle: l?.tr('onb_step3_desc') ??
+          'Configurez vos horaires d\'ouverture habituels. Vous pourrez les ajuster pour les jours fériés ou événements spéciaux.',
+      children: [
+        // Timezone card
+        AppCard(
+          padding: const EdgeInsets.all(12),
+          onTap: _showTimezoneSelector,
+          child: Row(
+            children: [
+              const IconTile(Icons.public_rounded,
+                  bg: AppColors.greenSoft, fg: AppColors.greenOk),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextButton.icon(
-                      onPressed: () => Navigator.maybePop(context),
-                      icon: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: AppColors.secondary50,
-                          border: Border.all(color: AppColors.secondary100),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.arrow_back,
-                          size: 12,
-                          color: AppColors.secondary500,
-                        ),
-                      ),
-                      label: Text(
-                        l?.tr('onboarding_back') ?? 'Retour',
-                        style: const TextStyle(
-                          color: AppColors.secondary500,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-
-                // Progress
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
+                    Text(l?.tr('onboarding_timezone') ?? 'Fuseau horaire',
+                        style: AppText.muted(12)),
                     Text(
-                      l?.tr('onboarding_step3_title') ?? 'Horaires d\'ouverture',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.brand900,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.brand50,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        l?.tr('onboarding_step3_step') ?? 'Étape 4 sur 6',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.brand600,
-                        ),
-                      ),
+                      _timezoneLabel,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(14.5, w: FontWeight.w700),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: AppColors.brand300,
-                          borderRadius: BorderRadius.horizontal(
-                            left: Radius.circular(3),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    Expanded(
-                        child: Container(height: 6, color: AppColors.brand300)),
-                    const SizedBox(width: 2),
-                    Expanded(
-                        child: Container(height: 6, color: AppColors.brand500)),
-                    const SizedBox(width: 2),
-                    Expanded(
-                        child: Container(
-                            height: 6, color: AppColors.secondary100)),
-                    const SizedBox(width: 2),
-                    Expanded(
-                      child: Container(
-                        height: 6,
-                        decoration: const BoxDecoration(
-                          color: AppColors.secondary100,
-                          borderRadius: BorderRadius.horizontal(
-                            right: Radius.circular(3),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 32),
-
-                // Header
-                Text(
-                  l?.tr('onboarding_step3_subtitle') ?? 'Définissez votre planning hebdomadaire',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Configurez vos horaires d\'ouverture habituels. Vous pourrez les ajuster pour les jours fériés ou événements spéciaux.',
-                  style: TextStyle(
-                    color: AppColors.secondary500,
-                    height: 1.5,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // Timezone banner
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary50,
-                    border: Border.all(color: AppColors.secondary100),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.language,
-                        color: AppColors.brand500,
-                        size: 16,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _timezoneLabel,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.secondary500,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: _showTimezoneSelector,
-                        child: Text(
-                          l?.tr('onboarding_step3_timezone_change') ?? 'Changer',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.brand600,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 24),
-
-                // Copy shortcut
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: _copyMondayToWeekdays,
-                    icon: const Icon(Icons.copy, size: 14),
-                    label: Text(
-                      l?.tr('onboarding_step3_copy_monday') ?? 'Copier Lun → Mar–Ven',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
-                      ),
-                    ),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.brand600,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-
-                // Days list
-                ..._schedule.map((day) => _buildDayRow(day)),
-
-                const SizedBox(height: 32),
-                const Divider(color: AppColors.secondary100, height: 1),
-                const SizedBox(height: 24),
-
-                // Actions
-                CustomButton(
-                  text: l?.tr('onboarding_step3_continue') ?? 'Continuer vers l\'équipe',
-                  onPressed: _handleNext,
-                  icon: Icons.arrow_forward,
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.maybePop(context),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      side: const BorderSide(color: AppColors.secondary200),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(Icons.arrow_back,
-                            size: 14, color: AppColors.secondary700),
-                        const SizedBox(width: 8),
-                        Text(
-                          l?.tr('onboarding_back') ?? 'Retour',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.secondary700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                l?.tr('onboarding_step3_timezone_change') ?? 'Changer',
+                style: AppText.body(13.5,
+                    w: FontWeight.w700, c: AppColors.green),
+              ),
+            ],
           ),
         ),
-      ),
+
+        // Days list
+        LayoutBuilder(
+          builder: (context, constraints) {
+            // Day name + toggle + two time chips don't fit on one line on
+            // narrow phones (long localized day names, 12 h format).
+            final compact = constraints.maxWidth < 420;
+            return DividedList(
+              children: [
+                for (var i = 0; i < _schedule.length; i++)
+                  _buildDayRow(i, compact),
+              ],
+            );
+          },
+        ),
+
+        // Copy shortcut
+        OutlineButton(
+          l?.tr('onboarding_step3_copy_monday') ?? 'Copier Lun → Mar–Ven',
+          icon: Icons.copy_rounded,
+          onTap: _copyMondayToWeekdays,
+        ),
+
+        // Actions
+        PrimaryButton(
+          l?.tr('onboarding_step3_continue') ?? 'Continuer vers l\'équipe',
+          icon: Icons.arrow_forward_rounded,
+          onTap: _handleNext,
+        ),
+        Center(
+          child: LinkText(
+            l?.tr('onboarding_back') ?? 'Retour',
+            color: AppColors.textMuted,
+            onTap: () => Navigator.maybePop(context),
+          ),
+        ),
+      ],
     );
   }
 
-  // ── Day row — two-line layout to avoid overflow ───────────────────────────
-
-  Widget _buildDayRow(DaySchedule day) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: day.isOpen ? Colors.white : AppColors.secondary50,
-        border: Border.all(color: AppColors.secondary200),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      // Stack lets the indicator stretch to the content's natural height
-      // without needing CrossAxisAlignment.stretch in an unbounded context.
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(11),
-        child: Stack(
-          children: [
-            // Left colour indicator — stretches via Positioned top+bottom=0
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              child: Container(
-                width: 4,
-                color: day.isOpen ? AppColors.brand500 : Colors.transparent,
+  Widget _buildDayRow(int index, bool compact) {
+    final day = _schedule[index];
+    final l = AppLocalizations.of(context);
+    final name = Text(
+      l?.tr(_dayKeys[index]) ?? day.dayName,
+      overflow: TextOverflow.ellipsis,
+      style: AppText.body(14,
+          w: FontWeight.w700,
+          c: day.isOpen ? AppColors.greenDeep : AppColors.textDisabled),
+    );
+    final toggle = AppToggle(
+      value: day.isOpen,
+      onChanged: (val) => setState(() => day.isOpen = val),
+    );
+    final Widget trailing = day.isOpen
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildTimeSelector(
+                  day.openTime, () => _selectTime(context, day, true)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text('–', style: AppText.muted(14)),
               ),
-            ),
+              _buildTimeSelector(
+                  day.closeTime, () => _selectTime(context, day, false)),
+            ],
+          )
+        : Text(
+            l?.tr('onboarding_step3_closed') ?? 'Fermé',
+            style: AppText.body(13.5,
+                w: FontWeight.w600, c: AppColors.textDisabled),
+          );
 
-            // Content (drives the Stack's height)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Line 1 — day name + toggle
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          day.dayName,
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            color: day.isOpen
-                                ? AppColors.brand950
-                                : AppColors.secondary400,
-                          ),
-                        ),
-                      ),
-                      Switch(
-                        value: day.isOpen,
-                        onChanged: (val) =>
-                            setState(() => day.isOpen = val),
-                        activeThumbColor: AppColors.brand500,
-                        activeTrackColor: AppColors.brand200,
-                        materialTapTargetSize:
-                            MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ],
-                  ),
-
-                  // Line 2 — times or "Fermé"
-                  if (day.isOpen) ...[
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildTimeSelector(
-                            day.openTime,
-                            () => _selectTime(context, day, true),
-                          ),
-                        ),
-                        Padding(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 8),
-                          child: Text(
-                            '→',
-                            style: TextStyle(
-                              color: AppColors.secondary400,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: _buildTimeSelector(
-                            day.closeTime,
-                            () => _selectTime(context, day, false),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                  ] else ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      AppLocalizations.of(context)?.tr('onboarding_step3_closed') ?? 'Fermé',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.secondary400,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                  ],
+                  name,
+                  const SizedBox(height: 8),
+                  trailing,
                 ],
               ),
             ),
+            const SizedBox(width: 8),
+            toggle,
           ],
         ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
+        children: [
+          SizedBox(width: 110, child: name),
+          toggle,
+          const Spacer(),
+          trailing,
+        ],
       ),
     );
   }
 
   Widget _buildTimeSelector(TimeOfDay? time, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppColors.secondary50,
-          border: Border.all(color: AppColors.secondary200),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.access_time,
-              size: 13,
-              color: AppColors.secondary400,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              time?.format(context) ?? '--:--',
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: AppColors.secondary700,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+    return Material(
+      color: AppColors.cream,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Text(
+            time?.format(context) ?? '--:--',
+            style: AppText.body(14, w: FontWeight.w700),
+          ),
         ),
       ),
     );

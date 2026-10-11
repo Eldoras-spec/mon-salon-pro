@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
+import 'main_app_scaffold.dart' show MainAppScaffold;
 import 'member_home_screen.dart' show UnavailabilityTab;
 import '../models/appointment_model.dart';
 import '../models/team_member_model.dart';
@@ -16,9 +15,13 @@ import 'package:firebase_storage/firebase_storage.dart';
 import '../services/database_service.dart';
 import '../services/plan_config.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import 'owner_subscription_screen.dart';
 import '../utils/media_compressor.dart';
+import '../utils/timezone_helper.dart';
 import '../widgets/country_phone_field.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import '../widgets/employee_code_widget.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/team_member_detail_sheet.dart';
@@ -40,6 +43,90 @@ const _agendaPalette = [
   Color(0xFFF5D0FE), // fuchsia
   Color(0xFFE2E8F0), // slate
 ];
+
+/// Lays [children] out in [cols] columns (rows of equal-width cells).
+Widget _grid(List<Widget> children, int cols, {double gap = 14}) {
+  if (cols <= 1) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final c in children)
+          Padding(padding: EdgeInsets.only(bottom: gap), child: c),
+      ],
+    );
+  }
+  final rows = <Widget>[];
+  for (var i = 0; i < children.length; i += cols) {
+    rows.add(Padding(
+      padding: EdgeInsets.only(bottom: gap),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var j = 0; j < cols; j++) ...[
+            if (j > 0) SizedBox(width: gap),
+            Expanded(
+                child: i + j < children.length
+                    ? children[i + j]
+                    : const SizedBox()),
+          ],
+        ],
+      ),
+    ));
+  }
+  return Column(children: rows);
+}
+
+/// Blocking spinner shown while a Firestore read/write is in flight.
+void _showBlockingSpinner(BuildContext context) {
+  showDialog(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const Center(
+      child: CircularProgressIndicator(color: AppColors.green),
+    ),
+  );
+}
+
+/// Centered dialog shell matching `showConfirm` (icon disc + title + body +
+/// stacked actions), for the delete flows that need custom content.
+Widget _toneDialog({
+  required IconData icon,
+  required Color tone,
+  required Color toneBg,
+  required String title,
+  required Widget body,
+  required List<Widget> actions,
+}) {
+  return Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 440),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(color: toneBg, shape: BoxShape.circle),
+              child: Icon(icon, color: tone),
+            ),
+            const SizedBox(height: 12),
+            Text(title, textAlign: TextAlign.center, style: AppText.title(21)),
+            const SizedBox(height: 8),
+            body,
+            const SizedBox(height: 18),
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              actions[i],
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 class OwnerTeamScreen extends ConsumerStatefulWidget {
   const OwnerTeamScreen({super.key, this.initialShowByService = false});
@@ -63,123 +150,141 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
     final teamAsync = ref.watch(ownerTeamProvider);
     final salonAsync = ref.watch(ownerSalonProvider);
     final activeMember = ref.watch(activeTeamMemberProvider);
     final isGerant = activeMember?.role == 'gerant';
+    // Embedded in the tablet sidebar shell → no route to pop. When pushed
+    // (phone menu, setup card) the screen is not a descendant of the shell.
+    final embedded =
+        context.findAncestorWidgetOfExactType<MainAppScaffold>() != null;
+
+    final header = ScreenTitle(
+      l?.tr('team_title') ?? 'Mon Équipe',
+      onBack: embedded ? null : () => Navigator.maybePop(context),
+      actions: [
+        if (!isGerant)
+          Tooltip(
+            message: l?.tr('team_add_member') ?? 'Ajouter un membre',
+            child: RoundIconButton(
+              icon: Icons.person_add_alt_1_rounded,
+              bg: AppColors.green,
+              fg: Colors.white,
+              onTap: teamAsync.hasValue
+                  ? () => _showAddMemberSheet(
+                      context,
+                      ref,
+                      salonAsync.value,
+                      salonAsync.value?.services ?? [],
+                      teamAsync.value!.length)
+                  : null,
+            ),
+          ),
+      ],
+    );
+
+    final Widget body = teamAsync.when(
+      loading: () => const SizedBox(
+        height: 200,
+        child: Center(
+          child: CircularProgressIndicator(color: AppColors.green),
+        ),
+      ),
+      error: (e, _) => Padding(
+        padding: const EdgeInsets.only(top: 24),
+        child: InfoBox(
+          icon: Icons.error_outline_rounded,
+          bg: AppColors.redBg,
+          fg: AppColors.redFg,
+          text: '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
+        ),
+      ),
+      data: (members) {
+        // "Available today" = active and not off today (recurring weekday
+        // or specific date), evaluated on the salon's wall-clock date.
+        final now =
+            TimezoneHelper.salonWallClockNow(salonAsync.value?.timezone);
+        final today = DateTime.utc(now.year, now.month, now.day);
+        final availableToday = members
+            .where((m) => m.isActive && !m.isUnavailableOnDate(today))
+            .length;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Stats
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ConstrainedBox(
+                constraints:
+                    BoxConstraints(maxWidth: tablet ? 460 : double.infinity),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: StatTile(
+                        icon: Icons.groups_outlined,
+                        value: '${members.length}',
+                        label: l?.tr('team_members_tab') ?? 'Membres',
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: StatTile(
+                        icon: Icons.event_available_outlined,
+                        iconBg: AppColors.greenLight,
+                        iconFg: AppColors.greenOk,
+                        valueColor: AppColors.greenOk,
+                        value: '$availableToday',
+                        label: l?.tr('team_available_today_stat') ??
+                            'Disponibles aujourd\'hui',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Toggle + Team/Service list
+            _TeamServiceToggle(
+              members: members,
+              salon: salonAsync.value,
+              isGerant: isGerant,
+              showByService: _showByService,
+              onToggle: (v) => setState(() => _showByService = v),
+              onAddMember: () => _showAddMemberSheet(context, ref,
+                  salonAsync.value, salonAsync.value?.services ?? [],
+                  members.length),
+              onEditMember: (m) => _showEditMemberSheet(context, ref, m,
+                  salonAsync.value?.id, salonAsync.value?.services ?? []),
+              onDeleteMember: (m) =>
+                  _confirmDelete(context, ref, m, salonAsync.value?.id),
+            ),
+            const SizedBox(height: 8),
+          ],
+        );
+      },
+    );
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      body: CustomScrollView(
-        controller: _scrollController,
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            backgroundColor: Colors.white,
-            elevation: 0,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                  color: AppColors.brand950, size: 18),
-              onPressed: () => Navigator.pop(context),
-            ),
-            title: Text(
-              l?.tr('team_title') ?? 'Mon Équipe',
-              style: GoogleFonts.dmSans(
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-                fontSize: 20,
-              ),
-            ),
-            actions: [
-              if (!isGerant)
-                teamAsync.when(
-                  data: (members) => IconButton(
-                    icon: const Icon(Icons.person_add_outlined,
-                        color: AppColors.brand600, size: 22),
-                    onPressed: () => _showAddMemberSheet(
-                        context, ref, salonAsync.value,
-                        salonAsync.value?.services ?? [],
-                        members.length),
-                    tooltip: l?.tr('team_add_member') ?? 'Ajouter un membre',
-                  ),
-                  loading: () => const SizedBox(width: 48),
-                  error: (_, _) => const SizedBox(width: 48),
-                ),
-              const SizedBox(width: 8),
-            ],
-          ),
-
-          SliverToBoxAdapter(
-            child: teamAsync.when(
-              loading: () => const SizedBox(
-                height: 200,
-                child: Center(
-                  child: CircularProgressIndicator(color: AppColors.brand500),
-                ),
-              ),
-              error: (e, _) => Center(
-                child: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e',
-                    style: const TextStyle(color: AppColors.secondary500)),
-              ),
-              data: (members) {
-                final activeCount =
-                    members.where((m) => m.isActive).length;
-                return Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Stats
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _TeamStat(
-                              icon: Icons.groups_outlined,
-                              iconBg: AppColors.brand50,
-                              iconColor: AppColors.brand600,
-                              label: l?.tr('team_members_tab') ?? 'Membres',
-                              value: '${members.length}',
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _TeamStat(
-                              icon: Icons.calendar_today_outlined,
-                              iconBg: const Color(0xFFF0FDF4),
-                              iconColor: const Color(0xFF16A34A),
-                              label: l?.tr('team_available_tab') ?? 'Disponibles',
-                              value: '$activeCount',
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 28),
-
-                      // Toggle + Team/Service list
-                      _TeamServiceToggle(
-                        members: members,
-                        salon: salonAsync.value,
-                        isGerant: isGerant,
-                        showByService: _showByService,
-                        onToggle: (v) => setState(() => _showByService = v),
-                        onAddMember: () => _showAddMemberSheet(
-                            context, ref, salonAsync.value,
-                            salonAsync.value?.services ?? [],
-                            members.length),
-                        onEditMember: (m) => _showEditMemberSheet(
-                            context, ref, m, salonAsync.value?.id,
-                            salonAsync.value?.services ?? []),
-                        onDeleteMember: (m) => _confirmDelete(
-                            context, ref, m, salonAsync.value?.id),
-                      ),
-                      const SizedBox(height: 24),
-                    ],
-                  ),
-                );
-              },
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          padding: EdgeInsets.fromLTRB(
+              tablet ? 28 : 20, tablet ? 24 : 12, tablet ? 28 : 20, 32),
+          child: MaxWidth(
+            width: tablet ? 1100 : 720,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: 16),
+                body,
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -194,75 +299,46 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
       _showTeamCapDialog(context);
       return;
     }
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    final l = AppLocalizations.of(context);
+    showAdaptiveSheet(
+      context,
+      title: l?.tr('team_add_title') ?? 'Ajouter un membre',
       builder: (_) =>
           _MemberFormSheet(salonId: salon.id, services: services),
     );
   }
 
-  void _showTeamCapDialog(BuildContext context) {
+  Future<void> _showTeamCapDialog(BuildContext context) async {
     final l = AppLocalizations.of(context);
-    showDialog(
-      context: context,
-      builder: (dCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        icon: Container(
-          width: 56, height: 56,
-          decoration: BoxDecoration(
-            color: Colors.amber.shade50,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(Icons.group_add_outlined,
-              color: Colors.amber.shade800, size: 28),
-        ),
-        title: Text(
-          l?.tr('team_cap_title') ?? 'Limite du plan Free',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
-        ),
-        content: Text(
-          l?.tr('team_cap_body') ??
-              'Le plan Free autorise jusqu\'à 2 employés. Passez au plan Essentiel pour une équipe illimitée (3 mois offerts).',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 14, color: AppColors.secondary600),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dCtx),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(dCtx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const OwnerSubscriptionScreen(),
-                ),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brand600,
-              foregroundColor: Colors.white,
-            ),
-            child: Text(l?.tr('team_cap_upgrade_cta') ?? 'Passer en Essentiel'),
-          ),
-        ],
-      ),
+    final ok = await showConfirm(
+      context,
+      icon: Icons.workspace_premium_outlined,
+      tone: AppColors.green,
+      toneBg: AppColors.goldBg,
+      title: l?.tr('team_cap_title') ?? 'Limite du plan Free',
+      text: l?.tr('team_cap_body') ??
+          'Le plan Free autorise jusqu\'à 5 employés. Passez au plan Essentiel pour une équipe illimitée (1 mois offert).',
+      confirm: l?.tr('team_cap_upgrade_cta') ?? 'Passer en Essentiel',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
+    if (ok && context.mounted) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const OwnerSubscriptionScreen(),
+        ),
+      );
+    }
   }
 
   void _showEditMemberSheet(BuildContext context, WidgetRef ref,
       TeamMemberModel member, String? salonId,
       List<Map<String, dynamic>> services) {
     if (salonId == null) return;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+    final l = AppLocalizations.of(context);
+    showAdaptiveSheet(
+      context,
+      title: l?.tr('team_edit_title') ?? 'Modifier le membre',
       builder: (_) => _MemberFormSheet(
           salonId: salonId, existing: member, services: services),
     );
@@ -274,13 +350,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
     final l = AppLocalizations.of(context);
 
     // Show loading dialog while we check for active appointments
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(
-        child: CircularProgressIndicator(color: AppColors.brand500),
-      ),
-    );
+    _showBlockingSpinner(context);
 
     final List<AppointmentModel> upcoming;
     try {
@@ -293,7 +363,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(l?.tr('common_load_error') ??
               'Impossible de charger les données. Vérifiez votre connexion.'),
-          backgroundColor: Colors.red,
+          backgroundColor: AppColors.redFg,
         ));
       }
       return;
@@ -334,118 +404,85 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
         context, ref, member, salonId, upcoming, otherMembers, l);
   }
 
-  void _showSimpleDeleteConfirm(BuildContext context, TeamMemberModel member,
-      String salonId, AppLocalizations? l) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-            (l?.tr('team_delete_title') ?? 'Supprimer {name} ?').replaceAll('{name}', member.name),
-            style: GoogleFonts.dmSans(
-                fontWeight: FontWeight.bold, color: AppColors.brand950)),
-        content: Text(
-            l?.tr('team_delete_message_alt') ?? 'Cette action est irréversible. Le membre sera supprimé définitivement.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler',
-                style: const TextStyle(color: AppColors.secondary500)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              await DatabaseService().deleteTeamMember(salonId, member.id);
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text((l?.tr('team_deleted') ?? '{name} supprimé').replaceAll('{name}', member.name)),
-                    backgroundColor: AppColors.brand700,
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              }
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFDC2626),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-            ),
-            child: Text(l?.tr('common_delete') ?? 'Supprimer'),
-          ),
-        ],
-      ),
+  Future<void> _showSimpleDeleteConfirm(BuildContext context,
+      TeamMemberModel member, String salonId, AppLocalizations? l) async {
+    final ok = await showConfirm(
+      context,
+      icon: Icons.delete_outline_rounded,
+      title: (l?.tr('team_delete_title') ?? 'Supprimer {name} ?')
+          .replaceAll('{name}', member.name),
+      text: l?.tr('team_delete_message_alt') ??
+          'Cette action est irréversible. Le membre sera supprimé définitivement.',
+      confirm: l?.tr('common_delete') ?? 'Supprimer',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
+    if (!ok) return;
+    try {
+      await DatabaseService().deleteTeamMember(salonId, member.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text((l?.tr('team_deleted') ?? '{name} supprimé')
+                .replaceAll('{name}', member.name)),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(l?.tr('common_error_retry') ??
+              'Une erreur est survenue. Réessayez.'),
+          backgroundColor: AppColors.redFg,
+          behavior: SnackBarBehavior.floating,
+        ));
+      }
+    }
   }
 
   void _showBlockedDialog(BuildContext context, TeamMemberModel member,
       Set<String> blockedServices, int blockedCount, AppLocalizations? l) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626), size: 24),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                l?.tr('team_delete_blocked_title') ?? 'Suppression impossible',
-                style: GoogleFonts.dmSans(
-                    fontWeight: FontWeight.bold, color: AppColors.brand950, fontSize: 18),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (ctx) => _toneDialog(
+        icon: Icons.warning_amber_rounded,
+        tone: AppColors.redFg,
+        toneBg: AppColors.redBg,
+        title: l?.tr('team_delete_blocked_title') ?? 'Suppression impossible',
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               (l?.tr('team_delete_blocked_message') ??
                       '{name} a {count} rendez-vous pour des prestations dont il/elle est le/la seul·e à les pratiquer. Attribuez d\'abord ces prestations à un·e autre employé·e, puis revenez supprimer.')
                   .replaceAll('{name}', member.name)
                   .replaceAll('{count}', '$blockedCount'),
-              style: const TextStyle(color: AppColors.secondary600, fontSize: 14, height: 1.5),
+              textAlign: TextAlign.center,
+              style: AppText.body(14, c: AppColors.textMuted, h: 1.5),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             Text(
               l?.tr('team_delete_blocked_services') ?? 'Prestations concernées :',
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.brand950),
+              textAlign: TextAlign.center,
+              style: AppText.body(13, w: FontWeight.w700),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Wrap(
+              alignment: WrapAlignment.center,
               spacing: 6,
               runSpacing: 6,
-              children: blockedServices
-                  .map((s) => Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEE2E2),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(s,
-                            style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFFDC2626))),
-                      ))
-                  .toList(),
+              children: [
+                for (final s in blockedServices)
+                  Pill(s, bg: AppColors.redBg, fg: AppColors.redFg, height: 26),
+              ],
             ),
           ],
         ),
         actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brand600,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            ),
-            child: Text(l?.tr('common_understood') ?? 'Compris'),
+          PrimaryButton(
+            l?.tr('common_understood') ?? 'Compris',
+            height: 50,
+            onTap: () => Navigator.pop(ctx),
           ),
         ],
       ),
@@ -462,83 +499,46 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
       AppLocalizations? l) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.event_busy_outlined, color: Color(0xFFEA580C), size: 24),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                l?.tr('team_delete_reassign_title') ?? 'Rendez-vous actifs',
-                style: GoogleFonts.dmSans(
-                    fontWeight: FontWeight.bold, color: AppColors.brand950, fontSize: 18),
-              ),
-            ),
-          ],
-        ),
-        content: Text(
+      builder: (ctx) => _toneDialog(
+        icon: Icons.event_busy_outlined,
+        tone: AppColors.orangeFg,
+        toneBg: AppColors.orangeBg,
+        title: l?.tr('team_delete_reassign_title') ?? 'Rendez-vous actifs',
+        body: Text(
           (l?.tr('team_delete_reassign_message') ??
                   '{name} a {count} rendez-vous à venir. Comment souhaitez-vous les réassigner avant la suppression ?')
               .replaceAll('{name}', member.name)
               .replaceAll('{count}', '${upcoming.length}'),
-          style: const TextStyle(color: AppColors.secondary600, fontSize: 14, height: 1.5),
+          textAlign: TextAlign.center,
+          style: AppText.body(14, c: AppColors.textMuted, h: 1.5),
         ),
-        actionsAlignment: MainAxisAlignment.center,
-        actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         actions: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await _performAutoReassignAndDelete(
-                        context, ref, member, salonId, upcoming, otherMembers, l);
-                  },
-                  icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-                  label: Text(l?.tr('team_delete_reassign_auto') ?? 'Réassigner automatiquement'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.brand600,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  // Manual path: explain how instead of silently closing.
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      duration: const Duration(seconds: 6),
-                      content: Text(l?.tr('team_delete_reassign_manual_hint') ??
-                          'Onglet RDV → filtrez sur ce membre → ouvrez chaque RDV → « Assigner ». Supprimez ensuite le membre.'),
-                    ));
-                  },
-                  icon: const Icon(Icons.edit_calendar_outlined, size: 18),
-                  label: Text(l?.tr('team_delete_reassign_manual') ?? 'Réassigner manuellement'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.brand600,
-                    side: const BorderSide(color: AppColors.brand300),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(l?.tr('common_cancel') ?? 'Annuler',
-                    style: const TextStyle(color: AppColors.secondary500)),
-              ),
-            ],
+          PrimaryButton(
+            l?.tr('team_delete_reassign_auto') ?? 'Réassigner automatiquement',
+            icon: Icons.auto_awesome_rounded,
+            height: 50,
+            onTap: () async {
+              Navigator.pop(ctx);
+              await _performAutoReassignAndDelete(
+                  context, ref, member, salonId, upcoming, otherMembers, l);
+            },
+          ),
+          OutlineButton(
+            l?.tr('team_delete_reassign_manual') ?? 'Réassigner manuellement',
+            icon: Icons.edit_calendar_outlined,
+            // Manual path: explain how instead of silently closing.
+            onTap: () {
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                duration: const Duration(seconds: 6),
+                content: Text(l?.tr('team_delete_reassign_manual_hint') ??
+                    'Onglet RDV → filtrez sur ce membre → ouvrez chaque RDV → « Assigner ». Supprimez ensuite le membre.'),
+              ));
+            },
+          ),
+          SoftButton(
+            l?.tr('common_cancel') ?? 'Annuler',
+            onTap: () => Navigator.pop(ctx),
           ),
         ],
       ),
@@ -553,13 +553,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
       List<AppointmentModel> upcoming,
       List<TeamMemberModel> otherMembers,
       AppLocalizations? l) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(
-        child: CircularProgressIndicator(color: AppColors.brand500),
-      ),
-    );
+    _showBlockingSpinner(context);
 
     try {
       // Salon services (needed to read memberPriority per service)
@@ -663,7 +657,6 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
                 .replaceAll('{name}', member.name)
                 .replaceAll('{count}', '${assignments.length}'),
           ),
-          backgroundColor: AppColors.brand700,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -676,7 +669,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
             (l?.tr('team_delete_reassign_error') ?? 'Erreur : {error}')
                 .replaceAll('{error}', '$e'),
           ),
-          backgroundColor: const Color(0xFFDC2626),
+          backgroundColor: AppColors.redFg,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -702,24 +695,6 @@ class _MemberCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   final VoidCallback? onTap;
-
-  Color get _roleColor {
-    switch (member.role) {
-      case 'gerant':
-        return const Color(0xFFEA580C);
-      default:
-        return AppColors.brand600;
-    }
-  }
-
-  Color get _roleBg {
-    switch (member.role) {
-      case 'gerant':
-        return const Color(0xFFFFF7ED);
-      default:
-        return AppColors.brand50;
-    }
-  }
 
   Future<void> _pickMemberPhoto(BuildContext context) async {
     final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
@@ -751,278 +726,187 @@ class _MemberCard extends StatelessWidget {
       await DatabaseService().updateTeamMember(salonId, member.id, {'photoUrl': url});
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Photo mise à jour'), backgroundColor: Colors.green),
+          SnackBar(
+            content: Text(AppLocalizations.of(context)?.tr('team_photo_updated') ??
+                'Photo mise à jour'),
+          ),
         );
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: AppColors.redFg),
         );
       }
     }
-  }
-
-  String _roleLabel(AppLocalizations? l) {
-    switch (member.role) {
-      case 'gerant':
-        return l?.tr('team_role_manager') ?? 'Gérant(e)';
-      default:
-        return l?.tr('team_role_member') ?? 'Employé(e)';
-    }
-  }
-
-  String get _initials {
-    final parts = member.name.trim().split(' ');
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    }
-    return member.name.isNotEmpty ? member.name[0].toUpperCase() : '?';
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final isCapDeactivated = member.isDeactivatedByCap;
+    final isManager = member.role == 'gerant';
+    final roleLabel = isManager
+        ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
+        : (l?.tr('team_role_member') ?? 'Employé(e)');
+    final tone = AppColors.toneFor(member.name);
+    final hasPhone = member.phone != null && member.phone!.isNotEmpty;
+    final services = member.assignedServiceNames;
+    final canTap = !isCapDeactivated && onTap != null;
+
     return Opacity(
-      opacity: isCapDeactivated ? 0.55 : 1.0,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: (isCapDeactivated || onTap == null) ? null : onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isCapDeactivated ? const Color(0xFFF9FAFB) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isCapDeactivated
-              ? const Color(0xFFE5E7EB)
-              : AppColors.secondary100,
-        ),
-        boxShadow: isCapDeactivated
-            ? null
-            : [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-        children: [
-          // Avatar with photo support (disabled when cap-deactivated)
-          GestureDetector(
-            onTap: isCapDeactivated ? null : () => _pickMemberPhoto(context),
-            child: Stack(
+      opacity: isCapDeactivated ? 0.6 : 1.0,
+      child: AppCard(
+        padding: const EdgeInsets.all(14),
+        color: isCapDeactivated ? AppColors.beige : AppColors.white,
+        onTap: canTap ? onTap : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                MemberAvatar(
-                  name: member.name,
-                  photoUrl: member.photoUrl,
-                  radius: 24,
-                  backgroundColor: _roleBg,
-                ),
-                if (!isCapDeactivated)
-                  Positioned(
-                    bottom: 0, right: 0,
-                    child: Container(
-                      width: 18, height: 18,
-                      decoration: BoxDecoration(
-                        color: AppColors.brand600,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 1.5),
+                // Avatar with photo support (disabled when cap-deactivated)
+                GestureDetector(
+                  onTap: isCapDeactivated ? null : () => _pickMemberPhoto(context),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      MemberAvatar(
+                        name: member.name,
+                        photoUrl: member.photoUrl,
+                        radius: 23,
+                        backgroundColor: tone.$1,
                       ),
-                      child: const Icon(Icons.camera_alt, size: 10, color: Colors.white),
-                    ),
+                      if (!isCapDeactivated)
+                        Positioned(
+                          bottom: -1,
+                          right: -1,
+                          child: Container(
+                            width: 18,
+                            height: 18,
+                            decoration: BoxDecoration(
+                              color: AppColors.green,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.white, width: 1.5),
+                            ),
+                            child: const Icon(Icons.camera_alt, size: 10, color: Colors.white),
+                          ),
+                        ),
+                    ],
                   ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            member.name,
+                            style: AppText.body(15, w: FontWeight.w700),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (isCapDeactivated)
+                            Pill(
+                              l?.tr('team_member_deactivated_badge') ??
+                                  'Désactivé · Free',
+                              bg: AppColors.redBg,
+                              fg: AppColors.redFg,
+                              height: 20,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          Pill(
+                            roleLabel,
+                            bg: isManager ? AppColors.orangeBg : AppColors.greenLight,
+                            fg: isManager ? AppColors.orangeFg : AppColors.greenOk,
+                            height: 22,
+                          ),
+                          if (hasPhone) ...[
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                member.phone!,
+                                style: AppText.muted(12.5),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (canTap)
+                  const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
               ],
             ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        member.name,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.brand950,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+            if (services.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final s in services.take(3)) Pill(s),
+                  if (services.length > 3) Pill('+${services.length - 3}'),
+                ],
+              ),
+            ],
+            if (!isGerant) ...[
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Divider(height: 1, color: AppColors.divider),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: SoftButton(
+                      l?.tr('common_edit') ?? 'Modifier',
+                      icon: Icons.edit_outlined,
+                      height: 44,
+                      onTap: onEdit,
                     ),
-                    if (isCapDeactivated) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFEE2E2),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: const Color(0xFFFCA5A5)),
-                        ),
-                        child: Text(
-                          l?.tr('team_member_deactivated_badge') ??
-                              'Désactivé · Free',
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF991B1B),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: _roleBg,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        _roleLabel(l),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: _roleColor,
-                        ),
-                      ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DangerButton(
+                      l?.tr('common_delete') ?? 'Supprimer',
+                      icon: Icons.delete_outline,
+                      height: 44,
+                      onTap: onDelete,
                     ),
-                    if (member.phone != null &&
-                        member.phone!.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          member.phone!,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.secondary500,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                if (member.assignedServiceNames.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 4,
-                    runSpacing: 4,
-                    children: [
-                      ...member.assignedServiceNames.take(3).map(
-                            (s) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: AppColors.secondary50,
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                    color: AppColors.secondary200),
-                              ),
-                              child: Text(
-                                s,
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  color: AppColors.secondary600,
-                                ),
-                              ),
-                            ),
-                          ),
-                      if (member.assignedServiceNames.length > 3)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary50,
-                            borderRadius: BorderRadius.circular(20),
-                            border:
-                                Border.all(color: AppColors.secondary200),
-                          ),
-                          child: Text(
-                            '+${member.assignedServiceNames.length - 3}',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              color: AppColors.secondary600,
-                            ),
-                          ),
-                        ),
-                    ],
                   ),
                 ],
-              ],
-            ),
-          ),
-          if (!isGerant) ...[
-            IconButton(
-              icon: const Icon(Icons.edit_outlined,
-                  size: 18, color: AppColors.secondary400),
-              onPressed: onEdit,
-              tooltip: l?.tr('common_edit') ?? 'Modifier',
-            ),
-            IconButton(
-              icon: const Icon(Icons.delete_outline,
-                  size: 18, color: Color(0xFFDC2626)),
-              onPressed: onDelete,
-              tooltip: l?.tr('common_delete') ?? 'Supprimer',
-            ),
-          ],
-        ],
-      ),
-          // Share login code — owner-only action (hidden for gérant viewers
-          // and cap-deactivated members), surfaced directly on the card so
-          // it's more discoverable than only on the profile selector.
-          if (!isGerant && !isCapDeactivated) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: () => showEmployeeCodeSheet(
-                  context: context,
-                  salonId: salonId,
-                  memberId: member.id,
-                  memberName: member.name,
-                  initialCode: member.loginCode,
-                  employeeWhatsapp: member.phone,
-                ),
-                icon: const Icon(Icons.key_rounded, size: 16),
-                label: Text(
-                  l?.tr('selector_share_code') ??
-                      'Partager le code de connexion',
-                  style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w600),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.brand600,
-                  side: BorderSide(
-                      color: AppColors.brand600.withValues(alpha: 0.4),
-                      width: 1),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10)),
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                ),
               ),
-            ),
+              // Share login code — owner-only action (hidden for gérant
+              // viewers and cap-deactivated members), surfaced directly on
+              // the card so it's more discoverable than only on the profile
+              // selector.
+              if (!isCapDeactivated) ...[
+                const SizedBox(height: 8),
+                OutlineButton(
+                  l?.tr('selector_share_code') ?? 'Partager le code de connexion',
+                  icon: Icons.key_rounded,
+                  height: 44,
+                  onTap: () => showEmployeeCodeSheet(
+                    context: context,
+                    salonId: salonId,
+                    memberId: member.id,
+                    memberName: member.name,
+                    initialCode: member.loginCode,
+                    employeeWhatsapp: member.phone,
+                  ),
+                ),
+              ],
+            ],
           ],
-        ],
-      ),
-      ),
         ),
       ),
     );
@@ -1039,71 +923,32 @@ class _EmptyTeam extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       child: Column(
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: const BoxDecoration(
-              color: AppColors.secondary50,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.groups_outlined,
-                size: 30, color: AppColors.secondary300),
+          EmptyState(
+            icon: Icons.groups_outlined,
+            boxed: false,
+            title: l?.tr('team_empty_title') ?? 'Aucun membre pour l\'instant',
+            text: l?.tr('team_empty_subtitle_alt') ??
+                'Ajoutez les membres de votre équipe pour\ngérer leurs horaires et leurs services.',
           ),
-          const SizedBox(height: 16),
-          Text(
-            l?.tr('team_empty_title') ?? 'Aucun membre pour l\'instant',
-            style: GoogleFonts.dmSans(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
+          if (!isGerant)
+            PrimaryButton(
+              l?.tr('team_add_member') ?? 'Ajouter un membre',
+              icon: Icons.person_add_alt_1_rounded,
+              height: 50,
+              expand: false,
+              onTap: onAdd,
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            l?.tr('team_empty_subtitle_alt') ?? 'Ajoutez les membres de votre équipe pour\ngérer leurs horaires et leurs services.',
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.secondary400,
-              height: 1.5,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          if (!isGerant) ...[
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.person_add_outlined, size: 18),
-              label: Text(l?.tr('team_add_member') ?? 'Ajouter un membre'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brand700,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 20, vertical: 12),
-                textStyle: const TextStyle(
-                    fontWeight: FontWeight.w600, fontSize: 13),
-                elevation: 0,
-              ),
-            ),
-          ],
         ],
       ),
     );
   }
 }
 
-// ─── Add / Edit Member Bottom Sheet ──────────────────────────────────────────
+// ─── Add / Edit Member form (adaptive sheet / centered dialog) ──────────────
 
 class _MemberFormSheet extends StatefulWidget {
   const _MemberFormSheet(
@@ -1168,7 +1013,7 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(l?.tr('team_phone_required') ??
             'Le numéro WhatsApp est obligatoire pour envoyer le code de connexion à l\'employé.'),
-        backgroundColor: Colors.redAccent,
+        backgroundColor: AppColors.redFg,
       ));
       return;
     }
@@ -1230,7 +1075,7 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e'),
-            backgroundColor: Colors.red,
+            backgroundColor: AppColors.redFg,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -1243,452 +1088,270 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Padding(
-      padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary200,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  _isEditing
-                      ? (l?.tr('team_edit_title') ?? 'Modifier le membre')
-                      : (l?.tr('team_add_title') ?? 'Ajouter un membre'),
-                  style: GoogleFonts.dmSans(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
-                const SizedBox(height: 20),
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Name
+          FieldLabel(l?.tr('team_name_label') ?? 'Nom complet *'),
+          TextFormField(
+            controller: _nameCtrl,
+            style: AppText.body(14.5, w: FontWeight.w600),
+            decoration: const InputDecoration(hintText: 'Ex: Sophie Martin'),
+            validator: (v) =>
+                v == null || v.trim().isEmpty ? (l?.tr('team_required') ?? 'Requis') : null,
+          ),
+          const SizedBox(height: 16),
 
-                // Name
-                _label(l?.tr('team_name_label') ?? 'Nom complet *'),
-                TextFormField(
-                  controller: _nameCtrl,
-                  decoration: _inputDeco('Ex: Sophie Martin'),
-                  validator: (v) =>
-                      v == null || v.trim().isEmpty ? (l?.tr('team_required') ?? 'Requis') : null,
-                ),
-                const SizedBox(height: 16),
+          // Role
+          FieldLabel(l?.tr('team_role_label') ?? 'Rôle *'),
+          Segmented(
+            items: [
+              l?.tr('team_role_manager') ?? 'Gérant(e)',
+              l?.tr('team_role_member') ?? 'Employé(e)',
+            ],
+            selected: _role == 'gerant' ? 0 : 1,
+            bg: AppColors.beige,
+            onSelect: (i) =>
+                setState(() => _role = i == 0 ? 'gerant' : 'member'),
+          ),
+          const SizedBox(height: 16),
 
-                // Role
-                _label(l?.tr('team_role_label') ?? 'Rôle *'),
-                DropdownButtonFormField<String>(
-                  initialValue: _role,
-                  decoration: _inputDeco(null),
-                  items: [
-                    DropdownMenuItem(
-                        value: 'member', child: Text(l?.tr('team_role_member') ?? 'Employé(e)')),
-                    DropdownMenuItem(
-                        value: 'gerant', child: Text(l?.tr('team_role_manager') ?? 'Gérant(e)')),
-                  ],
-                  onChanged: (v) => setState(() => _role = v ?? 'member'),
-                ),
-                const SizedBox(height: 16),
-
-                // Phone — uses the same country-code picker widget as the
-                // owner's WhatsApp signup so the saved value is always
-                // E.164 ("+212612345678"), regardless of how the owner
-                // typed it. Required at creation (used to wa.me the
-                // login code), optional on edit.
-                _label(_isEditing
-                    ? (l?.tr('team_phone_label_edit') ?? 'Téléphone WhatsApp (optionnel)')
-                    : (l?.tr('team_phone_label_create') ?? 'Téléphone WhatsApp *')),
-                CountryPhoneField(
-                  initialE164: _phoneE164,
-                  hintText: '612345678',
-                  onChanged: (e164) => setState(() => _phoneE164 = e164),
-                ),
-                if (!_isEditing)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
+          // Phone — uses the same country-code picker widget as the
+          // owner's WhatsApp signup so the saved value is always
+          // E.164 ("+212612345678"), regardless of how the owner
+          // typed it. Required at creation (used to wa.me the
+          // login code), optional on edit.
+          FieldLabel(_isEditing
+              ? (l?.tr('team_phone_label_edit') ?? 'Téléphone WhatsApp (optionnel)')
+              : (l?.tr('team_phone_label_create') ?? 'Téléphone WhatsApp *')),
+          CountryPhoneField(
+            initialE164: _phoneE164,
+            hintText: '612345678',
+            onChanged: (e164) => setState(() => _phoneE164 = e164),
+          ),
+          if (!_isEditing)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.chat_outlined, size: 14, color: AppColors.whatsapp),
+                  const SizedBox(width: 6),
+                  Expanded(
                     child: Text(
                       l?.tr('team_phone_helper_create') ??
                           'On enverra automatiquement le code de connexion par WhatsApp.',
-                      style: GoogleFonts.plusJakartaSans(
-                        fontSize: 11,
-                        color: AppColors.secondary500,
-                      ),
+                      style: AppText.muted(12),
                     ),
                   ),
-                const SizedBox(height: 16),
-
-                // PIN removed — gérants now authenticate on their own device
-                // via the WhatsApp login code (same flow as members). The
-                // legacy PIN-on-owner-device flow is kept backward-compatible
-                // in the profile selector (PIN dialog still shows for old
-                // gérants whose `pinHash` is non-empty), but new accounts no
-                // longer need one.
-
-                // Services maîtrisés
-                if (widget.services.isNotEmpty) ...[
-                  Row(
-                    children: [
-                      _label(l?.tr('team_services_label') ?? 'Services maîtrisés *'),
-                      if (_servicesError)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8, bottom: 6),
-                          child: Text(
-                            l?.tr('team_services_hint') ?? 'Sélectionnez au moins un service',
-                            style: const TextStyle(
-                                fontSize: 11, color: Color(0xFFDC2626)),
-                          ),
-                        ),
-                    ],
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      l?.tr('team_services_description') ??
-                          'Sélectionnez les services que ce membre peut réaliser. Ils lui seront automatiquement attribués lors des réservations clients.',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.secondary400,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                  Builder(builder: (ctx) {
-                    final categories = widget.services
-                        .map((s) => (s['category'] as String? ?? '').trim())
-                        .where((c) => c.isNotEmpty)
-                        .toSet()
-                        .toList()
-                      ..sort();
-                    final visibleServices = widget.services.where((s) {
-                      if (_serviceCategoryFilter == null) return true;
-                      final cat = (s['category'] as String? ?? '').trim();
-                      return cat == _serviceCategoryFilter;
-                    }).toList();
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (categories.length > 1) ...[
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(children: [
-                              _categoryChip(
-                                l?.tr('common_all') ?? 'Tous',
-                                _serviceCategoryFilter == null,
-                                () => setState(() => _serviceCategoryFilter = null),
-                              ),
-                              ...categories.map((c) => _categoryChip(
-                                    c,
-                                    _serviceCategoryFilter == c,
-                                    () => setState(() => _serviceCategoryFilter = c),
-                                  )),
-                            ]),
-                          ),
-                          const SizedBox(height: 8),
-                        ],
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary50,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: _servicesError
-                                  ? const Color(0xFFDC2626)
-                                  : AppColors.secondary200,
-                            ),
-                          ),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: visibleServices.map((s) {
-                              final name = s['name'] as String? ?? '';
-                              final selected = _selectedServices.contains(name);
-                              return GestureDetector(
-                                onTap: () {
-                                  setState(() {
-                                    if (selected) {
-                                      _selectedServices.remove(name);
-                                    } else {
-                                      _selectedServices.add(name);
-                                    }
-                                    _servicesError = false;
-                                  });
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 150),
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: selected
-                                        ? AppColors.brand600
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: selected
-                                          ? AppColors.brand600
-                                          : AppColors.secondary200,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    name,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: selected
-                                          ? Colors.white
-                                          : AppColors.secondary600,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                    );
-                  }),
-                  const SizedBox(height: 16),
                 ],
+              ),
+            ),
+          const SizedBox(height: 18),
 
-                // Agenda color — horizontal scrollable palette
-                _label(l?.tr('team_agenda_color_label') ?? 'Couleur agenda'),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary50,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.secondary200),
+          // PIN removed — gérants now authenticate on their own device
+          // via the WhatsApp login code (same flow as members). The
+          // legacy PIN-on-owner-device flow is kept backward-compatible
+          // in the profile selector (PIN dialog still shows for old
+          // gérants whose `pinHash` is non-empty), but new accounts no
+          // longer need one.
+
+          // Services maîtrisés
+          if (widget.services.isNotEmpty) ...[
+            FieldLabel(
+              l?.tr('team_services_label') ?? 'Services maîtrisés *',
+              trailing: _servicesError
+                  ? Text(
+                      l?.tr('team_services_hint') ?? 'Sélectionnez au moins un service',
+                      style: AppText.body(11.5, w: FontWeight.w700, c: AppColors.redFg),
+                    )
+                  : null,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                l?.tr('team_services_description') ??
+                    'Sélectionnez les services que ce membre peut réaliser. Ils lui seront automatiquement attribués lors des réservations clients.',
+                style: AppText.body(12.5, c: AppColors.textMuted, h: 1.4),
+              ),
+            ),
+            Builder(builder: (ctx) {
+              final categories = widget.services
+                  .map((s) => (s['category'] as String? ?? '').trim())
+                  .where((c) => c.isNotEmpty)
+                  .toSet()
+                  .toList()
+                ..sort();
+              final visibleServices = widget.services.where((s) {
+                if (_serviceCategoryFilter == null) return true;
+                final cat = (s['category'] as String? ?? '').trim();
+                return cat == _serviceCategoryFilter;
+              }).toList();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (categories.length > 1) ...[
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        _categoryChip(
+                          l?.tr('common_all') ?? 'Tous',
+                          _serviceCategoryFilter == null,
+                          () => setState(() => _serviceCategoryFilter = null),
+                        ),
+                        ...categories.map((c) => _categoryChip(
+                              c,
+                              _serviceCategoryFilter == c,
+                              () => setState(() => _serviceCategoryFilter = c),
+                            )),
+                      ]),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.cream,
+                      borderRadius: BorderRadius.circular(AppRadius.field),
+                      border: Border.all(
+                        color: _servicesError ? AppColors.redFg : AppColors.border,
+                        width: _servicesError ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: visibleServices.map((s) {
+                        final name = s['name'] as String? ?? '';
+                        final selected = _selectedServices.contains(name);
+                        return AppChip(
+                          name,
+                          active: selected,
+                          leading: selected
+                              ? const Padding(
+                                  padding: EdgeInsets.only(left: 6),
+                                  child: Icon(Icons.check_rounded,
+                                      size: 16, color: AppColors.cream),
+                                )
+                              : null,
+                          onTap: () {
+                            setState(() {
+                              if (selected) {
+                                _selectedServices.remove(name);
+                              } else {
+                                _selectedServices.add(name);
+                              }
+                              _servicesError = false;
+                            });
+                          },
+                        );
+                      }).toList(),
+                    ),
                   ),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        GestureDetector(
-                          onTap: () => setState(() => _agendaColorIndex = null),
-                          child: Container(
-                            width: 36,
-                            height: 36,
-                            margin: const EdgeInsets.only(right: 10),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: _agendaColorIndex == null
-                                    ? AppColors.brand700
-                                    : AppColors.secondary200,
-                                width: _agendaColorIndex == null ? 3 : 1,
-                              ),
-                            ),
-                            child: const Icon(Icons.auto_awesome_rounded,
-                                size: 16, color: AppColors.secondary400),
+                ],
+              );
+            }),
+            const SizedBox(height: 18),
+          ],
+
+          // Agenda color — horizontal scrollable palette
+          FieldLabel(l?.tr('team_agenda_color_label') ?? 'Couleur agenda'),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+            decoration: BoxDecoration(
+              color: AppColors.cream,
+              borderRadius: BorderRadius.circular(AppRadius.field),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  GestureDetector(
+                    onTap: () => setState(() => _agendaColorIndex = null),
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      margin: const EdgeInsets.only(right: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _agendaColorIndex == null
+                              ? AppColors.greenDark
+                              : AppColors.border,
+                          width: _agendaColorIndex == null ? 3 : 1,
+                        ),
+                      ),
+                      child: const Icon(Icons.auto_awesome_rounded,
+                          size: 16, color: AppColors.textMuted),
+                    ),
+                  ),
+                  for (int i = 0; i < _agendaPalette.length; i++)
+                    GestureDetector(
+                      onTap: () => setState(() => _agendaColorIndex = i),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(
+                          color: _agendaPalette[i],
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: _agendaColorIndex == i
+                                ? AppColors.greenDark
+                                : Colors.transparent,
+                            width: 3,
                           ),
                         ),
-                        for (int i = 0; i < _agendaPalette.length; i++)
-                          GestureDetector(
-                            onTap: () => setState(() => _agendaColorIndex = i),
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              margin: const EdgeInsets.only(right: 10),
-                              decoration: BoxDecoration(
-                                color: _agendaPalette[i],
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: _agendaColorIndex == i
-                                      ? AppColors.brand700
-                                      : Colors.transparent,
-                                  width: 3,
-                                ),
-                              ),
-                              child: _agendaColorIndex == i
-                                  ? const Icon(Icons.check_rounded,
-                                      size: 18, color: Colors.black54)
-                                  : null,
-                            ),
-                          ),
-                      ],
+                        child: _agendaColorIndex == i
+                            ? const Icon(Icons.check_rounded,
+                                size: 18, color: Colors.black54)
+                            : null,
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _saving ? null : _save,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.brand700,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      textStyle: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                    child: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                color: Colors.white, strokeWidth: 2),
-                          )
-                        : Text(
-                            _isEditing
-                                ? (l?.tr('team_save') ?? 'Enregistrer')
-                                : (l?.tr('team_add_button') ?? 'Ajouter le membre')),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      ),
-    );
-  }
+          const SizedBox(height: 22),
 
-  Widget _label(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: AppColors.secondary700,
-        ),
+          if (_saving)
+            Container(
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.green.withValues(alpha: 0.75),
+                borderRadius: BorderRadius.circular(27),
+              ),
+              child: const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                    color: Colors.white, strokeWidth: 2),
+              ),
+            )
+          else
+            PrimaryButton(
+              _isEditing
+                  ? (l?.tr('team_save') ?? 'Enregistrer')
+                  : (l?.tr('team_add_button') ?? 'Ajouter le membre'),
+              icon: _isEditing ? Icons.check_rounded : Icons.person_add_alt_1_rounded,
+              onTap: _save,
+            ),
+        ],
       ),
     );
   }
 
   Widget _categoryChip(String label, bool selected, VoidCallback onTap) {
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.brand600 : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: selected ? AppColors.brand600 : AppColors.secondary200,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : AppColors.brand950,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  InputDecoration _inputDeco(String? hint) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: const TextStyle(color: AppColors.secondary400, fontSize: 13),
-      filled: true,
-      fillColor: AppColors.secondary50,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.secondary200),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.secondary200),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.brand500, width: 1.5),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Color(0xFFDC2626)),
-      ),
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-    );
-  }
-}
-
-// ─── Stat Card ────────────────────────────────────────────────────────────────
-
-class _TeamStat extends StatelessWidget {
-  const _TeamStat({
-    required this.icon,
-    required this.iconBg,
-    required this.iconColor,
-    required this.label,
-    required this.value,
-  });
-  final IconData icon;
-  final Color iconBg;
-  final Color iconColor;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-                color: iconBg, borderRadius: BorderRadius.circular(8)),
-            child: Icon(icon, color: iconColor, size: 18),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
-          ),
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 11, color: AppColors.secondary500)),
-        ],
-      ),
+      padding: const EdgeInsets.only(right: 8),
+      child: AppChip(label, active: selected, onTap: onTap),
     );
   }
 }
@@ -1764,144 +1427,93 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
     _hasPendingChanges = false;
   }
 
+  void _openDetail(BuildContext context, TeamMemberModel m) {
+    showTeamMemberDetailSheet(
+      context,
+      member: m,
+      salon: widget.salon!,
+      onEdit: () => widget.onEditMember(m),
+      onDelete: () => widget.onDeleteMember(m),
+      // Owner manages a member's days off / blocked
+      // slots too (only the member could before).
+      onManageUnavailability: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(m.name)),
+            body: UnavailabilityTab(salonId: widget.salon!.id, member: m),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Toggle
-        Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: AppColors.secondary100,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              _buildTab(
-                icon: Icons.people_outline,
-                label: l?.tr('team_by_member') ?? 'Par membre',
-                isActive: !_showByService,
-                onTap: () => widget.onToggle(false),
-              ),
-              _buildTab(
-                icon: Icons.content_cut,
-                label: l?.tr('team_by_service') ?? 'Par service',
-                isActive: _showByService,
-                onTap: () => widget.onToggle(true),
-              ),
-            ],
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints:
+                BoxConstraints(maxWidth: tablet ? 460 : double.infinity),
+            child: Segmented(
+              items: [
+                l?.tr('team_by_member') ?? 'Par membre',
+                l?.tr('team_by_service') ?? 'Par service',
+              ],
+              selected: _showByService ? 1 : 0,
+              onSelect: (i) => widget.onToggle(i == 1),
+            ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
 
         if (!_showByService) ...[
           // Members view
-          Text(
+          SectionLabel(
             l?.tr('team_section_title') ?? 'Membres de l\'équipe',
-            style: GoogleFonts.dmSans(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
+            count: widget.members.isEmpty ? null : widget.members.length,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 8),
           if (widget.members.isEmpty)
             _EmptyTeam(
               isGerant: widget.isGerant,
               onAdd: widget.onAddMember,
             )
           else
-            ...widget.members.map((m) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _MemberCard(
-                member: m,
-                isGerant: widget.isGerant,
-                salonId: widget.salon?.id ?? '',
-                onEdit: () => widget.onEditMember(m),
-                onDelete: () => widget.onDeleteMember(m),
-                onTap: widget.salon == null || widget.isGerant
-                    ? null
-                    : () => showTeamMemberDetailSheet(
-                          context,
-                          member: m,
-                          salon: widget.salon!,
-                          onEdit: () => widget.onEditMember(m),
-                          onDelete: () => widget.onDeleteMember(m),
-                          // Owner manages a member's days off / blocked
-                          // slots too (only the member could before).
-                          onManageUnavailability: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => Scaffold(
-                                appBar: AppBar(title: Text(m.name)),
-                                body: UnavailabilityTab(
-                                    salonId: widget.salon!.id, member: m),
-                              ),
-                            ),
-                          ),
-                        ),
-              ),
-            )),
+            LayoutBuilder(builder: (context, c) {
+              final cols = !tablet ? 1 : (c.maxWidth >= 860 ? 3 : 2);
+              return _grid([
+                for (final m in widget.members)
+                  _MemberCard(
+                    member: m,
+                    isGerant: widget.isGerant,
+                    salonId: widget.salon?.id ?? '',
+                    onEdit: () => widget.onEditMember(m),
+                    onDelete: () => widget.onDeleteMember(m),
+                    onTap: widget.salon == null || widget.isGerant
+                        ? null
+                        : () => _openDetail(context, m),
+                  ),
+              ], cols);
+            }),
         ] else ...[
           // Service priority view
-          Text(
-            l?.tr('team_priority_title') ?? 'Priorité par service',
-            style: GoogleFonts.dmSans(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
-          ),
-          const SizedBox(height: 4),
+          SectionLabel(l?.tr('team_priority_title') ?? 'Priorité par service'),
           Text(
             l?.tr('team_priority_hint') ?? 'Classez les employés par ordre de priorité pour l\'auto-assignation.',
-            style: const TextStyle(fontSize: 12, color: AppColors.secondary400),
+            style: AppText.muted(13),
           ),
-          const SizedBox(height: 16),
-          ..._buildServicePriorityList(l),
+          const SizedBox(height: 14),
+          _grid(_buildServicePriorityList(l), tablet ? 2 : 1, gap: 12),
         ],
       ],
-    );
-  }
-
-  Widget _buildTab({
-    required IconData icon,
-    required String label,
-    required bool isActive,
-    required VoidCallback onTap,
-  }) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: isActive ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: isActive
-                ? [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 4, offset: const Offset(0, 1))]
-                : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 15, color: isActive ? AppColors.brand600 : AppColors.secondary400),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: isActive ? AppColors.brand600 : AppColors.secondary400,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -1909,16 +1521,15 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
     final services = _services;
     if (services.isEmpty) {
       return [
-        Center(
-          child: Text(
-            l?.tr('team_no_services') ?? 'Aucun service',
-            style: const TextStyle(color: AppColors.secondary400, fontSize: 14),
-          ),
+        EmptyState(
+          icon: Icons.content_cut,
+          title: l?.tr('team_no_services') ?? 'Aucun service',
         ),
       ];
     }
 
-    return services.cast<Map<String, dynamic>>().map((svc) {
+    final cards = <Widget>[];
+    for (final svc in services.cast<Map<String, dynamic>>()) {
       final svcName = (svc['name'] ?? svc['title'] ?? '') as String;
       final duration = svc['duration'] ?? 30;
       final category = svc['category'] ?? '';
@@ -1928,7 +1539,7 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
           .where((m) => m.isActive && (m.assignedServiceNames).contains(svcName))
           .toList();
 
-      if (assignedMembers.isEmpty) return const SizedBox.shrink();
+      if (assignedMembers.isEmpty) continue;
 
       // Get priority order from Firestore (stored in service map)
       final priorityList = List<String>.from(svc['memberPriority'] ?? []);
@@ -1944,61 +1555,34 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
         return 0;
       });
 
-      return Container(
-        margin: const EdgeInsets.only(bottom: 12),
+      cards.add(AppCard(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Service header
             Row(
               children: [
+                const IconTile(Icons.content_cut,
+                    bg: AppColors.greenSoft, fg: AppColors.green, size: 36),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        svcName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          color: AppColors.brand950,
-                        ),
-                      ),
-                      Text(
-                        '$category · $duration min',
-                        style: const TextStyle(fontSize: 12, color: AppColors.secondary400),
-                      ),
+                      Text(svcName, style: AppText.body(15, w: FontWeight.w700)),
+                      Text('$category · $duration min', style: AppText.muted(12.5)),
                     ],
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.brand50,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    '${sortedMembers.length}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.brand600),
-                  ),
-                ),
+                CountBadge(sortedMembers.length,
+                    bg: AppColors.greenLight, fg: AppColors.greenOk),
               ],
             ),
-            const SizedBox(height: 10),
-            const Divider(height: 1),
-            const SizedBox(height: 8),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Divider(height: 1, color: AppColors.divider),
+            ),
 
             // Members with priority arrows
             ...sortedMembers.asMap().entries.map((entry) {
@@ -2013,20 +1597,18 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
                   children: [
                     // Priority number
                     Container(
-                      width: 24, height: 24,
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: isFirst ? AppColors.brand600 : AppColors.secondary100,
-                        borderRadius: BorderRadius.circular(6),
+                        color: isFirst ? AppColors.greenDark : AppColors.beige,
+                        shape: BoxShape.circle,
                       ),
-                      child: Center(
-                        child: Text(
-                          '${idx + 1}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isFirst ? Colors.white : AppColors.secondary500,
-                          ),
-                        ),
+                      child: Text(
+                        '${idx + 1}',
+                        style: AppText.body(12,
+                            w: FontWeight.w800,
+                            c: isFirst ? AppColors.cream : AppColors.textMuted),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -2034,43 +1616,48 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
                     Expanded(
                       child: Text(
                         member.name,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: isFirst ? FontWeight.w600 : FontWeight.normal,
-                          color: AppColors.brand950,
-                        ),
+                        style: AppText.body(14,
+                            w: isFirst ? FontWeight.w700 : FontWeight.w500),
                       ),
                     ),
                     // Up arrow
                     if (!isFirst)
-                      GestureDetector(
-                        onTap: () => _moveMember(svcName, sortedMembers, idx, -1),
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          child: const Icon(Icons.keyboard_arrow_up, size: 20, color: AppColors.secondary500),
-                        ),
-                      )
+                      _arrowButton(Icons.keyboard_arrow_up_rounded,
+                          () => _moveMember(svcName, sortedMembers, idx, -1))
                     else
-                      const SizedBox(width: 28),
+                      const SizedBox(width: 36),
+                    const SizedBox(width: 4),
                     // Down arrow
                     if (!isLast)
-                      GestureDetector(
-                        onTap: () => _moveMember(svcName, sortedMembers, idx, 1),
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          child: const Icon(Icons.keyboard_arrow_down, size: 20, color: AppColors.secondary500),
-                        ),
-                      )
+                      _arrowButton(Icons.keyboard_arrow_down_rounded,
+                          () => _moveMember(svcName, sortedMembers, idx, 1))
                     else
-                      const SizedBox(width: 28),
+                      const SizedBox(width: 36),
                   ],
                 ),
               );
             }),
           ],
         ),
-      );
-    }).toList();
+      ));
+    }
+    return cards;
+  }
+
+  Widget _arrowButton(IconData icon, VoidCallback onTap) {
+    return Material(
+      color: AppColors.beige,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: Icon(icon, size: 22, color: AppColors.greenDeep),
+        ),
+      ),
+    );
   }
 
   Future<void> _moveMember(String serviceName, List<TeamMemberModel> currentOrder, int fromIdx, int direction) async {

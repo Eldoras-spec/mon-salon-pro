@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../models/charge_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
 import '../services/database_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 
 final _db = DatabaseService();
 
@@ -28,6 +30,17 @@ final _financeChargesProvider = StreamProvider.autoDispose
     .family<List<ChargeModel>, _MonthKey>((ref, k) {
   return _db.getCharges(k.$1, k.$3, k.$2);
 });
+
+// Stored charge types are French keys ('Loyer'…) → icon + semantic tone.
+const _chargeTypeStyle = <String, (IconData, Color, Color)>{
+  'Salaire': (Icons.people_outline_rounded, AppColors.greenLight, AppColors.greenOk),
+  'Loyer': (Icons.home_outlined, AppColors.redBg, AppColors.redFg),
+  'Produits': (Icons.shopping_bag_outlined, AppColors.orangeBg, AppColors.orangeFg),
+  'Équipement': (Icons.build_outlined, AppColors.blueBg, AppColors.blueFg),
+  'Factures': (Icons.receipt_outlined, AppColors.amberBg, AppColors.amberFg),
+  'Marketing': (Icons.campaign_outlined, AppColors.plumBg, AppColors.plumFg),
+  'Autre': (Icons.more_horiz_rounded, AppColors.beige, AppColors.textMuted),
+};
 
 class OwnerFinancesScreen extends ConsumerStatefulWidget {
   const OwnerFinancesScreen({super.key});
@@ -99,240 +112,221 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
     final salonAsync = ref.watch(ownerSalonProvider);
     final salonId = salonAsync.value?.id;
+    final currency = salonAsync.value?.currency ?? 'MAD';
     final months = _getLocalizedMonths(l);
 
-    return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            pinned: true,
-            backgroundColor: Colors.white,
-            elevation: 0,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                  color: AppColors.brand950, size: 18),
-              onPressed: () => Navigator.pop(context),
-            ),
-            title: Text(
-              l?.tr('finances_title') ?? 'Finances',
-              style: GoogleFonts.dmSans(
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-                fontSize: 20,
-              ),
-            ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.add_rounded,
-                    color: AppColors.brand600, size: 24),
-                onPressed: salonId == null
-                    ? null
-                    : () => _showAddChargeSheet(context, salonId),
-                tooltip: l?.tr('finances_add_charge') ?? 'Ajouter une charge',
-              ),
-              const SizedBox(width: 8),
-            ],
+    final header = ScreenTitle(
+      l?.tr('finances_title') ?? 'Finances',
+      // On tablet the screen lives inside the sidebar shell (no route).
+      onBack: tablet ? null : () => Navigator.maybePop(context),
+      actions: [
+        Tooltip(
+          message: l?.tr('finances_add_charge') ?? 'Ajouter une charge',
+          child: RoundIconButton(
+            icon: Icons.add_rounded,
+            bg: AppColors.green,
+            fg: Colors.white,
+            onTap: salonId == null
+                ? null
+                : () => _showAddChargeSheet(context, salonId),
           ),
+        ),
+      ],
+    );
 
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Month selector
-                  _MonthSelector(
-                    months: months,
-                    selectedMonth: _selectedMonth,
-                    selectedYear: _selectedYear,
-                    onPrev: _prevMonth,
-                    onNext: _nextMonth,
-                  ),
-                  const SizedBox(height: 20),
+    final monthSelector = _MonthSelector(
+      label: '${months[_selectedMonth - 1]} $_selectedYear',
+      onPrev: _prevMonth,
+      onNext: _isCurrentMonth ? null : _nextMonth,
+    );
 
-                  // Summary cards
-                  if (salonId != null)
-                    Builder(
-                      builder: (context) {
-                        final key = (salonId, _selectedYear, _selectedMonth);
-                        final revenueAsync =
-                            ref.watch(_financeRevenueProvider(key));
-                        final loadingRevenue = revenueAsync.isLoading;
-                        final revenue = revenueAsync.value ?? 0.0;
-                        final charges =
-                            ref.watch(_financeChargesProvider(key)).value ??
-                                const <ChargeModel>[];
-                        final totalCharges = charges.fold<double>(
-                            0, (acc, c) => acc + c.amount);
-                        final profit = revenue - totalCharges;
+    Widget body;
+    if (salonId == null) {
+      body = monthSelector;
+    } else {
+      final key = (salonId, _selectedYear, _selectedMonth);
+      final revenueAsync = ref.watch(_financeRevenueProvider(key));
+      final loadingRevenue = revenueAsync.isLoading;
+      final revenue = revenueAsync.value ?? 0.0;
+      final charges = ref.watch(_financeChargesProvider(key)).value ??
+          const <ChargeModel>[];
+      final totalCharges =
+          charges.fold<double>(0, (acc, c) => acc + c.amount);
+      final fixedCharges = charges
+          .where((c) => c.category == 'Fixe')
+          .fold<double>(0, (acc, c) => acc + c.amount);
+      final variableCharges = totalCharges - fixedCharges;
+      final profit = revenue - totalCharges;
+      String fmt(double v) => CurrencyHelper.format(v, currency);
 
-                        return Column(
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _FinanceCard(
-                                    label: l?.tr('finances_revenue') ?? 'Revenus',
-                                    value: loadingRevenue
-                                        ? '...'
-                                        : CurrencyHelper.format(revenue, salonAsync.value?.currency ?? 'MAD'),
-                                    icon: Icons.trending_up_rounded,
-                                    iconBg: const Color(0xFFF0FDF4),
-                                    iconColor: const Color(0xFF16A34A),
-                                    valueColor: const Color(0xFF16A34A),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: _FinanceCard(
-                                    label: l?.tr('finances_charges') ?? 'Charges',
-                                    value:
-                                        CurrencyHelper.format(totalCharges, salonAsync.value?.currency ?? 'MAD'),
-                                    icon: Icons.trending_down_rounded,
-                                    iconBg: const Color(0xFFFEE2E2),
-                                    iconColor: const Color(0xFFDC2626),
-                                    valueColor: const Color(0xFFDC2626),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(16),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  colors: [
-                                    AppColors.brand700,
-                                    AppColors.brand900
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                ),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                      Icons
-                                          .account_balance_wallet_outlined,
-                                      color: Colors.white70,
-                                      size: 20),
-                                  const SizedBox(width: 10),
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(l?.tr('finances_net_profit') ?? 'Bénéfice net',
-                                          style: const TextStyle(
-                                              fontSize: 12,
-                                              color: Colors.white70)),
-                                      Text(
-                                        CurrencyHelper.format(profit, salonAsync.value?.currency ?? 'MAD'),
-                                        style: const TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 28),
-
-                            // Charges list
-                            Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  l?.tr('finances_monthly_charges') ?? 'Charges du mois',
-                                  style: GoogleFonts.dmSans(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color: AppColors.brand950,
-                                  ),
-                                ),
-                                if (charges.isNotEmpty)
-                                  TextButton.icon(
-                                    onPressed: () => _showAddChargeSheet(
-                                        context, salonId),
-                                    icon: const Icon(Icons.add_rounded,
-                                        size: 16),
-                                    label: Text(l?.tr('finances_add') ?? 'Ajouter'),
-                                    style: TextButton.styleFrom(
-                                        foregroundColor:
-                                            AppColors.brand600),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-
-                            if (charges.isEmpty)
-                              _EmptyCharges(
-                                  onAdd: () => _showAddChargeSheet(
-                                      context, salonId))
-                            else
-                              ...charges.map((c) => Padding(
-                                    padding:
-                                        const EdgeInsets.only(bottom: 10),
-                                    child: _ChargeTile(
-                                      charge: c,
-                                      onDelete: () => _confirmDeleteCharge(c),
-                                      currency: salonAsync.value?.currency ?? 'MAD',
-                                    ),
-                                  )),
-                            const SizedBox(height: 24),
-                          ],
-                        );
-                      },
-                    ),
-                ],
+      final left = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          monthSelector,
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: _AmountCard(
+                label: l?.tr('finances_revenue') ?? 'Revenus',
+                value: loadingRevenue ? '...' : fmt(revenue),
+                icon: Icons.trending_up_rounded,
+                bg: AppColors.greenSoft,
+                fg: AppColors.greenOk,
               ),
             ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _AmountCard(
+                label: l?.tr('finances_charges') ?? 'Charges',
+                value: fmt(totalCharges),
+                icon: Icons.trending_down_rounded,
+                bg: AppColors.redBg,
+                fg: AppColors.redFg,
+              ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          _ProfitHero(
+            profit: loadingRevenue ? '...' : fmt(profit),
+            breakdown: loadingRevenue
+                ? null
+                : (l?.tr('finances_profit_breakdown') ??
+                        '{revenue} de revenus − {charges} de charges')
+                    .replaceAll('{revenue}', fmt(revenue))
+                    .replaceAll('{charges}', fmt(totalCharges)),
+            margin: (!loadingRevenue && revenue > 0)
+                ? (l?.tr('finances_net_margin') ?? 'Marge {pct} %')
+                    .replaceAll('{pct}',
+                        (profit / revenue * 100).toStringAsFixed(0))
+                : null,
+          ),
+          const SizedBox(height: 20),
+          SectionLabel(l?.tr('finances_pnl_title') ?? 'Compte de résultat'),
+          const SizedBox(height: 8),
+          AppCard(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Column(children: [
+              _PnlRow(
+                label: l?.tr('finances_pnl_revenue_appointments') ??
+                    'Revenus des RDV terminés',
+                value: loadingRevenue ? '...' : '+ ${fmt(revenue)}',
+                color: AppColors.greenOk,
+              ),
+              const Divider(height: 1, thickness: 1, color: AppColors.divider),
+              _PnlRow(
+                label: l?.tr('finances_pnl_fixed_charges') ?? 'Charges fixes',
+                value: '− ${fmt(fixedCharges)}',
+                color: AppColors.redFg,
+              ),
+              const Divider(height: 1, thickness: 1, color: AppColors.divider),
+              _PnlRow(
+                label: l?.tr('finances_pnl_variable_charges') ??
+                    'Charges variables',
+                value: '− ${fmt(variableCharges)}',
+                color: AppColors.redFg,
+              ),
+              const Divider(height: 1, thickness: 1.5, color: AppColors.border),
+              _PnlRow(
+                label: l?.tr('finances_net_profit') ?? 'Bénéfice net',
+                value: loadingRevenue ? '...' : fmt(profit),
+                color: profit < 0 ? AppColors.redFg : AppColors.greenDeep,
+                strong: true,
+              ),
+            ]),
           ),
         ],
+      );
+
+      final right = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionLabel(
+            l?.tr('finances_monthly_charges') ?? 'Charges du mois',
+            count: charges.isEmpty ? null : charges.length,
+            trailing: charges.isNotEmpty
+                ? PrimaryButton(
+                    l?.tr('finances_add') ?? 'Ajouter',
+                    icon: Icons.add_rounded,
+                    height: 36,
+                    expand: false,
+                    onTap: () => _showAddChargeSheet(context, salonId),
+                  )
+                : null,
+          ),
+          const SizedBox(height: 8),
+          if (charges.isEmpty)
+            _EmptyCharges(onAdd: () => _showAddChargeSheet(context, salonId))
+          else
+            DividedList(children: [
+              for (final c in charges)
+                _ChargeRow(
+                  charge: c,
+                  currency: currency,
+                  onDelete: () => _confirmDeleteCharge(c, currency),
+                ),
+            ]),
+        ],
+      );
+
+      body = tablet
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: left),
+                const SizedBox(width: 20),
+                Expanded(child: right),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [left, const SizedBox(height: 22), right],
+            );
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+              tablet ? 28 : 20, tablet ? 24 : 12, tablet ? 28 : 20, 32),
+          child: MaxWidth(
+            width: tablet ? 1100 : 720,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: 16),
+                body,
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
 
-  Future<void> _confirmDeleteCharge(ChargeModel charge) async {
+  Future<void> _confirmDeleteCharge(ChargeModel charge, String currency) async {
     final l = AppLocalizations.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l?.tr('finances_delete_charge_title') ??
-            'Supprimer cette charge ?'),
-        content: Text(charge.label),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: const Color(0xFFDC2626)),
-            child: Text(l?.tr('common_delete') ?? 'Supprimer'),
-          ),
-        ],
-      ),
+    final ok = await showConfirm(
+      context,
+      icon: Icons.delete_outline_rounded,
+      title: l?.tr('finances_delete_charge_title') ?? 'Supprimer cette charge ?',
+      text: '${charge.label} · ${CurrencyHelper.format(charge.amount, currency)}',
+      confirm: l?.tr('common_delete') ?? 'Supprimer',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
-    if (ok == true) await _db.deleteCharge(charge.id);
+    if (ok) await _db.deleteCharge(charge.id);
   }
 
   void _showAddChargeSheet(BuildContext context, String salonId) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+    final l = AppLocalizations.of(context);
+    showAdaptiveSheet(
+      context,
+      title: l?.tr('finances_add_charge') ?? 'Ajouter une charge',
+      heightFactor: .85,
       builder: (_) => _AddChargeSheet(
         salonId: salonId,
         month: _selectedMonth,
@@ -386,19 +380,11 @@ class _AddChargeSheetState extends State<_AddChargeSheet> {
     'Autre': l?.tr('finances_charge_other') ?? 'Autre',
   };
 
+  static const _categories = ['Fixe', 'Variable'];
+
   Map<String, String> _localizedCategories(AppLocalizations? l) => {
     'Fixe': l?.tr('finances_category_fixed') ?? 'Fixe',
     'Variable': l?.tr('finances_category_variable') ?? 'Variable',
-  };
-
-  static const _chargeTypeIcons = <String, (IconData, Color)>{
-    'Salaire': (Icons.people_outline_rounded, AppColors.brand600),
-    'Loyer': (Icons.home_outlined, Color(0xFFDC2626)),
-    'Produits': (Icons.shopping_bag_outlined, Color(0xFFEA580C)),
-    'Équipement': (Icons.build_outlined, Color(0xFF2563EB)),
-    'Factures': (Icons.receipt_outlined, Color(0xFF0891B2)),
-    'Marketing': (Icons.campaign_outlined, AppColors.brand600),
-    'Autre': (Icons.more_horiz_rounded, Color(0xFF6B7280)),
   };
 
   Future<void> _save() async {
@@ -440,268 +426,133 @@ class _AddChargeSheetState extends State<_AddChargeSheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
     final chargeTypeLabels = _localizedChargeTypes(l);
     final categoryLabels = _localizedCategories(l);
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 24, 20, 24 + bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(l?.tr('finances_add_charge') ?? 'Ajouter une charge',
-              style: GoogleFonts.dmSans(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950)),
-          const SizedBox(height: 20),
-          // Type selector (chips)
-          Text(l?.tr('finances_type_label') ?? 'Type de charge',
-              style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.secondary500,
-                  fontWeight: FontWeight.w500)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: _chargeTypeIcons.entries.map((entry) {
-              final selected = _type == entry.key;
-              final (icon, color) = entry.value;
-              return GestureDetector(
-                onTap: () => setState(() => _type = entry.key),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? color.withValues(alpha: 0.12)
-                        : AppColors.secondary50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: selected ? color : AppColors.secondary200,
-                      width: selected ? 1.5 : 1,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FieldLabel(l?.tr('finances_type_label') ?? 'Type de charge'),
+        Wrap(
+          children: [
+            for (final entry in _chargeTypeStyle.entries)
+              Padding(
+                padding: const EdgeInsets.only(right: 8, bottom: 8),
+                child: AppChip(
+                  chargeTypeLabels[entry.key] ?? entry.key,
+                  active: _type == entry.key,
+                  onTap: () => setState(() => _type = entry.key),
+                  leading: Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Icon(
+                      entry.value.$1,
+                      size: 16,
+                      color: _type == entry.key
+                          ? AppColors.cream
+                          : entry.value.$3,
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon,
-                          size: 16,
-                          color: selected
-                              ? color
-                              : AppColors.secondary400),
-                      const SizedBox(width: 6),
-                      Text(
-                        chargeTypeLabels[entry.key] ?? entry.key,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: selected
-                              ? color
-                              : AppColors.secondary600,
-                        ),
-                      ),
-                    ],
                   ),
                 ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: 14),
-          _FinanceField(
-              label: l?.tr('finances_label_hint') ?? 'Libellé (ex: Loyer local, Salaire Ahmed…)',
-              controller: _labelCtrl),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: _FinanceField(
-                label: l?.tr('finances_amount_hint') ?? 'Montant (${widget.currency})',
-                controller: _amountCtrl,
-                keyboard: const TextInputType.numberWithOptions(
-                    decimal: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(
-                      RegExp(r'[\d,\.]'))
-                ],
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(l?.tr('finances_category_label') ?? 'Catégorie',
-                      style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.secondary500,
-                          fontWeight: FontWeight.w500)),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary50,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: _category,
-                        isExpanded: true,
-                        style: const TextStyle(
-                            fontSize: 14,
-                            color: AppColors.brand950),
-                        items: ['Fixe', 'Variable']
-                            .map((e) => DropdownMenuItem(
-                                value: e, child: Text(categoryLabels[e] ?? e)))
-                            .toList(),
-                        onChanged: (v) =>
-                            setState(() => _category = v!),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ]),
-          if (_error != null) ...[
-            const SizedBox(height: 14),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEE2E2),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFCA5A5)),
-              ),
-              child: Row(children: [
-                const Icon(Icons.error_outline_rounded,
-                    size: 18, color: Color(0xFFDC2626)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(
-                        fontSize: 13,
-                        color: Color(0xFFB91C1C),
-                        fontWeight: FontWeight.w500),
-                  ),
-                ),
-              ]),
-            ),
           ],
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _saving ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brand700,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                elevation: 0,
-              ),
-              child: _saving
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2))
-                  : Text(l?.tr('finances_save') ?? 'Enregistrer',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 14)),
-            ),
+        ),
+        const SizedBox(height: 8),
+        AppField(
+          label: l?.tr('finances_label_hint') ??
+              'Libellé (ex: Loyer local, Salaire Ahmed…)',
+          controller: _labelCtrl,
+          fill: AppColors.cream,
+        ),
+        const SizedBox(height: 14),
+        FieldLabel(l?.tr('finances_amount_hint') ?? 'Montant'),
+        TextFormField(
+          controller: _amountCtrl,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(RegExp(r'[\d,\.]')),
+          ],
+          style: AppText.body(14.5, w: FontWeight.w600),
+          decoration: InputDecoration(
+            fillColor: AppColors.cream,
+            suffixText: widget.currency,
+            suffixStyle: AppText.body(14, w: FontWeight.w700, c: AppColors.textMuted),
+          ),
+        ),
+        const SizedBox(height: 14),
+        FieldLabel(l?.tr('finances_category_label') ?? 'Catégorie'),
+        Segmented(
+          items: [for (final c in _categories) categoryLabels[c] ?? c],
+          selected: _categories.indexOf(_category),
+          bg: AppColors.beige,
+          onSelect: (i) => setState(() => _category = _categories[i]),
+        ),
+        if (_error != null) ...[
+          const SizedBox(height: 14),
+          InfoBox(
+            text: _error!,
+            icon: Icons.error_outline_rounded,
+            bg: AppColors.redBg,
+            fg: AppColors.redFg,
           ),
         ],
-      ),
+        const SizedBox(height: 22),
+        if (_saving)
+          const SizedBox(
+            height: 54,
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                    color: AppColors.green, strokeWidth: 2),
+              ),
+            ),
+          )
+        else
+          PrimaryButton(
+            l?.tr('finances_save') ?? 'Enregistrer',
+            onTap: _save,
+          ),
+      ],
     );
   }
 }
 
-// ── Charge Tile ─────────────────────────────────────────────────────────────
+// ── Charge Row ──────────────────────────────────────────────────────────────
 
-class _ChargeTile extends StatelessWidget {
-  const _ChargeTile({required this.charge, required this.onDelete, this.currency = 'MAD'});
+class _ChargeRow extends StatelessWidget {
+  const _ChargeRow({required this.charge, required this.onDelete, this.currency = 'MAD'});
   final ChargeModel charge;
   final VoidCallback onDelete;
   final String currency;
 
-  static const _typeConfig = <String, (IconData, Color)>{
-    'Salaire': (Icons.people_outline_rounded, AppColors.brand600),
-    'Loyer': (Icons.home_outlined, Color(0xFFDC2626)),
-    'Produits': (Icons.shopping_bag_outlined, Color(0xFFEA580C)),
-    'Équipement': (Icons.build_outlined, Color(0xFF2563EB)),
-    'Factures': (Icons.receipt_outlined, Color(0xFF0891B2)),
-    'Marketing': (Icons.campaign_outlined, AppColors.brand600),
-    'Autre': (Icons.more_horiz_rounded, Color(0xFF6B7280)),
-  };
-
   @override
   Widget build(BuildContext context) {
-    final (icon, color) =
-        _typeConfig[charge.type] ?? _typeConfig['Autre']!;
+    final l = AppLocalizations.of(context);
+    final (icon, bg, fg) =
+        _chargeTypeStyle[charge.type] ?? _chargeTypeStyle['Autre']!;
 
-    return Container(
-      padding:
-          const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.secondary100),
-      ),
-      child: Row(
+    return ListRow(
+      leading: IconTile(icon, bg: bg, fg: fg, size: 40),
+      title: charge.label,
+      subtitle: _chargeSubtitle(context, charge),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(charge.label,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                      color: AppColors.brand950,
-                    )),
-                Text(
-                    _chargeSubtitle(context, charge),
-                    style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.secondary400)),
-              ],
-            ),
-          ),
           Text(
             CurrencyHelper.format(charge.amount, currency),
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 14,
-              color: Color(0xFFDC2626),
-            ),
+            style: AppText.body(14, w: FontWeight.w800, c: AppColors.redFg),
           ),
-          const SizedBox(width: 8),
           IconButton(
-            icon: const Icon(Icons.delete_outline,
-                size: 18, color: AppColors.secondary400),
+            icon: const Icon(Icons.delete_outline_rounded,
+                size: 19, color: AppColors.textMuted),
+            tooltip: l?.tr('common_delete') ?? 'Supprimer',
             onPressed: onDelete,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
           ),
         ],
       ),
+      padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
     );
   }
 }
@@ -710,54 +561,38 @@ class _ChargeTile extends StatelessWidget {
 
 class _MonthSelector extends StatelessWidget {
   const _MonthSelector({
-    required this.months,
-    required this.selectedMonth,
-    required this.selectedYear,
+    required this.label,
     required this.onPrev,
     required this.onNext,
   });
-  final List<String> months;
-  final int selectedMonth;
-  final int selectedYear;
+  final String label;
   final VoidCallback onPrev;
-  final VoidCallback onNext;
+  final VoidCallback? onNext;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding:
-          const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    final canNext = onNext != null;
+    return AppCard(
+      padding: const EdgeInsets.all(6),
       child: Row(
         children: [
-          IconButton(
-            onPressed: onPrev,
-            icon: const Icon(Icons.chevron_left_rounded,
-                color: AppColors.secondary500),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+          RoundIconButton(
+            icon: Icons.chevron_left_rounded,
+            bg: AppColors.beige,
+            onTap: onPrev,
           ),
           Expanded(
             child: Text(
-              '${months[selectedMonth - 1]} $selectedYear',
+              label,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
-                color: AppColors.brand950,
-              ),
+              style: AppText.body(15, w: FontWeight.w700),
             ),
           ),
-          IconButton(
-            onPressed: onNext,
-            icon: const Icon(Icons.chevron_right_rounded,
-                color: AppColors.secondary500),
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+          RoundIconButton(
+            icon: Icons.chevron_right_rounded,
+            bg: canNext ? AppColors.beige : AppColors.cream,
+            fg: canNext ? AppColors.greenDeep : AppColors.textDisabled,
+            onTap: onNext,
           ),
         ],
       ),
@@ -765,62 +600,129 @@ class _MonthSelector extends StatelessWidget {
   }
 }
 
-class _FinanceCard extends StatelessWidget {
-  const _FinanceCard({
+class _AmountCard extends StatelessWidget {
+  const _AmountCard({
     required this.label,
     required this.value,
     required this.icon,
-    required this.iconBg,
-    required this.iconColor,
-    required this.valueColor,
+    required this.bg,
+    required this.fg,
   });
   final String label;
   final String value;
   final IconData icon;
-  final Color iconBg;
-  final Color iconColor;
-  final Color valueColor;
+  final Color bg;
+  final Color fg;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+    return AppCard(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-                color: iconBg,
-                borderRadius: BorderRadius.circular(8)),
-            child: Icon(icon, color: iconColor, size: 18),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: valueColor,
+          Row(children: [
+            IconTile(icon, bg: bg, fg: fg, size: 30, radius: 15),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.body(12, w: FontWeight.w600, c: AppColors.textMuted)),
             ),
+          ]),
+          const SizedBox(height: 10),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value, style: AppText.display(21, c: fg)),
           ),
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 11, color: AppColors.secondary500)),
         ],
       ),
+    );
+  }
+}
+
+class _ProfitHero extends StatelessWidget {
+  const _ProfitHero({required this.profit, this.breakdown, this.margin});
+  final String profit;
+  final String? breakdown;
+  final String? margin;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return HeroCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Icon(Icons.account_balance_wallet_outlined,
+                size: 16, color: AppColors.greenBar),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                (l?.tr('finances_net_profit') ?? 'Bénéfice net').toUpperCase(),
+                style: AppText.label(c: AppColors.greenBar),
+              ),
+            ),
+            if (margin != null)
+              Pill(margin!,
+                  bg: AppColors.cream.withValues(alpha: .14),
+                  fg: AppColors.cream,
+                  height: 22),
+          ]),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(profit, style: AppText.display(38, c: AppColors.cream)),
+          ),
+          if (breakdown != null) ...[
+            const SizedBox(height: 6),
+            Text(breakdown!,
+                style: AppText.body(12.5,
+                    c: AppColors.cream.withValues(alpha: .75))),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PnlRow extends StatelessWidget {
+  const _PnlRow({
+    required this.label,
+    required this.value,
+    required this.color,
+    this.strong = false,
+  });
+  final String label;
+  final String value;
+  final Color color;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: strong ? 52 : 46),
+      child: Row(children: [
+        Expanded(
+          child: Text(
+            label,
+            style: strong
+                ? AppText.body(14.5, w: FontWeight.w800)
+                : AppText.body(13.5, w: FontWeight.w600, c: AppColors.textMuted),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(
+          value,
+          style: strong
+              ? AppText.display(18, c: color)
+              : AppText.body(14, w: FontWeight.w700, c: color),
+        ),
+      ]),
     );
   }
 }
@@ -832,101 +734,26 @@ class _EmptyCharges extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Container(
-      width: double.infinity,
-      padding:
-          const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       child: Column(
         children: [
-          const Icon(Icons.receipt_long_outlined,
-              size: 40, color: AppColors.secondary200),
-          const SizedBox(height: 12),
-          Text(
-            l?.tr('finances_no_charges') ?? 'Aucune charge enregistrée',
-            style: GoogleFonts.dmSans(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
+          EmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: l?.tr('finances_no_charges') ?? 'Aucune charge enregistrée',
+            text: l?.tr('finances_no_charges_hint') ??
+                'Loyer, fournitures, salaires...\nEnregistrez vos dépenses pour suivre la rentabilité.',
+            boxed: false,
           ),
-          const SizedBox(height: 6),
-          Text(
-            l?.tr('finances_no_charges_hint') ?? 'Loyer, fournitures, salaires...\nEnregistrez vos dépenses pour suivre la rentabilité.',
-            style: const TextStyle(
-              fontSize: 12,
-              color: AppColors.secondary400,
-              height: 1.5,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 20),
-          ElevatedButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: Text(l?.tr('finances_add_charge') ?? 'Ajouter une charge'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.brand700,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 20, vertical: 12),
-              textStyle: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13),
-              elevation: 0,
-            ),
+          PrimaryButton(
+            l?.tr('finances_add_charge') ?? 'Ajouter une charge',
+            icon: Icons.add_rounded,
+            height: 46,
+            expand: false,
+            onTap: onAdd,
           ),
         ],
       ),
-    );
-  }
-}
-
-class _FinanceField extends StatelessWidget {
-  const _FinanceField({
-    required this.label,
-    required this.controller,
-    this.keyboard = TextInputType.text,
-    this.inputFormatters,
-  });
-  final String label;
-  final TextEditingController controller;
-  final TextInputType keyboard;
-  final List<TextInputFormatter>? inputFormatters;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label,
-            style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.secondary500,
-                fontWeight: FontWeight.w500)),
-        const SizedBox(height: 6),
-        TextField(
-          controller: controller,
-          keyboardType: keyboard,
-          inputFormatters: inputFormatters,
-          style: const TextStyle(
-              fontSize: 14, color: AppColors.brand950),
-          decoration: InputDecoration(
-            contentPadding: const EdgeInsets.symmetric(
-                horizontal: 14, vertical: 12),
-            filled: true,
-            fillColor: AppColors.secondary50,
-            border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide.none),
-          ),
-        ),
-      ],
     );
   }
 }

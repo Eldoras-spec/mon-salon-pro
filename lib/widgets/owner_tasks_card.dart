@@ -12,6 +12,8 @@ import '../screens/owner_no_show_risks_screen.dart';
 import '../screens/owner_promotions_screen.dart';
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import 'ds/ui.dart';
 
 class OwnerTasksCard extends ConsumerStatefulWidget {
   const OwnerTasksCard({super.key});
@@ -50,85 +52,33 @@ class _OwnerTasksCardState extends ConsumerState<OwnerTasksCard> {
 
     final l = AppLocalizations.of(context);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.secondary100),
-      ),
-      child: Column(
-        children: [
-          // Header (tap to collapse/expand)
-          InkWell(
-            onTap: _toggleCollapsed,
-            borderRadius: BorderRadius.circular(16),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEF3C7),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.flash_on_rounded,
-                        color: Color(0xFFD97706), size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    l?.tr('owner_tasks_title') ?? 'Tâches à faire',
-                    style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.brand950),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.brand600,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${tasks.length}',
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white),
-                    ),
-                  ),
-                  const Spacer(),
-                  Icon(
-                    _collapsed
-                        ? Icons.keyboard_arrow_down_rounded
-                        : Icons.keyboard_arrow_up_rounded,
-                    color: AppColors.secondary500,
-                    size: 22,
-                  ),
-                ],
-              ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Header (tap to collapse/expand)
+        InkWell(
+          onTap: _toggleCollapsed,
+          borderRadius: BorderRadius.circular(10),
+          child: SectionLabel(
+            l?.tr('owner_tasks_title') ?? 'Tâches à faire',
+            count: tasks.length,
+            trailing: Icon(
+              _collapsed
+                  ? Icons.keyboard_arrow_down_rounded
+                  : Icons.keyboard_arrow_up_rounded,
+              color: AppColors.textMuted,
+              size: 22,
             ),
           ),
-          if (!_collapsed) ...[
-            // Tasks list
-            ...tasks.asMap().entries.map((entry) {
-              final i = entry.key;
-              final task = entry.value;
-              return Column(
-                children: [
-                  if (i > 0)
-                    const Divider(height: 1, indent: 16, endIndent: 16),
-                  _TaskTile(task: task),
-                ],
-              );
-            }),
-            const SizedBox(height: 6),
-          ],
+        ),
+        if (!_collapsed) ...[
+          const SizedBox(height: 8),
+          // Tasks list
+          DividedList(
+            children: [for (final task in tasks) _TaskTile(task: task)],
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -142,47 +92,13 @@ class _TaskTile extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final meta = _taskMeta(task.type, task.count, l);
 
-    return InkWell(
+    return ListRow(
+      leading: IconTile(meta.icon, bg: meta.bg, fg: meta.fg, size: 36),
+      title: meta.title,
+      subtitle: meta.subtitle,
+      chevron: true,
+      minHeight: 56,
       onTap: () => _navigate(context, ref, task.type),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: meta.bg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(meta.icon, color: meta.fg, size: 18),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    meta.title,
-                    style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.brand950),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    meta.subtitle,
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.secondary400),
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.arrow_forward_ios_rounded,
-                size: 14, color: AppColors.secondary300),
-          ],
-        ),
-      ),
     );
   }
 
@@ -242,16 +158,15 @@ class _TaskTile extends ConsumerWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            const Icon(Icons.warning_amber_rounded,
-                color: Color(0xFFF59E0B), size: 22),
+            const IconTile(Icons.thumb_down_outlined,
+                bg: AppColors.redBg, fg: AppColors.redFg, size: 36, radius: 18),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 l?.tr('owner_tasks_bad_reviews_dialog_title') ?? 'Avis négatifs',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                style: AppText.title(20),
               ),
             ),
           ],
@@ -259,7 +174,7 @@ class _TaskTile extends ConsumerWidget {
         content: Text(
           l?.tr('owner_tasks_bad_reviews_dialog_body') ??
               'Contactez directement les clients non satisfaits pour comprendre le souci et trouver une solution. Cela peut transformer un avis négatif en client fidèle.',
-          style: const TextStyle(fontSize: 14, height: 1.5),
+          style: AppText.body(14, c: AppColors.textMuted, h: 1.5),
         ),
         actions: [
           TextButton(
@@ -277,8 +192,8 @@ class _TaskTile extends ConsumerWidget {
       case OwnerTaskType.messages:
         return _TaskMeta(
           icon: Icons.chat_bubble_outline_rounded,
-          fg: const Color(0xFF2563EB),
-          bg: const Color(0xFFDBEAFE),
+          fg: AppColors.greenOk,
+          bg: AppColors.greenLight,
           title:
               (l?.tr('owner_tasks_messages_title') ?? '{count} message(s) non lu(s)')
                   .replaceAll('{count}', '$count'),
@@ -288,8 +203,8 @@ class _TaskTile extends ConsumerWidget {
       case OwnerTaskType.pendingOrders:
         return _TaskMeta(
           icon: Icons.shopping_bag_outlined,
-          fg: const Color(0xFF16A34A),
-          bg: const Color(0xFFDCFCE7),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: (l?.tr('owner_tasks_orders_title') ??
                   '{count} commande(s) à confirmer')
               .replaceAll('{count}', '$count'),
@@ -298,8 +213,8 @@ class _TaskTile extends ConsumerWidget {
       case OwnerTaskType.ordersToDeliver:
         return _TaskMeta(
           icon: Icons.local_shipping_outlined,
-          fg: const Color(0xFF0EA5E9),
-          bg: const Color(0xFFE0F2FE),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: (l?.tr('owner_tasks_orders_to_deliver_title') ??
                   '{count} commande(s) à livrer')
               .replaceAll('{count}', '$count'),
@@ -309,8 +224,8 @@ class _TaskTile extends ConsumerWidget {
       case OwnerTaskType.noShowRisk:
         return _TaskMeta(
           icon: Icons.warning_amber_rounded,
-          fg: const Color(0xFFEA580C),
-          bg: const Color(0xFFFFEDD5),
+          fg: AppColors.redFg,
+          bg: AppColors.redBg,
           title: (l?.tr('owner_tasks_noshow_title') ??
                   '{count} RDV à risque d\'annulation')
               .replaceAll('{count}', '$count'),
@@ -319,9 +234,9 @@ class _TaskTile extends ConsumerWidget {
         );
       case OwnerTaskType.badReviews:
         return _TaskMeta(
-          icon: Icons.warning_amber_rounded,
-          fg: const Color(0xFFDC2626),
-          bg: const Color(0xFFFEE2E2),
+          icon: Icons.thumb_down_outlined,
+          fg: AppColors.redFg,
+          bg: AppColors.redBg,
           title: (l?.tr('owner_tasks_bad_reviews_title') ??
                   '{count} avis négatif(s) récent(s)')
               .replaceAll('{count}', '$count'),
@@ -331,8 +246,8 @@ class _TaskTile extends ConsumerWidget {
       case OwnerTaskType.pendingRewards:
         return _TaskMeta(
           icon: Icons.star_outline_rounded,
-          fg: const Color(0xFFCA8A04),
-          bg: const Color(0xFFFEF9C3),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: (l?.tr('owner_tasks_rewards_title') ??
                   '{count} avis Google à valider')
               .replaceAll('{count}', '$count'),
@@ -342,8 +257,8 @@ class _TaskTile extends ConsumerWidget {
       case OwnerTaskType.lowStock:
         return _TaskMeta(
           icon: Icons.inventory_2_outlined,
-          fg: const Color(0xFFEA580C),
-          bg: const Color(0xFFFFEDD5),
+          fg: AppColors.goldFg,
+          bg: AppColors.goldBg,
           title: (l?.tr('owner_tasks_stock_title') ??
                   '{count} produit(s) en stock faible')
               .replaceAll('{count}', '$count'),

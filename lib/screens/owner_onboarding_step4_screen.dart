@@ -1,17 +1,18 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../models/team_member_model.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/ui.dart';
+import 'owner_onboarding_step1_screen.dart'
+    show OnboardingStepScaffold, OnboardingPrimaryButton;
 import '../services/database_service.dart';
 import '../services/fb_events_service.dart';
 import '../services/onboarding_progress.dart';
 import '../services/plan_config.dart';
 import '../models/salon_model.dart';
-import '../widgets/custom_button.dart';
 import 'registration_success_screen.dart';
 import '../services/app_localizations.dart';
 import '../widgets/service_form_dialog.dart';
@@ -65,8 +66,10 @@ class _OwnerOnboardingStep4ScreenState
   Future<void> _finishSetup() async {
     if (_services.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Veuillez ajouter au moins un service'),
+        SnackBar(
+          content: Text(AppLocalizations.of(context)
+                  ?.tr('onb_services_required') ??
+              'Veuillez ajouter au moins un service'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -77,8 +80,10 @@ class _OwnerOnboardingStep4ScreenState
       if (s.assignedMemberNames.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-                'Le service "${s.name}" doit être assigné à au moins un employé'),
+            content: Text((AppLocalizations.of(context)
+                        ?.tr('onb_service_unassigned') ??
+                    'Le service "{name}" doit être assigné à au moins un employé')
+                .replaceAll('{name}', s.name)),
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -192,7 +197,11 @@ class _OwnerOnboardingStep4ScreenState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Erreur lors de la sauvegarde : $e')),
+          SnackBar(
+              content: Text((AppLocalizations.of(context)
+                          ?.tr('onb_save_error') ??
+                      'Erreur lors de la sauvegarde : {error}')
+                  .replaceAll('{error}', '$e'))),
         );
       }
     } finally {
@@ -219,10 +228,10 @@ class _OwnerOnboardingStep4ScreenState
       assignedMembers = existing.assignedMemberNames;
     }
 
-    Navigator.push(
+    // Full screen on phone, centered dialog (max 600 px) on tablet.
+    ServiceFormDialog.open(
       context,
-      MaterialPageRoute(
-        builder: (_) => ServiceFormDialog(
+      ServiceFormDialog(
           existing: existingMap,
           assignedMembers: assignedMembers,
           teamMembers: widget.teamMembers,
@@ -253,7 +262,6 @@ class _OwnerOnboardingStep4ScreenState
             });
           },
         ),
-      ),
     );
   }
 
@@ -261,309 +269,135 @@ class _OwnerOnboardingStep4ScreenState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(child: _buildBody()),
-    );
-  }
-
-  Widget _buildBody() {
     final l = AppLocalizations.of(context);
-    return Column(
+    return OnboardingStepScaffold(
+      step: 6,
+      stepLabel: l?.tr('onboarding_step4_step') ?? 'Étape 6 sur 6',
+      title: l?.tr('onboarding_step4_title') ?? 'Vos Services',
+      subtitle: l?.tr('onboarding_step4_subtitle') ??
+          'Créez vos services et assignez-les à vos employés.',
       children: [
-        // Nav + progress
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        // Services list
+        if (_services.isEmpty)
+          EmptyState(
+            icon: Icons.content_cut,
+            title: l?.tr('onboarding_step4_empty_title') ??
+                'Aucun service ajouté',
+            text: l?.tr('onboarding_step4_empty_subtitle') ??
+                'Ajoutez au moins un service pour votre salon',
+          )
+        else
+          DividedList(
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.arrow_back_ios_new_rounded,
-                        size: 18, color: AppColors.brand950),
-                    onPressed: () => Navigator.maybePop(context),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.brand50,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      l?.tr('onboarding_step4_step') ?? 'Étape 6 sur 6',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.brand600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: 1.0,
-                  minHeight: 5,
-                  backgroundColor: AppColors.secondary100,
-                  valueColor: const AlwaysStoppedAnimation<Color>(
-                      AppColors.brand600),
-                ),
-              ),
+              for (var i = 0; i < _services.length; i++)
+                _buildServiceRow(i, _services[i]),
             ],
           ),
+
+        // Add service button
+        OutlineButton(
+          l?.tr('onboarding_step4_add') ?? 'Ajouter un service',
+          icon: Icons.add_rounded,
+          onTap: () => _showServiceModal(),
         ),
 
-        // Content
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 8),
-                Text(
-                  l?.tr('onboarding_step4_title') ?? 'Vos Services',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  l?.tr('onboarding_step4_subtitle') ?? 'Créez vos services et assignez-les à vos employés.',
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: AppColors.secondary500,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 28),
-
-                // Services list
-                if (_services.isEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                        vertical: 32, horizontal: 24),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary50,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.secondary200),
-                    ),
-                    child: Column(
-                      children: [
-                        const Icon(Icons.design_services_outlined,
-                            size: 40, color: AppColors.secondary300),
-                        const SizedBox(height: 12),
-                        Text(
-                          l?.tr('onboarding_step4_empty_title') ?? 'Aucun service ajouté',
-                          style: const TextStyle(
-                            color: AppColors.secondary400,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          l?.tr('onboarding_step4_empty_subtitle') ?? 'Ajoutez au moins un service pour votre salon',
-                          style: TextStyle(
-                            color: AppColors.secondary400,
-                            fontSize: 12,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  ..._services.asMap().entries.map(
-                        (entry) =>
-                            _buildServiceCard(entry.key, entry.value),
-                      ),
-
-                const SizedBox(height: 20),
-
-                // Add service button
-                OutlinedButton.icon(
-                  onPressed: () => _showServiceModal(),
-                  icon: const Icon(Icons.add, size: 16),
-                  label: Text(l?.tr('onboarding_step4_add') ?? 'Ajouter un service'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.brand600,
-                    side: const BorderSide(color: AppColors.brand300),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 12),
-                    textStyle: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // Bottom button
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-          child: CustomButton(
-            text: l?.tr('onboarding_step4_finish') ?? 'Terminer la configuration',
-            onPressed: _finishSetup,
-            isLoading: _isLoading,
-            icon: Icons.check,
-          ),
+        // Finish
+        OnboardingPrimaryButton(
+          l?.tr('onboarding_step4_finish') ?? 'Terminer la configuration',
+          icon: Icons.check_rounded,
+          loading: _isLoading,
+          onTap: _finishSetup,
         ),
       ],
     );
   }
 
-  Widget _buildServiceCard(int index, ServiceEntry service) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.brand50,
-        border: Border.all(color: AppColors.brand200),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      service.name,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.brand700,
+  Widget _buildServiceRow(int index, ServiceEntry service) {
+    final l = AppLocalizations.of(context);
+    final currency = widget.salonData['currency'] as String? ?? 'MAD';
+    return InkWell(
+      onTap: () => _showServiceModal(existing: service, index: index),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const IconTile(Icons.content_cut,
+                    bg: AppColors.goldBg,
+                    fg: AppColors.goldFg,
+                    size: 40,
+                    radius: 13),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        service.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(15, w: FontWeight.w700),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.brand100,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            service.category,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.brand600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${service.durationMins} min',
-                          style: const TextStyle(
-                            color: AppColors.secondary500,
-                            fontSize: 12,
-                          ),
-                        ),
-                        if (service.price > 0) ...[
-                          const SizedBox(width: 8),
-                          Text(
-                            CurrencyHelper.format(service.price, widget.salonData['currency'] as String? ?? 'MAD'),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    onPressed: () => _showServiceModal(
-                        existing: service, index: index),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    color: AppColors.secondary400,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${service.category} · ${service.durationMins} min',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.muted(12.5),
+                      ),
+                    ],
                   ),
+                ),
+                if (service.price > 0) ...[
                   const SizedBox(width: 8),
-                  IconButton(
-                    onPressed: () =>
-                        setState(() => _services.removeAt(index)),
-                    icon: const Icon(Icons.close, size: 18),
-                    color: AppColors.secondary400,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                  Text(
+                    CurrencyHelper.format(service.price, currency),
+                    style: AppText.display(17),
                   ),
                 ],
+                IconButton(
+                  tooltip: l?.tr('common_delete') ?? 'Supprimer',
+                  onPressed: () => setState(() => _services.removeAt(index)),
+                  icon: const Icon(Icons.close_rounded,
+                      size: 18, color: AppColors.textMuted),
+                ),
+              ],
+            ),
+            if (service.description.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 52, end: 6),
+                child: Text(
+                  service.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.body(13, c: AppColors.textMuted, h: 1.4),
+                ),
               ),
             ],
-          ),
-          if (service.description.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              service.description,
-              style: const TextStyle(
-                color: AppColors.secondary500,
-                fontSize: 13,
-                height: 1.4,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: service.assignedMemberNames.map((name) {
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: AppColors.brand300),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+            if (service.assignedMemberNames.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 52, end: 6),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    const Icon(Icons.person_outline,
-                        size: 12, color: AppColors.brand600),
-                    const SizedBox(width: 4),
-                    Text(
-                      name,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.brand700,
-                        fontWeight: FontWeight.w500,
+                    for (final name in service.assignedMemberNames)
+                      Pill(
+                        name,
+                        icon: Icons.person_outline_rounded,
+                        bg: AppColors.greenSoft,
+                        fg: AppColors.greenOk,
                       ),
-                    ),
                   ],
                 ),
-              );
-            }).toList(),
-          ),
-        ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

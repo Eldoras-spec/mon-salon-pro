@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_colors.dart';
-import '../widgets/custom_button.dart';
+import '../theme/app_theme.dart';
 import '../services/app_localizations.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
+import 'login_screen.dart' show AuthScaffold;
 
 class RegistrationSuccessScreen extends StatefulWidget {
   final bool isOwner;
@@ -33,144 +35,98 @@ class _RegistrationSuccessScreenState extends State<RegistrationSuccessScreen> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _goToDashboard();
       },
-      child: Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 500),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Success Icon
-                Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.brand500.withValues(alpha: 0.3),
-                        blurRadius: 20,
-                        spreadRadius: 5,
-                      ),
-                    ],
+      child: AuthScaffold(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(height: isTablet(context) ? 0 : 40),
+            // Success icon
+            Center(
+              child: Container(
+                width: 88,
+                height: 88,
+                decoration: const BoxDecoration(
+                  color: AppColors.greenLight,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.check_rounded, size: 44, color: AppColors.greenOk),
+              ),
+            ),
+            const SizedBox(height: 20),
+
+            // Title & Subtitle
+            Text(
+              widget.isOwner
+                  ? (l?.tr('success_title') ?? 'Tout est prêt !')
+                  : (l?.tr('success_welcome') ?? 'Bienvenue sur Mon Salon !'),
+              style: AppText.title(28),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              widget.isOwner
+                  ? (l?.tr('success_message') ?? 'Votre profil salon a été créé avec succès. Vous pouvez maintenant recevoir des réservations.')
+                  : (l?.tr('success_client_message') ?? 'Votre compte a été créé. Vous êtes prêt à découvrir et réserver les meilleurs professionnels près de chez vous.'),
+              style: AppText.body(15, c: AppColors.textMuted, h: 1.5),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+
+            // Summary card
+            AppCard(
+              color: isTablet(context) ? AppColors.cream : AppColors.white,
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SectionLabel(
+                    widget.isOwner
+                        ? (l?.tr('success_recap') ?? 'RÉCAPITULATIF')
+                        : (l?.tr('success_account_details') ?? 'DÉTAILS DU COMPTE'),
                   ),
-                  child: const Center(
-                    child: Icon(
-                      Icons.check_circle,
-                      color: AppColors.brand500,
-                      size: 80,
+                  const SizedBox(height: 6),
+                  if (widget.isOwner) ...[
+                    _buildSummaryItem(
+                      l?.tr('success_profile_created') ?? 'Profil créé',
+                      l?.tr('success_salon_online') ?? 'Votre salon est en ligne',
                     ),
-                  ),
-                ),
-                const SizedBox(height: 32),
-
-                // Title & Subtitle
-                Text(
-                  widget.isOwner
-                      ? (l?.tr('success_title') ?? 'Tout est pr\u00eat !')
-                      : (l?.tr('success_welcome') ?? 'Bienvenue sur Mon Salon !'),
-                  style: GoogleFonts.dmSans(
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  widget.isOwner
-                      ? (l?.tr('success_message') ?? 'Votre profil salon a \u00e9t\u00e9 cr\u00e9\u00e9 avec succ\u00e8s. Vous pouvez maintenant recevoir des r\u00e9servations.')
-                      : 'Votre compte a \u00e9t\u00e9 cr\u00e9\u00e9. Vous \u00eates pr\u00eat \u00e0 d\u00e9couvrir et r\u00e9server les meilleurs professionnels pr\u00e8s de chez vous.',
-                  style: const TextStyle(
-                    color: AppColors.secondary500,
-                    fontSize: 16,
-                    height: 1.5,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 32),
-
-                // Summary Card
-                Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary50,
-                    border: Border.all(color: AppColors.secondary100),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.isOwner
-                            ? (l?.tr('success_recap') ?? 'R\u00c9CAPITULATIF')
-                            : (l?.tr('success_account_details') ?? 'D\u00c9TAILS DU COMPTE'),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.secondary400,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      if (widget.isOwner) ...[
-                        _buildSummaryItem(
-                          l?.tr('success_profile_created') ?? 'Profil cr\u00e9\u00e9',
-                          l?.tr('success_salon_online') ?? 'Votre salon est en ligne',
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSummaryItem(
-                          l?.tr('success_services_configured') ?? 'Services configur\u00e9s',
-                          l?.tr('success_services_ready') ?? 'Vos services sont pr\u00eats',
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSummaryItem(
-                          l?.tr('success_team_added') ?? '\u00c9quipe ajout\u00e9e',
-                          l?.tr('success_team_assigned') ?? 'Vos employ\u00e9s sont assign\u00e9s',
-                        ),
-                      ] else ...[
-                        _buildSummaryItem(
-                            'Profil actif', 'Membre standard'),
-                        const SizedBox(height: 16),
-                        _buildSummaryItem(
-                          'Email v\u00e9rifi\u00e9',
-                          'Compte pr\u00eat \u00e0 utiliser',
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 48),
-
-                // Action Buttons
-                Column(
-                  children: [
-                    SizedBox(
-                      width: double.infinity,
-                      child: CustomButton(
-                        text: widget.isOwner
-                            ? (l?.tr('success_go_dashboard') ?? 'Aller au tableau de bord')
-                            : (l?.tr('success_discover_salons') ?? 'D\u00e9couvrir les salons'),
-                        onPressed: _goToDashboard,
-                        icon: widget.isOwner
-                            ? Icons.arrow_forward
-                            : Icons.search,
-                      ),
+                    const SizedBox(height: 14),
+                    _buildSummaryItem(
+                      l?.tr('success_services_configured') ?? 'Services configurés',
+                      l?.tr('success_services_ready') ?? 'Vos services sont prêts',
+                    ),
+                    const SizedBox(height: 14),
+                    _buildSummaryItem(
+                      l?.tr('success_team_added') ?? 'Équipe ajoutée',
+                      l?.tr('success_team_assigned') ?? 'Vos employés sont assignés',
+                    ),
+                  ] else ...[
+                    _buildSummaryItem(
+                      l?.tr('success_profile_active') ?? 'Profil actif',
+                      l?.tr('success_standard_member') ?? 'Membre standard',
+                    ),
+                    const SizedBox(height: 14),
+                    _buildSummaryItem(
+                      l?.tr('success_email_verified') ?? 'Email vérifié',
+                      l?.tr('success_account_ready') ?? 'Compte prêt à utiliser',
                     ),
                   ],
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+            const SizedBox(height: 28),
+
+            // Action button
+            PrimaryButton(
+              widget.isOwner
+                  ? (l?.tr('success_go_dashboard') ?? 'Aller au tableau de bord')
+                  : (l?.tr('success_discover_salons') ?? 'Découvrir les salons'),
+              icon: widget.isOwner ? Icons.arrow_forward_rounded : Icons.search_rounded,
+              onTap: _goToDashboard,
+            ),
+          ],
         ),
       ),
-      ),
-    ),
     );
   }
 
@@ -178,34 +134,21 @@ class _RegistrationSuccessScreenState extends State<RegistrationSuccessScreen> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.all(4),
-          decoration: const BoxDecoration(
-            color: AppColors.brand100,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.check, size: 12, color: AppColors.brand600),
+        const IconTile(
+          Icons.check_rounded,
+          bg: AppColors.greenLight,
+          fg: AppColors.greenOk,
+          size: 30,
+          radius: 15,
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: AppColors.secondary800,
-                ),
-              ),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.secondary500,
-                ),
-              ),
+              Text(title, style: AppText.body(14.5, w: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(subtitle, style: AppText.muted(12.5)),
             ],
           ),
         ),

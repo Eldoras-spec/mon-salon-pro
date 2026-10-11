@@ -1,7 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
@@ -18,9 +17,17 @@ import 'notifications_screen.dart';
 import '../widgets/country_phone_field.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/reschedule_appointment_sheet.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
 import '../utils/timezone_helper.dart';
+
+/// Light grey used for rest / past cells (maquette « Indispo »).
+const Color _kRestGrey = Color(0xFFEFECE6);
+const Color _kFaded = Color(0xFFB9B3A8);
+const Color _kSlotDot = Color(0xFFC98A2B);
 
 class MemberHomeScreen extends ConsumerStatefulWidget {
   const MemberHomeScreen({super.key});
@@ -33,14 +40,24 @@ class _MemberHomeScreenState extends ConsumerState<MemberHomeScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
+  /// Tablet only: which appointments list the left column shows
+  /// (0 = mine, 1 = whole salon). Unavailability is always on the right.
+  int _tabletApptTab = 0;
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    _tabController.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
   }
@@ -53,23 +70,14 @@ class _MemberHomeScreenState extends ConsumerState<MemberHomeScreen>
 
   Future<void> _signOut() async {
     final l = AppLocalizations.of(context);
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l?.tr('home_logout_title') ?? 'Déconnexion'),
-        content: Text(l?.tr('home_logout_message') ?? 'Êtes-vous sûr de vouloir vous déconnecter ?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l?.tr('common_disconnect') ?? 'Déconnecter',
-                style: const TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
+    final confirm = await showConfirm(
+      context,
+      icon: Icons.logout_rounded,
+      title: l?.tr('home_logout_title') ?? 'Déconnexion',
+      text: l?.tr('home_logout_message') ??
+          'Êtes-vous sûr de vouloir vous déconnecter ?',
+      confirm: l?.tr('common_disconnect') ?? 'Déconnecter',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
     if (confirm != true) return;
     await signOutAll(ref);
@@ -90,183 +98,167 @@ class _MemberHomeScreenState extends ConsumerState<MemberHomeScreen>
         'emp_${salonAsync.valueOrNull?.id ?? ''}_${member.id}';
 
     final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
+    final hPad = tablet ? 28.0 : AppSpace.screen;
 
-    return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      body: NestedScrollView(
-        headerSliverBuilder: (context, _) => [
-          SliverAppBar(
-            pinned: true,
-            backgroundColor: Colors.white,
-            elevation: 0,
-            automaticallyImplyLeading: false,
-            title: _MemberHeader(member: member),
-            actions: [
-              // Hide the profile switcher when the user is logged in via an
-              // employee code — they have no other profile to switch to.
-              if (ref.watch(employeeSessionProvider).value == null) ...[
-                GestureDetector(
-                  onTap: _switchProfile,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.brand50,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.brand200),
+    // Hide the profile switcher when the user is logged in via an
+    // employee code — they have no other profile to switch to.
+    final canSwitchProfile = ref.watch(employeeSessionProvider).value == null;
+
+    final header = _MemberHeader(
+      member: member,
+      onAvatarTap: canSwitchProfile ? _switchProfile : null,
+      actions: [
+        if (canSwitchProfile)
+          Tooltip(
+            message: l?.tr('member_profiles') ?? 'Profils',
+            child: RoundIconButton(
+              icon: Icons.people_alt_outlined,
+              onTap: _switchProfile,
+            ),
+          ),
+        // Notifications bell with unread badge.
+        // Keyed by the member's synthetic notif id (`emp_<salonId>_<memberId>`,
+        // what the CF writes) — NOT currentUserId, which equals the OWNER's
+        // uid when the member is in profile-selector mode. This way the member
+        // sees only THEIR assignment notifs in both login modes.
+        StreamBuilder<List<NotificationModel>>(
+          stream: DatabaseService().getNotifications(memberNotifId),
+          builder: (context, snap) {
+            final unreadCount =
+                snap.data?.where((n) => !n.isRead).length ?? 0;
+            return RoundIconButton(
+              icon: Icons.notifications_none_rounded,
+              badge: unreadCount,
+              onTap: () {
+                Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => NotificationsScreen(userId: memberNotifId),
+                ));
+              },
+            );
+          },
+        ),
+        RoundIconButton(
+          icon: Icons.logout_rounded,
+          fg: AppColors.redFg,
+          onTap: _signOut,
+        ),
+      ],
+    );
+
+    Widget centered(Widget child) => Center(child: child);
+
+    final Widget body = salonAsync.when(
+      loading: () => centered(
+        const CircularProgressIndicator(color: AppColors.green),
+      ),
+      error: (e, _) => centered(Text(
+        (l?.tr('gerant_conges_error') ?? 'Erreur: {error}')
+            .replaceAll('{error}', '$e'),
+        style: AppText.muted(14),
+      )),
+      data: (salon) {
+        if (salon == null) {
+          return centered(Text(
+            l?.tr('member_salon_not_found') ?? 'Salon introuvable',
+            style: AppText.muted(14),
+          ));
+        }
+        if (tablet) {
+          // Two columns: appointments (mine / salon) | unavailability.
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 5,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(hPad, 0, 0, 14),
+                      child: Segmented(
+                        items: [
+                          l?.tr('member_my_appointments_tab') ?? 'Mes RDV',
+                          l?.tr('member_all_appointments_tab') ??
+                              'Tous les RDV',
+                        ],
+                        selected: _tabletApptTab,
+                        onSelect: (i) => setState(() => _tabletApptTab = i),
+                      ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.people_alt_outlined,
-                            size: 15, color: AppColors.brand600),
-                        const SizedBox(width: 5),
-                        Text(
-                          l?.tr('member_profiles') ?? 'Profils',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.brand600,
-                          ),
-                        ),
-                      ],
+                    Expanded(
+                      child: _tabletApptTab == 0
+                          ? _MyAppointmentsTab(
+                              salon: salon, member: member, hPad: 0,
+                              leftPad: hPad)
+                          : _AllAppointmentsTab(
+                              salonId: salon.id, member: member, hPad: 0,
+                              leftPad: hPad),
                     ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              // Notifications bell with unread badge.
-              // Keyed by the member's synthetic notif id (`emp_<salonId>_<memberId>`,
-              // what the CF writes) — NOT currentUserId, which equals the OWNER's
-              // uid when the member is in profile-selector mode. This way the member
-              // sees only THEIR assignment notifs in both login modes.
-              GestureDetector(
-                onTap: () {
-                  Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => NotificationsScreen(userId: memberNotifId),
-                  ));
-                },
-                child: StreamBuilder<List<NotificationModel>>(
-                  stream: DatabaseService().getNotifications(memberNotifId),
-                  builder: (context, snap) {
-                    final unreadCount =
-                        snap.data?.where((n) => !n.isRead).length ?? 0;
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary50,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.secondary200),
-                          ),
-                          child: const Icon(Icons.notifications_rounded,
-                              size: 16, color: AppColors.secondary400),
-                        ),
-                        if (unreadCount > 0)
-                          Positioned(
-                            top: -2, right: -2,
-                            child: Container(
-                              padding: const EdgeInsets.all(3),
-                              decoration: const BoxDecoration(
-                                color: Colors.red,
-                                shape: BoxShape.circle,
-                              ),
-                              constraints: const BoxConstraints(
-                                  minWidth: 16, minHeight: 16),
-                              child: Text(
-                                '$unreadCount',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.white),
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
-              GestureDetector(
-                onTap: _signOut,
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary50,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.secondary200),
-                  ),
-                  child: const Icon(Icons.power_settings_new_rounded,
-                      size: 16, color: AppColors.secondary400),
+              Expanded(
+                flex: 6,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                      child: Text(
+                        l?.tr('unavailability_title') ??
+                            'Mes Indisponibilités',
+                        style: AppText.title(22),
+                      ),
+                    ),
+                    Expanded(
+                      child: UnavailabilityTab(
+                          salonId: salon.id, member: member),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 12),
             ],
-            bottom: TabBar(
-              controller: _tabController,
-              labelColor: AppColors.brand600,
-              unselectedLabelColor: AppColors.secondary400,
-              indicatorColor: AppColors.brand600,
-              labelStyle: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 13),
-              tabs: [
-                Tab(text: l?.tr('member_my_appointments_tab') ?? 'Mes RDV'),
-                Tab(text: l?.tr('member_all_appointments_tab') ?? 'Tous les RDV'),
-                Tab(text: l?.tr('member_unavailability_tab') ?? 'Indispo'),
-              ],
+          );
+        }
+        return TabBarView(
+          controller: _tabController,
+          children: [
+            _MyAppointmentsTab(salon: salon, member: member),
+            _AllAppointmentsTab(salonId: salon.id, member: member),
+            UnavailabilityTab(salonId: salon.id, member: member),
+          ],
+        );
+      },
+    );
+
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(hPad, tablet ? 20 : 12, hPad, 14),
+              child: header,
             ),
-          ),
-        ],
-        body: salonAsync.when(
-          loading: () => TabBarView(
-            controller: _tabController,
-            children: List.generate(
-              3,
-              (_) => const Center(
-                child:
-                    CircularProgressIndicator(color: AppColors.brand500),
-              ),
-            ),
-          ),
-          error: (e, _) => TabBarView(
-            controller: _tabController,
-            children: List.generate(
-              3,
-              (_) => Center(child: Text((l?.tr('gerant_conges_error') ?? 'Erreur: {error}').replaceAll('{error}', '$e'))),
-            ),
-          ),
-          data: (salon) {
-            if (salon == null) {
-              return TabBarView(
-                controller: _tabController,
-                children: List.generate(
-                  3,
-                  (_) => Center(
-                    child: Text(l?.tr('member_salon_not_found') ?? 'Salon introuvable',
-                        style:
-                            const TextStyle(color: AppColors.secondary400)),
-                  ),
+            if (!tablet)
+              Padding(
+                padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 14),
+                child: Segmented(
+                  items: [
+                    l?.tr('member_my_appointments_tab') ?? 'Mes RDV',
+                    l?.tr('member_all_appointments_tab') ?? 'Tous les RDV',
+                    l?.tr('member_unavailability_tab') ?? 'Indispo',
+                  ],
+                  selected: _tabController.index,
+                  onSelect: (i) => _tabController.animateTo(i),
                 ),
-              );
-            }
-            return TabBarView(
-              controller: _tabController,
-              children: [
-                _MyAppointmentsTab(
-                    salon: salon, member: member),
-                _AllAppointmentsTab(
-                    salonId: salon.id, member: member),
-                UnavailabilityTab(
-                    salonId: salon.id, member: member),
-              ],
-            );
-          },
+              ),
+            Expanded(child: body),
+          ],
         ),
       ),
     );
@@ -276,77 +268,120 @@ class _MemberHomeScreenState extends ConsumerState<MemberHomeScreen>
 // ─── Member Header ────────────────────────────────────────────────────────────
 
 class _MemberHeader extends StatelessWidget {
-  const _MemberHeader({required this.member});
+  const _MemberHeader({
+    required this.member,
+    required this.actions,
+    this.onAvatarTap,
+  });
   final TeamMemberModel member;
+  final List<Widget> actions;
+  final VoidCallback? onAvatarTap;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final isGerant = member.role == 'gerant';
     return Row(
       children: [
-        MemberAvatar(
-          name: member.name,
-          photoUrl: member.photoUrl,
-          radius: 18,
-        ),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              member.name,
-              style: GoogleFonts.dmSans(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-              ),
+        GestureDetector(
+          onTap: onAvatarTap,
+          child: Container(
+            padding: const EdgeInsets.all(2.5),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.cream,
+              border: Border.all(color: AppColors.green, width: 1.5),
             ),
-            const SizedBox(height: 4),
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: member.role == 'gerant'
-                    ? const Color(0xFFFFF7ED)
-                    : AppColors.brand50,
-                borderRadius: BorderRadius.circular(20),
+            child: MemberAvatar(
+              name: member.name,
+              photoUrl: member.photoUrl,
+              radius: 24,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                member.name,
+                style: AppText.title(23),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              child: Text(
-                member.role == 'gerant'
+              const SizedBox(height: 4),
+              Pill(
+                isGerant
                     ? (l?.tr('selector_manager') ?? 'Gérant(e)')
                     : (l?.tr('selector_employee') ?? 'Employé(e)'),
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  color: member.role == 'gerant'
-                      ? const Color(0xFFEA580C)
-                      : AppColors.brand600,
-                ),
+                bg: isGerant ? AppColors.orangeBg : AppColors.greenLight,
+                fg: isGerant ? AppColors.orangeFg : AppColors.greenOk,
+                height: 22,
               ),
-            ),
-          ],
+            ],
+          ),
         ),
+        for (final a in actions)
+          Padding(padding: const EdgeInsets.only(left: 8), child: a),
       ],
     );
   }
 }
 
+// ─── Section split (display only) ─────────────────────────────────────────────
+
+/// Flattens a `_chronological` list into list items with section headers:
+/// "today & upcoming" then "history". Same `today` criterion as
+/// `_chronological`, so the order is unchanged — only labels are inserted.
+List<Object> _withSections(
+    List<AppointmentModel> chronological, AppLocalizations? l) {
+  final now = DateTime.now().toUtc();
+  final today = DateTime.utc(now.year, now.month, now.day);
+  final upcoming =
+      chronological.where((a) => !a.dateTime.isBefore(today)).toList();
+  final past = chronological.where((a) => a.dateTime.isBefore(today)).toList();
+  return [
+    if (upcoming.isNotEmpty) ...[
+      _SectionHeader(
+          l?.tr('member_section_upcoming') ?? "Aujourd'hui et à venir",
+          upcoming.length),
+      ...upcoming,
+    ],
+    if (past.isNotEmpty) ...[
+      _SectionHeader(
+          l?.tr('team_detail_past_rdv') ?? 'Historique', past.length),
+      ...past,
+    ],
+  ];
+}
+
+class _SectionHeader {
+  const _SectionHeader(this.label, this.count);
+  final String label;
+  final int count;
+}
+
 // ─── My Appointments Tab ──────────────────────────────────────────────────────
 
 class _MyAppointmentsTab extends ConsumerWidget {
-  const _MyAppointmentsTab(
-      {required this.salon, required this.member});
+  const _MyAppointmentsTab({
+    required this.salon,
+    required this.member,
+    this.hPad = AppSpace.screen,
+    this.leftPad,
+  });
   final SalonModel salon;
   final TeamMemberModel member;
+  final double hPad;
+  final double? leftPad;
 
   void _showAddSheet(BuildContext context, WidgetRef ref) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      useSafeArea: true,
       builder: (_) => ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.9,
@@ -364,48 +399,45 @@ class _MyAppointmentsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final appointmentsAsync = ref.watch(ownerAppointmentsRangeProvider);
     final l = AppLocalizations.of(context);
+    final pad = EdgeInsets.fromLTRB(leftPad ?? hPad, 0, hPad, 0);
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Period chips
+        // Period selector + add button
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: _MemberPeriodChips(
-            selected: ref.watch(appointmentsPeriodProvider),
-            onSelect: (p) =>
-                ref.read(appointmentsPeriodProvider.notifier).state = p,
-          ),
-        ),
-        // Add button row
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Align(
-            alignment: Alignment.center,
-            child: GestureDetector(
-              onTap: () => _showAddSheet(context, ref),
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  border: Border.all(color: AppColors.brand200),
-                  borderRadius: BorderRadius.circular(10),
+          padding: pad.copyWith(bottom: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: _MemberPeriodChips(
+                  selected: ref.watch(appointmentsPeriodProvider),
+                  onSelect: (p) =>
+                      ref.read(appointmentsPeriodProvider.notifier).state = p,
                 ),
-                child: const Icon(Icons.add_rounded,
-                    size: 20, color: AppColors.brand600),
               ),
-            ),
+              const SizedBox(width: 8),
+              RoundIconButton(
+                icon: Icons.add_rounded,
+                bg: AppColors.green,
+                fg: Colors.white,
+                size: 52,
+                onTap: () => _showAddSheet(context, ref),
+              ),
+            ],
           ),
         ),
         // Appointments list (filtered to this member)
         Expanded(
           child: appointmentsAsync.when(
             loading: () => const Center(
-              child: CircularProgressIndicator(color: AppColors.brand500),
+              child: CircularProgressIndicator(color: AppColors.green),
             ),
             error: (e, _) => Center(
-                child: Text((l?.tr('gerant_conges_error') ?? 'Erreur: {error}')
-                    .replaceAll('{error}', '$e'))),
+                child: Text(
+                    (l?.tr('gerant_conges_error') ?? 'Erreur: {error}')
+                        .replaceAll('{error}', '$e'),
+                    style: AppText.muted(14))),
             data: (all) {
               final appointments = _chronological(all
                   .where((a) => a.assignedMemberId == member.id)
@@ -416,11 +448,22 @@ class _MyAppointmentsTab extends ConsumerWidget {
                       'Aucun rendez-vous vous est assigné',
                 );
               }
+              final items = _withSections(appointments, l);
               return ListView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: appointments.length,
-                itemBuilder: (ctx, i) => _MemberAppointmentCard(
-                    appointment: appointments[i], member: member),
+                padding: pad.copyWith(bottom: 32),
+                itemCount: items.length,
+                itemBuilder: (ctx, i) {
+                  final it = items[i];
+                  if (it is _SectionHeader) {
+                    return Padding(
+                      padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+                      child: SectionLabel(it.label, count: it.count),
+                    );
+                  }
+                  final a = it as AppointmentModel;
+                  return _MemberAppointmentCard(
+                      key: ValueKey(a.id), appointment: a, member: member);
+                },
               );
             },
           ),
@@ -433,21 +476,29 @@ class _MyAppointmentsTab extends ConsumerWidget {
 // ─── All Appointments Tab ─────────────────────────────────────────────────────
 
 class _AllAppointmentsTab extends ConsumerWidget {
-  const _AllAppointmentsTab(
-      {required this.salonId, required this.member});
+  const _AllAppointmentsTab({
+    required this.salonId,
+    required this.member,
+    this.hPad = AppSpace.screen,
+    this.leftPad,
+  });
   final String salonId;
   final TeamMemberModel member;
+  final double hPad;
+  final double? leftPad;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appointmentsAsync = ref.watch(ownerAppointmentsRangeProvider);
     final l = AppLocalizations.of(context);
+    final pad = EdgeInsets.fromLTRB(leftPad ?? hPad, 0, hPad, 0);
 
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Period chips
+        // Period selector
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          padding: pad.copyWith(bottom: 12),
           child: _MemberPeriodChips(
             selected: ref.watch(appointmentsPeriodProvider),
             onSelect: (p) =>
@@ -457,11 +508,13 @@ class _AllAppointmentsTab extends ConsumerWidget {
         Expanded(
           child: appointmentsAsync.when(
             loading: () => const Center(
-              child: CircularProgressIndicator(color: AppColors.brand500),
+              child: CircularProgressIndicator(color: AppColors.green),
             ),
             error: (e, _) => Center(
-                child: Text((l?.tr('gerant_conges_error') ?? 'Erreur: {error}')
-                    .replaceAll('{error}', '$e'))),
+                child: Text(
+                    (l?.tr('gerant_conges_error') ?? 'Erreur: {error}')
+                        .replaceAll('{error}', '$e'),
+                    style: AppText.muted(14))),
             data: (raw) {
               final appointments = _chronological(raw);
               if (appointments.isEmpty) {
@@ -470,15 +523,27 @@ class _AllAppointmentsTab extends ConsumerWidget {
                       'Aucun rendez-vous dans le salon',
                 );
               }
+              final items = _withSections(appointments, l);
               return ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: appointments.length,
-                itemBuilder: (ctx, i) => _MemberAppointmentCard(
-                  appointment: appointments[i],
-                  member: member,
-                  onSelfAssign: () =>
-                      ref.invalidate(ownerAppointmentsRangeProvider),
-                ),
+                padding: pad.copyWith(bottom: 32),
+                itemCount: items.length,
+                itemBuilder: (ctx, i) {
+                  final it = items[i];
+                  if (it is _SectionHeader) {
+                    return Padding(
+                      padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+                      child: SectionLabel(it.label, count: it.count),
+                    );
+                  }
+                  final a = it as AppointmentModel;
+                  return _MemberAppointmentCard(
+                    key: ValueKey(a.id),
+                    appointment: a,
+                    member: member,
+                    onSelfAssign: () =>
+                        ref.invalidate(ownerAppointmentsRangeProvider),
+                  );
+                },
               );
             },
           ),
@@ -492,6 +557,7 @@ class _AllAppointmentsTab extends ConsumerWidget {
 
 class _MemberAppointmentCard extends ConsumerStatefulWidget {
   const _MemberAppointmentCard({
+    super.key,
     required this.appointment,
     this.member,
     this.onSelfAssign,
@@ -531,63 +597,53 @@ class _MemberAppointmentCardState extends ConsumerState<_MemberAppointmentCard> 
     final l = AppLocalizations.of(context);
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => SafeArea(
+      useSafeArea: true,
+      builder: (sheetCtx) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.secondary200,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(
-                widget.appointment.serviceName,
-                style: GoogleFonts.dmSans(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.appointment.serviceName,
+                    style: AppText.title(23),
+                  ),
                 ),
-              ),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  borderRadius: BorderRadius.circular(8),
+                RoundIconButton(
+                  icon: Icons.close_rounded,
+                  bg: AppColors.beige,
+                  size: 40,
+                  onTap: () => Navigator.pop(sheetCtx),
                 ),
-                child: const Icon(Icons.schedule_rounded,
-                    color: AppColors.brand600, size: 20),
-              ),
-              title: Text(
-                  l?.tr('appointments_reschedule') ?? 'Modifier l\'horaire',
-                  style: const TextStyle(fontWeight: FontWeight.w600)),
-              onTap: () async {
-                Navigator.pop(sheetCtx);
-                final salon = ref.read(ownerSalonProvider).value;
-                final members = ref.read(ownerTeamProvider).value ?? [];
-                if (salon == null) return;
-                await showRescheduleAppointmentSheet(
-                  context: context,
-                  appointment: widget.appointment,
-                  salon: salon,
-                  teamMembers: members,
-                );
-              },
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
+            DividedList(
+              children: [
+                ListRow(
+                  leading: const IconTile(Icons.schedule_rounded,
+                      bg: AppColors.greenSoft, fg: AppColors.green),
+                  title: l?.tr('appointments_reschedule') ??
+                      'Modifier l\'horaire',
+                  chevron: true,
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    final salon = ref.read(ownerSalonProvider).value;
+                    final members = ref.read(ownerTeamProvider).value ?? [];
+                    if (salon == null) return;
+                    await showRescheduleAppointmentSheet(
+                      context: context,
+                      appointment: widget.appointment,
+                      salon: salon,
+                      teamMembers: members,
+                    );
+                  },
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -607,7 +663,7 @@ class _MemberAppointmentCardState extends ConsumerState<_MemberAppointmentCard> 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
               content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'),
-              backgroundColor: Colors.red,
+              backgroundColor: AppColors.redFg,
               behavior: SnackBarBehavior.floating),
         );
       }
@@ -622,24 +678,45 @@ class _MemberAppointmentCardState extends ConsumerState<_MemberAppointmentCard> 
     final a = widget.appointment;
     final timeStr = DateFormat('HH:mm').format(a.dateTime);
     final dateStr = DateFormat('EEE d MMM', Localizations.localeOf(context).languageCode).format(a.dateTime);
+    final currency =
+        ref.watch(ownerSalonProvider).valueOrNull?.currency ?? 'MAD';
 
     final (statusLabel, statusBg, statusFg) = switch (a.status) {
       'completed' => (
           l?.tr('appointments_status_completed') ?? 'Terminé',
-          const Color(0xFFDCFCE7),
-          const Color(0xFF16A34A)
+          AppColors.greenLight,
+          AppColors.greenOk
         ),
       'cancelled' => (
           l?.tr('appointments_status_cancelled') ?? 'Annulé',
-          const Color(0xFFFEE2E2),
-          const Color(0xFFDC2626)
+          AppColors.redBg,
+          AppColors.redFg
         ),
       'no_show' => (
           l?.tr('appointments_status_no_show') ?? 'Absent',
-          const Color(0xFFFFEDD5),
-          const Color(0xFFC2410C)
+          AppColors.orangeBg,
+          AppColors.orangeFg
         ),
-      _ => (l?.tr('appointments_status_upcoming') ?? 'À venir', const Color(0xFFEFF6FF), const Color(0xFF2563EB)),
+      _ => (
+          l?.tr('appointments_status_upcoming') ?? 'À venir',
+          AppColors.blueBg,
+          AppColors.blueFg
+        ),
+    };
+
+    // Payment badge (from the appointment's own Stripe status).
+    final pay = switch (a.paymentStatus) {
+      'paid' => (
+          l?.tr('appt_paid_badge') ?? 'Payé',
+          AppColors.greenLight,
+          AppColors.greenOk
+        ),
+      'deposit_paid' => (
+          l?.tr('appt_deposit_badge') ?? 'Acompte',
+          AppColors.amberBg,
+          AppColors.amberFg
+        ),
+      _ => null,
     };
 
     final canAssign = widget.member != null &&
@@ -651,171 +728,121 @@ class _MemberAppointmentCardState extends ConsumerState<_MemberAppointmentCard> 
         (a.assignedMemberId == null ||
             a.assignedMemberId == widget.member?.id);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.secondary100),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: canReschedule ? _openActionSheet : null,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-        children: [
-          // Time column
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                timeStr,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 15,
-                  color: AppColors.brand700,
-                ),
-              ),
-              Text(
-                dateStr,
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: AppColors.secondary400,
-                ),
-              ),
-            ],
-          ),
-          Container(
-              width: 1,
-              height: 40,
-              color: AppColors.secondary100,
-              margin: const EdgeInsets.symmetric(horizontal: 14)),
-          // Info
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AppCard(
+        onTap: canReschedule ? _openActionSheet : null,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Text(
-                  a.serviceName,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: AppColors.brand950,
+                Text(timeStr, style: AppText.body(17, w: FontWeight.w800)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    dateStr,
+                    style: AppText.body(12.5,
+                        w: FontWeight.w600, c: AppColors.textMuted),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                ),
+                Pill(statusLabel, bg: statusBg, fg: statusFg, dot: true),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              a.serviceName,
+              style: AppText.body(15, w: FontWeight.w700),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            if (a.selectedOptions != null && a.selectedOptions!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  a.selectedOptions!.join(' · '),
+                  style: AppText.body(12,
+                      w: FontWeight.w600, c: AppColors.plumFg),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                if (a.selectedOptions != null && a.selectedOptions!.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(a.selectedOptions!.join(' · '),
-                      style: const TextStyle(fontSize: 10, color: Colors.purple), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                if (a.selectedDesignUrl != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: Image.network(a.selectedDesignThumbnail ?? a.selectedDesignUrl!, height: 40, width: 60, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                    ),
-                  ),
-                const SizedBox(height: 2),
-                Text(
-                  _clientName,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.secondary500,
-                  ),
-                ),
-                if (a.assignedMemberName != null) ...[
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      const Icon(Icons.person_pin_outlined,
-                          size: 12, color: AppColors.brand600),
-                      const SizedBox(width: 3),
-                      Text(
-                        a.assignedMemberName!,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.brand600,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Right
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: statusBg,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  statusLabel,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: statusFg,
+              ),
+            if (a.selectedDesignUrl != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                        a.selectedDesignThumbnail ?? a.selectedDesignUrl!,
+                        height: 44,
+                        width: 64,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink()),
                   ),
                 ),
               ),
-              if (canAssign) ...[
-                const SizedBox(height: 6),
-                _assigning
-                    ? const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                            color: AppColors.brand600, strokeWidth: 2),
-                      )
-                    : GestureDetector(
-                        onTap: _selfAssign,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.brand50,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.brand200),
-                          ),
-                          child: Text(
+            const SizedBox(height: 2),
+            Text(_clientName, style: AppText.muted(13)),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Divider(height: 1, color: AppColors.divider),
+            ),
+            Row(
+              children: [
+                if (a.assignedMemberName != null) ...[
+                  Avatar(a.assignedMemberName!, size: 26),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      a.assignedMemberName!,
+                      style: AppText.body(13, w: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ] else
+                  Expanded(
+                    child: Text(
+                      l?.tr('agenda_unassigned') ?? 'Non assigné',
+                      style: AppText.body(13,
+                          w: FontWeight.w600, c: AppColors.orangeFg),
+                    ),
+                  ),
+                if (canAssign) ...[
+                  _assigning
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              color: AppColors.green, strokeWidth: 2),
+                        )
+                      // Bounded width: the button's inner Row uses a
+                      // Flexible label, which needs a finite max width.
+                      : ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 150),
+                          child: PrimaryButton(
                             l?.tr('member_self_assign') ?? 'S\'assigner',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.brand600,
-                            ),
+                            height: 34,
+                            expand: false,
+                            onTap: _selfAssign,
                           ),
                         ),
-                      ),
+                  const SizedBox(width: 8),
+                ],
+                if (pay != null) ...[
+                  Pill(pay.$1, bg: pay.$2, fg: pay.$3),
+                  const SizedBox(width: 8),
+                ],
+                Text(CurrencyHelper.format(a.price, currency),
+                    style: AppText.display(17)),
               ],
-            ],
-          ),
-        ],
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -830,23 +857,10 @@ class _EmptyAppointments extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.calendar_month_outlined,
-              size: 48, color: AppColors.secondary200),
-          const SizedBox(height: 16),
-          Text(
-            message,
-            style: const TextStyle(
-              color: AppColors.secondary400,
-              fontSize: 14,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
+    return EmptyState(
+      icon: Icons.calendar_month_outlined,
+      title: message,
+      boxed: false,
     );
   }
 }
@@ -916,6 +930,85 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
 
   late List<int> _recurringDaysOff = List<int>.from(widget.member.recurringDaysOff);
 
+  Future<void> _toggleRecurringDay(int weekday, bool isOff) async {
+    // Turning a weekday OFF: refuse if upcoming RDV already
+    // fall on that weekday (they would silently stay booked).
+    if (!isOff) {
+      try {
+        final upcoming = await DatabaseService()
+            .getUpcomingAppointmentsForMember(
+                widget.salonId, widget.member.id);
+        final clash = upcoming
+            .where((a) => a.dateTime.weekday == weekday)
+            .length;
+        if (clash > 0) {
+          if (!mounted) return;
+          final l = AppLocalizations.of(context);
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text((l?.tr('appointments_error_appointments_on_day') ??
+                    'Impossible : vous avez {count} rendez-vous ce jour')
+                .replaceAll('{count}', '$clash')),
+            backgroundColor: AppColors.redFg,
+            behavior: SnackBarBehavior.floating,
+          ));
+          return;
+        }
+      } catch (_) {}
+    }
+    final previous = List<int>.from(_recurringDaysOff);
+    setState(() {
+      if (isOff) {
+        _recurringDaysOff.remove(weekday);
+      } else {
+        _recurringDaysOff.add(weekday);
+      }
+    });
+    // Save to Firestore
+    try {
+      await FirebaseFirestore.instance
+          .collection('salons')
+          .doc(widget.salonId)
+          .collection('teamMembers')
+          .doc(widget.member.id)
+          .update({'recurringDaysOff': _recurringDaysOff});
+      _syncProvider(null, null, recurringDaysOff: List<int>.from(_recurringDaysOff));
+    } catch (e) {
+      debugPrint('Error saving recurring days off: $e');
+      // Roll the UI back — it showed a day off that wasn't saved.
+      if (mounted) setState(() => _recurringDaysOff = previous);
+    }
+  }
+
+  Widget _cardHeader({
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        IconTile(icon,
+            bg: AppColors.greenSoft, fg: AppColors.green, size: 34, radius: 11),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: AppText.body(15, w: FontWeight.w700)),
+              if (subtitle != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(subtitle, style: AppText.muted(12.5)),
+                ),
+            ],
+          ),
+        ),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing],
+      ],
+    );
+  }
+
   Widget _buildRecurringDaysOff() {
     final l = AppLocalizations.of(context);
     final locale = Localizations.localeOf(context).languageCode;
@@ -923,111 +1016,49 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
         ? ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
         : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.secondary100),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
+    return AppCard(
       padding: const EdgeInsets.all(16),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.event_repeat_rounded, size: 18, color: AppColors.brand600),
-              const SizedBox(width: 8),
-              Text(
-                l?.tr('unavailability_recurring_days') ?? 'Jours de repos hebdomadaires',
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.brand950),
-              ),
-            ],
+          _cardHeader(
+            icon: Icons.event_repeat_rounded,
+            title: l?.tr('unavailability_recurring_days') ??
+                'Jours de repos hebdomadaires',
+            subtitle: l?.tr('unavailability_recurring_subtitle') ??
+                'Sélectionnez vos jours de repos fixes chaque semaine',
           ),
-          const SizedBox(height: 4),
-          Text(
-            l?.tr('unavailability_recurring_subtitle') ?? 'Sélectionnez vos jours de repos fixes chaque semaine',
-            style: TextStyle(fontSize: 11, color: AppColors.secondary400),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: List.generate(7, (i) {
               final weekday = i + 1; // 1=Mon ... 7=Sun
               final isOff = _recurringDaysOff.contains(weekday);
-              return GestureDetector(
-                onTap: _saving ? null : () async {
-                  // Turning a weekday OFF: refuse if upcoming RDV already
-                  // fall on that weekday (they would silently stay booked).
-                  if (!isOff) {
-                    try {
-                      final upcoming = await DatabaseService()
-                          .getUpcomingAppointmentsForMember(
-                              widget.salonId, widget.member.id);
-                      final clash = upcoming
-                          .where((a) => a.dateTime.weekday == weekday)
-                          .length;
-                      if (clash > 0) {
-                        if (!context.mounted) return;
-                        final l = AppLocalizations.of(context);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                          content: Text((l?.tr('appointments_error_appointments_on_day') ??
-                                  'Impossible : vous avez {count} rendez-vous ce jour')
-                              .replaceAll('{count}', '$clash')),
-                          backgroundColor: const Color(0xFFDC2626),
-                          behavior: SnackBarBehavior.floating,
-                        ));
-                        return;
-                      }
-                    } catch (_) {}
-                  }
-                  final previous = List<int>.from(_recurringDaysOff);
-                  setState(() {
-                    if (isOff) {
-                      _recurringDaysOff.remove(weekday);
-                    } else {
-                      _recurringDaysOff.add(weekday);
-                    }
-                  });
-                  // Save to Firestore
-                  try {
-                    await FirebaseFirestore.instance
-                        .collection('salons')
-                        .doc(widget.salonId)
-                        .collection('teamMembers')
-                        .doc(widget.member.id)
-                        .update({'recurringDaysOff': _recurringDaysOff});
-                    _syncProvider(null, null, recurringDaysOff: List<int>.from(_recurringDaysOff));
-                  } catch (e) {
-                    debugPrint('Error saving recurring days off: $e');
-                    // Roll the UI back — it showed a day off that wasn't saved.
-                    if (mounted) setState(() => _recurringDaysOff = previous);
-                  }
-                },
-                child: Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: isOff ? const Color(0xFFFEE2E2) : AppColors.secondary50,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isOff ? const Color(0xFFFCA5A5) : AppColors.secondary200,
-                      width: isOff ? 1.5 : 1,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    dayLabels[i],
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: isOff ? const Color(0xFFDC2626) : AppColors.secondary500,
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                  child: Material(
+                    color: isOff ? AppColors.greenDark : AppColors.beige,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: _saving
+                          ? null
+                          : () => _toggleRecurringDay(weekday, isOff),
+                      child: SizedBox(
+                        height: 44,
+                        child: Center(
+                          child: Text(
+                            dayLabels[i],
+                            maxLines: 1,
+                            overflow: TextOverflow.clip,
+                            style: AppText.body(12.5,
+                                w: FontWeight.w700,
+                                c: isOff
+                                    ? AppColors.cream
+                                    : AppColors.greenDeep),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1072,11 +1103,10 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
           SnackBar(
             content: Text(
               (l?.tr('appointments_error_appointment_at_hour') ?? 'Impossible : vous avez un rendez-vous à {hour}h').replaceAll('{hour}', '$hour'),
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              style: AppText.body(14, w: FontWeight.w600, c: Colors.white),
             ),
-            backgroundColor: const Color(0xFFDC2626),
+            backgroundColor: AppColors.redFg,
             behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         );
         return;
@@ -1124,12 +1154,10 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
           SnackBar(
             content: Text(
               (l?.tr('appointments_error_appointments_on_day') ?? 'Impossible : vous avez {count} rendez-vous ce jour').replaceAll('{count}', '${appointments.length}'),
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              style: AppText.body(14, w: FontWeight.w600, c: Colors.white),
             ),
-            backgroundColor: const Color(0xFFDC2626),
+            backgroundColor: AppColors.redFg,
             behavior: SnackBarBehavior.floating,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
         );
         return;
@@ -1198,38 +1226,346 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
     final isUnavail = _isHourUnavailable(hour);
     final now = DateTime.now();
     final isPast = hour <= now.hour;
+    final fg = isUnavail
+        ? AppColors.redFg
+        : isPast
+            ? _kFaded
+            : AppColors.greenDeep;
     return GestureDetector(
       onTap: (isPast || _isTodayFullyUnavailable) ? null : () => _toggleHour(hour),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: isUnavail
-              ? const Color(0xFFDC2626)
+              ? AppColors.redBg
               : isPast
-                  ? AppColors.secondary100
+                  ? _kRestGrey
                   : Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isUnavail
-                ? const Color(0xFFDC2626)
-                : isPast
-                    ? AppColors.secondary200
-                    : AppColors.secondary200,
-          ),
+          borderRadius: BorderRadius.circular(12),
+          border: isUnavail || isPast
+              ? null
+              : Border.all(color: AppColors.border),
         ),
-        child: Text(
-          '${hour.toString().padLeft(2, '0')}h',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: isUnavail
-                ? Colors.white
-                : isPast
-                    ? AppColors.secondary300
-                    : AppColors.brand950,
-          ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (isUnavail)
+              const Padding(
+                padding: EdgeInsets.only(right: 4),
+                child: Icon(Icons.lock_outline, size: 11, color: AppColors.redFg),
+              ),
+            Text(
+              '${hour.toString().padLeft(2, '0')}:00',
+              style: AppText.body(13.5, w: FontWeight.w700, c: fg),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _hourGrid(List<int> hours, int columns) => GridView.count(
+        crossAxisCount: columns,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        childAspectRatio: 1.9,
+        children: hours.map(_buildHourChip).toList(),
+      );
+
+  Widget _buildTodayCard(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
+    final cols = tablet ? 5 : 4;
+    final tzNow = _salonNow();
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _cardHeader(
+            icon: Icons.schedule_rounded,
+            title: (l?.tr('unavailability_today') ?? "Aujourd'hui — {date}")
+                .replaceAll(
+                    '{date}',
+                    DateFormat('d MMMM',
+                            Localizations.localeOf(context).languageCode)
+                        .format(DateTime.now())),
+            subtitle: l?.tr('unavailability_today_subtitle') ??
+                'Touchez une heure pour vous marquer indisponible (créneaux du jour)',
+            trailing: _saving
+                ? const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: AppColors.green),
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(height: 12),
+          // Full-day shortcut for today — same action as tapping today in
+          // the calendar below (`_toggleDay`, with its conflict check).
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.beige,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l?.tr('unavailability_full_day_toggle') ??
+                        'Journée entière',
+                    style: AppText.body(13.5, w: FontWeight.w700),
+                  ),
+                ),
+                AppToggle(
+                  value: _isTodayFullyUnavailable,
+                  activeColor: AppColors.redFg,
+                  onChanged: (_) {
+                    if (_saving) return;
+                    _toggleDay(DateTime(tzNow.year, tzNow.month, tzNow.day));
+                  },
+                ),
+              ],
+            ),
+          ),
+          if (_isTodayFullyUnavailable) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.redBg,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.block_rounded,
+                      size: 16, color: AppColors.redFg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l?.tr('unavailability_full_day') ??
+                          'Journée entière indisponible',
+                      style: AppText.body(13,
+                          w: FontWeight.w700, c: AppColors.redFg),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 14),
+            Text(
+              (l?.tr('unavailability_morning') ?? 'Matin').toUpperCase(),
+              style: AppText.label(c: AppColors.textMuted),
+            ),
+            const SizedBox(height: 8),
+            _hourGrid(_morningHours, cols),
+            const SizedBox(height: 14),
+            Text(
+              (l?.tr('unavailability_afternoon') ?? 'Après-midi')
+                  .toUpperCase(),
+              style: AppText.label(c: AppColors.textMuted),
+            ),
+            const SizedBox(height: 8),
+            _hourGrid(_afternoonHours, cols),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCalendarCard(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final loc = Localizations.localeOf(context).languageCode;
+    final rawMonth = DateFormat('MMMM yyyy', loc).format(_focusedMonth);
+    final monthLabel = rawMonth.isEmpty
+        ? rawMonth
+        : rawMonth[0].toUpperCase() + rawMonth.substring(1);
+
+    // Build grid of days
+    final firstDay = DateTime(_focusedMonth.year, _focusedMonth.month, 1);
+    final startOffset = (firstDay.weekday - 1) % 7;
+    final daysInMonth =
+        DateTime(_focusedMonth.year, _focusedMonth.month + 1, 0).day;
+    final tzNow = _salonNow();
+    final todayKey = _todayKey();
+    final todayStart = DateTime(tzNow.year, tzNow.month, tzNow.day);
+
+    return AppCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _cardHeader(
+            icon: Icons.calendar_month_rounded,
+            title: l?.tr('unavailability_calendar_title') ??
+                'Indisponibilités par jour',
+            subtitle: l?.tr('unavailability_calendar_subtitle') ??
+                'Touchez un jour pour le marquer indisponible (journée entière)',
+          ),
+          const SizedBox(height: 14),
+          // Month navigation
+          Row(
+            children: [
+              Expanded(
+                child: Text(monthLabel,
+                    style: AppText.body(16, w: FontWeight.w700)),
+              ),
+              RoundIconButton(
+                icon: Icons.chevron_left_rounded,
+                bg: AppColors.beige,
+                size: 40,
+                onTap: _prevMonth,
+              ),
+              const SizedBox(width: 6),
+              RoundIconButton(
+                icon: Icons.chevron_right_rounded,
+                bg: AppColors.beige,
+                size: 40,
+                onTap: _nextMonth,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // Weekday headers
+          Row(
+            children: (loc == 'fr'
+                    ? ['L', 'M', 'M', 'J', 'V', 'S', 'D']
+                    : ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+                .map((d) => Expanded(
+                      child: Center(
+                        child: Text(
+                          d,
+                          style: AppText.body(11.5,
+                              w: FontWeight.w700, c: AppColors.textMuted),
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
+          const SizedBox(height: 6),
+
+          // Days grid
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 7,
+              mainAxisSpacing: 2,
+              crossAxisSpacing: 2,
+              childAspectRatio: 1,
+            ),
+            itemCount: startOffset + daysInMonth,
+            itemBuilder: (ctx, index) {
+              if (index < startOffset) return const SizedBox();
+              final day = index - startOffset + 1;
+              final date =
+                  DateTime(_focusedMonth.year, _focusedMonth.month, day);
+              final key = _isoDate(date);
+              final isUnavailable = _unavailable.contains(key);
+              final isToday = todayKey == key;
+              final isPast = date.isBefore(todayStart);
+              // Display only: weekly rest day / day with blocked hours.
+              final isRest = _recurringDaysOff.contains(date.weekday);
+              final hasSlots =
+                  !isUnavailable && (_unavailableSlots[key]?.isNotEmpty ?? false);
+
+              final Color? bg = isUnavailable
+                  ? AppColors.redBg
+                  : (isRest && !isPast)
+                      ? _kRestGrey
+                      : null;
+              final Color fg = isUnavailable
+                  ? AppColors.redFg
+                  : isPast
+                      ? _kFaded
+                      : isRest
+                          ? const Color(0xFF8C887F)
+                          : AppColors.greenDeep;
+
+              return GestureDetector(
+                onTap: isPast ? null : () => _toggleDay(date),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  margin: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: bg,
+                    shape: BoxShape.circle,
+                    border: isToday && !isUnavailable
+                        ? Border.all(color: AppColors.green, width: 2)
+                        : null,
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Text(
+                        '$day',
+                        style: AppText.body(13.5,
+                            w: isToday || isUnavailable
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            c: fg),
+                      ),
+                      if (hasSlots)
+                        Positioned(
+                          bottom: 4,
+                          child: Container(
+                            width: 5,
+                            height: 5,
+                            decoration: const BoxDecoration(
+                                color: _kSlotDot, shape: BoxShape.circle),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Divider(height: 1, color: AppColors.divider),
+          ),
+          // Legend
+          Wrap(
+            spacing: 14,
+            runSpacing: 8,
+            children: [
+              _LegendDot(
+                  color: AppColors.redBg,
+                  label: l?.tr('unavailability_legend_unavailable') ??
+                      'Indisponible'),
+              _LegendDot(
+                  color: Colors.white,
+                  border: AppColors.border,
+                  dot: true,
+                  label: l?.tr('unavailability_legend_blocked_slots') ??
+                      'Créneaux bloqués'),
+              _LegendDot(
+                  color: _kRestGrey,
+                  label: l?.tr('unavailability_legend_rest') ?? 'Repos'),
+              _LegendDot(
+                  color: Colors.white,
+                  border: AppColors.green,
+                  label: l?.tr('unavailability_legend_today') ??
+                      "Aujourd'hui"),
+              _LegendDot(
+                  color: Colors.white,
+                  border: AppColors.border,
+                  faded: true,
+                  label: l?.tr('unavailability_legend_past') ?? 'Passé'),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -1237,9 +1573,7 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
   @override
   Widget build(BuildContext context) {
     super.build(context); // required by AutomaticKeepAliveClientMixin
-    final loc = Localizations.localeOf(context).languageCode;
-    final monthLabel =
-        DateFormat('MMMM yyyy', loc).format(_focusedMonth);
+    final l = AppLocalizations.of(context);
     final unavailableThisMonth = _unavailable
         .where((d) {
           final dt = DateTime.parse(d);
@@ -1248,385 +1582,122 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
         })
         .length;
 
-    // Build grid of days
-    final firstDay = DateTime(_focusedMonth.year, _focusedMonth.month, 1);
-    final startOffset = (firstDay.weekday - 1) % 7;
-    final daysInMonth =
-        DateTime(_focusedMonth.year, _focusedMonth.month + 1, 0).day;
+    final info = InfoBox(
+      text: l?.tr('unavailability_info') ??
+          'Marquez vos indisponibilités par heure (aujourd\'hui) ou par jour entier (calendrier).',
+      bg: AppColors.amberBg,
+      fg: AppColors.amberFg,
+    );
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Info banner
-          Container(
-            padding: const EdgeInsets.all(14),
+    final summary = unavailableThisMonth > 0
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF7ED),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFFED7AA)),
+              color: AppColors.redBg,
+              borderRadius: BorderRadius.circular(16),
             ),
             child: Row(
               children: [
-                const Icon(Icons.info_outline_rounded,
-                    size: 18, color: Color(0xFFEA580C)),
+                const Icon(Icons.event_busy_outlined,
+                    size: 18, color: AppColors.redFg),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    AppLocalizations.of(context)?.tr('unavailability_info') ?? 'Marquez vos indisponibilités par heure (aujourd\'hui) ou par jour entier (calendrier).',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF92400E),
-                    ),
+                    (l?.tr('unavailability_days_count') ??
+                            '{count} jour{plural} indisponible{plural} ce mois-ci')
+                        .replaceAll('{count}', '$unavailableThisMonth')
+                        .replaceAll(
+                            '{plural}', unavailableThisMonth > 1 ? 's' : ''),
+                    style: AppText.body(13.5,
+                        w: FontWeight.w700, c: AppColors.redFg),
                   ),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 20),
+          )
+        : null;
 
-          // ── Recurring days off ──
-          _buildRecurringDaysOff(),
-          const SizedBox(height: 16),
+    const gap = SizedBox(height: 16);
 
-          // ── Today's hourly unavailability ──
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.secondary100),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.all(16),
-            child: Column(
+    return ColoredBox(
+      color: AppColors.cream,
+      child: LayoutBuilder(builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 760;
+        final hPad = isTablet(context) ? 24.0 : AppSpace.screen;
+        if (wide) {
+          // Tablet / wide pane: two columns.
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(hPad, 16, hPad, 40),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.schedule_rounded,
-                        size: 18, color: AppColors.brand600),
-                    const SizedBox(width: 8),
-                    Text(
-                      (AppLocalizations.of(context)?.tr('unavailability_today') ?? "Aujourd'hui — {date}").replaceAll('{date}', DateFormat('d MMMM', Localizations.localeOf(context).languageCode).format(DateTime.now())),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: AppColors.brand950,
-                      ),
-                    ),
-                    if (_saving) ...[
-                      const SizedBox(width: 8),
-                      const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: AppColors.brand500),
-                      ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      info,
+                      gap,
+                      _buildRecurringDaysOff(),
+                      gap,
+                      _buildTodayCard(context),
                     ],
-                  ],
+                  ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  AppLocalizations.of(context)
-                          ?.tr('unavailability_today_subtitle') ??
-                      'Touchez une heure pour vous marquer indisponible (créneaux du jour)',
-                  style: TextStyle(fontSize: 11, color: AppColors.secondary400),
-                ),
-                if (_isTodayFullyUnavailable) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFEE2E2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.block_rounded, size: 16, color: Color(0xFFDC2626)),
-                        const SizedBox(width: 8),
-                        Text(
-                          AppLocalizations.of(context)?.tr('unavailability_full_day') ?? 'Journée entière indisponible',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF991B1B),
-                          ),
-                        ),
-                      ],
-                    ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildCalendarCard(context),
+                      if (summary != null) ...[gap, summary],
+                    ],
                   ),
-                ] else ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    AppLocalizations.of(context)?.tr('unavailability_morning') ?? 'Matin',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.secondary500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _morningHours.map(_buildHourChip).toList(),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    AppLocalizations.of(context)?.tr('unavailability_afternoon') ?? 'Après-midi',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.secondary500,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: _afternoonHours.map((h) => Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: _buildHourChip(h),
-                      )).toList(),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // ── Calendar for full-day unavailability ──
-          Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.secondary100),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
                 ),
               ],
             ),
-            padding: const EdgeInsets.all(16),
+          );
+        }
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 40),
+          child: MaxWidth(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.calendar_month_rounded,
-                        size: 18, color: AppColors.brand600),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        AppLocalizations.of(context)
-                                ?.tr('unavailability_calendar_title') ??
-                            'Indisponibilités par jour',
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.brand950),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    AppLocalizations.of(context)
-                            ?.tr('unavailability_calendar_subtitle') ??
-                        'Touchez un jour pour le marquer indisponible (journée entière)',
-                    style:
-                        TextStyle(fontSize: 11, color: AppColors.secondary400),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // Month navigation
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    IconButton(
-                      onPressed: _prevMonth,
-                      icon: const Icon(Icons.chevron_left_rounded),
-                      color: AppColors.secondary500,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
-                    Text(
-                      monthLabel,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppColors.brand950,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: _nextMonth,
-                      icon: const Icon(Icons.chevron_right_rounded),
-                      color: AppColors.secondary500,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                // Weekday headers
-                Row(
-                  children: (Localizations.localeOf(context).languageCode == 'fr'
-                    ? ['L', 'M', 'M', 'J', 'V', 'S', 'D']
-                    : ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
-                      .map((d) => Expanded(
-                            child: Center(
-                              child: Text(
-                                d,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.secondary400,
-                                ),
-                              ),
-                            ),
-                          ))
-                      .toList(),
-                ),
-                const SizedBox(height: 8),
-
-                // Days grid
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate:
-                      const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 7,
-                    mainAxisSpacing: 6,
-                    crossAxisSpacing: 4,
-                    childAspectRatio: 1,
-                  ),
-                  itemCount: startOffset + daysInMonth,
-                  itemBuilder: (ctx, index) {
-                    if (index < startOffset) return const SizedBox();
-                    final day = index - startOffset + 1;
-                    final date = DateTime(
-                        _focusedMonth.year, _focusedMonth.month, day);
-                    final key = _isoDate(date);
-                    final isUnavailable = _unavailable.contains(key);
-                    final isToday = _todayKey() == key;
-                    final tzNow = _salonNow();
-                    final isPast = date.isBefore(
-                        DateTime(tzNow.year, tzNow.month, tzNow.day));
-
-                    return GestureDetector(
-                      onTap: isPast ? null : () => _toggleDay(date),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 150),
-                        decoration: BoxDecoration(
-                          color: isUnavailable
-                              ? const Color(0xFFDC2626)
-                              : isPast
-                                  ? AppColors.secondary50
-                                  : isToday
-                                      ? AppColors.brand50
-                                      : Colors.transparent,
-                          shape: BoxShape.circle,
-                          border: isToday && !isUnavailable
-                              ? Border.all(
-                                  color: AppColors.brand400, width: 1.5)
-                              : null,
-                        ),
-                        child: Center(
-                          child: Text(
-                            '$day',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: isToday
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                              color: isUnavailable
-                                  ? Colors.white
-                                  : isPast
-                                      ? AppColors.secondary300
-                                      : AppColors.brand950,
-                            ),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                info,
+                gap,
+                _buildRecurringDaysOff(),
+                gap,
+                _buildTodayCard(context),
+                gap,
+                _buildCalendarCard(context),
+                if (summary != null) ...[gap, summary],
               ],
             ),
           ),
-          const SizedBox(height: 16),
-
-          // Summary
-          if (unavailableThisMonth > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEE2E2),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.event_busy_outlined,
-                      size: 18, color: Color(0xFFDC2626)),
-                  const SizedBox(width: 10),
-                  Text(
-                    (AppLocalizations.of(context)?.tr('unavailability_days_count') ?? '{count} jour{plural} indisponible{plural} ce mois-ci')
-                        .replaceAll('{count}', '$unavailableThisMonth')
-                        .replaceAll('{plural}', unavailableThisMonth > 1 ? 's' : ''),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF991B1B),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          const SizedBox(height: 16),
-
-          // Legend
-          Builder(builder: (context) {
-            final l = AppLocalizations.of(context);
-            return Row(
-              children: [
-                _LegendDot(color: const Color(0xFFDC2626), label: l?.tr('unavailability_legend_unavailable') ?? 'Indisponible'),
-                const SizedBox(width: 16),
-                _LegendDot(color: AppColors.brand50, label: l?.tr('unavailability_legend_today') ?? "Aujourd'hui", border: AppColors.brand400),
-                const SizedBox(width: 16),
-                _LegendDot(color: AppColors.secondary50, label: l?.tr('unavailability_legend_past') ?? 'Passé'),
-              ],
-            );
-          }),
-          const SizedBox(height: 40),
-        ],
-      ),
+        );
+      }),
     );
   }
 }
 
 class _LegendDot extends StatelessWidget {
-  const _LegendDot({required this.color, required this.label, this.border});
+  const _LegendDot({
+    required this.color,
+    required this.label,
+    this.border,
+    this.dot = false,
+    this.faded = false,
+  });
   final Color color;
   final String label;
   final Color? border;
+  final bool dot;
+  final bool faded;
 
   @override
   Widget build(BuildContext context) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           width: 14,
@@ -1638,14 +1709,27 @@ class _LegendDot extends StatelessWidget {
                 ? Border.all(color: border!, width: 1.5)
                 : null,
           ),
+          child: dot
+              ? Center(
+                  child: Container(
+                    width: 5,
+                    height: 5,
+                    decoration: const BoxDecoration(
+                        color: _kSlotDot, shape: BoxShape.circle),
+                  ),
+                )
+              : faded
+                  ? Center(
+                      child: Text('1',
+                          style: AppText.body(7, w: FontWeight.w700, c: _kFaded)),
+                    )
+                  : null,
         ),
         const SizedBox(width: 6),
         Text(
           label,
-          style: const TextStyle(
-            fontSize: 11,
-            color: AppColors.secondary500,
-          ),
+          style: AppText.body(11.5,
+              w: FontWeight.w600, c: const Color(0xFF5E6B57)),
         ),
       ],
     );
@@ -2129,7 +2213,7 @@ class _MemberAddAppointmentSheetState
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: categories.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
               itemBuilder: (context, i) {
                 final isAll = i == 0;
                 final cat = isAll ? null : categories[i - 1];
@@ -2143,19 +2227,17 @@ class _MemberAddAppointmentSheetState
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: active ? AppColors.brand600 : Colors.white,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: active ? AppColors.brand600 : AppColors.secondary200,
-                      ),
+                      color: active ? AppColors.greenDark : Colors.white,
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
+                      border: active
+                          ? null
+                          : Border.all(color: AppColors.border),
                     ),
                     child: Text(
                       isAll ? (l?.tr('booking_all') ?? 'Tous') : cat!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: active ? Colors.white : AppColors.brand800,
-                      ),
+                      style: AppText.body(12.5,
+                          w: FontWeight.w700,
+                          c: active ? AppColors.cream : AppColors.greenDeep),
                     ),
                   ),
                 );
@@ -2392,24 +2474,19 @@ class _MemberAddAppointmentSheetState
                 height: 4,
                 margin: const EdgeInsets.symmetric(vertical: 12),
                 decoration: BoxDecoration(
-                  color: AppColors.secondary200,
+                  color: const Color(0xFFDDD6CA),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
             Text(
               l?.tr('appointments_new_title') ?? 'Nouveau rendez-vous',
-              style: GoogleFonts.dmSans(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950,
-              ),
+              style: AppText.title(23),
             ),
             const SizedBox(height: 4),
             Text(
               (l?.tr('member_add_subtitle') ?? 'Rendez-vous assigné à {name}').replaceAll('{name}', widget.member.name),
-              style: const TextStyle(
-                  fontSize: 12, color: AppColors.secondary400),
+              style: AppText.muted(13),
             ),
             const SizedBox(height: 20),
 
@@ -2457,27 +2534,26 @@ class _MemberAddAppointmentSheetState
             GestureDetector(
               onTap: _pickDate,
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 12),
+                height: 52,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
                 decoration: BoxDecoration(
-                  color: AppColors.secondary50,
-                  border: Border.all(color: AppColors.secondary200),
-                  borderRadius: BorderRadius.circular(10),
+                  color: Colors.white,
+                  border: Border.all(color: AppColors.border),
+                  borderRadius: BorderRadius.circular(AppRadius.field),
                 ),
                 child: Row(
                   children: [
                     const Icon(Icons.calendar_today_outlined,
-                        size: 16, color: AppColors.secondary400),
-                    const SizedBox(width: 8),
+                        size: 18, color: AppColors.green),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         dateStr,
-                        style: const TextStyle(
-                            fontSize: 13, color: AppColors.brand950),
+                        style: AppText.body(14.5, w: FontWeight.w600),
                       ),
                     ),
                     const Icon(Icons.keyboard_arrow_down_rounded,
-                        size: 18, color: AppColors.secondary400),
+                        color: AppColors.textMuted),
                   ],
                 ),
               ),
@@ -2618,7 +2694,7 @@ class _MemberAddAppointmentSheetState
             // Submit button
             SizedBox(
               width: double.infinity,
-              height: 48,
+              height: 54,
               child: ElevatedButton.icon(
                 onPressed: _loading ? null : _submit,
                 icon: _loading
@@ -2636,11 +2712,10 @@ class _MemberAddAppointmentSheetState
                       fontWeight: FontWeight.bold, fontSize: 14),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
+                  backgroundColor: AppColors.green,
                   foregroundColor: Colors.white,
                   elevation: 0,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
+                  shape: const StadiumBorder(),
                 ),
               ),
             ),
@@ -2760,33 +2835,26 @@ class _MemberAddAppointmentSheetState
 
   Widget _label(String text) => Text(
         text,
-        style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: AppColors.secondary700,
-        ),
+        style: AppText.body(13, w: FontWeight.w700),
       );
 
   InputDecoration _inputDecoration(String hint) => InputDecoration(
         hintText: hint,
-        hintStyle:
-            const TextStyle(fontSize: 13, color: AppColors.secondary400),
         filled: true,
-        fillColor: AppColors.secondary50,
+        fillColor: Colors.white,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary200),
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          borderSide: const BorderSide(color: AppColors.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary200),
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          borderSide: const BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide:
-              const BorderSide(color: AppColors.brand400, width: 1.5),
+          borderRadius: BorderRadius.circular(AppRadius.field),
+          borderSide: const BorderSide(color: AppColors.green, width: 2),
         ),
       );
 }
@@ -2818,38 +2886,35 @@ class _MemberPeriodChips extends StatelessWidget {
       AppointmentsPeriod.last6Months,
     ];
 
-    return Row(
-      children: periods.map((p) {
-        final active = p == selected;
-        return Expanded(
-          child: GestureDetector(
-            onTap: () => onSelect(p),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              margin: EdgeInsets.only(
-                  right: p == periods.last ? 0 : 6),
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(
-                color: active ? AppColors.brand50 : Colors.white,
-                border: Border.all(
-                    color:
-                        active ? AppColors.brand600 : AppColors.secondary200),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                label(p),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color:
-                      active ? AppColors.brand700 : AppColors.secondary500,
+    // Maquette : faux select ("7 derniers jours ▾") qui ouvre la liste
+    // des périodes dans une feuille.
+    return SelectBox(
+      value: label(selected),
+      icon: Icons.date_range_outlined,
+      onTap: () => showContentSheet<void>(
+        context,
+        title: l?.tr('member_period_title') ?? 'Période',
+        child: Builder(
+          builder: (sheetCtx) => DividedList(
+            children: [
+              for (final p in periods)
+                ListRow(
+                  title: label(p),
+                  titleColor:
+                      p == selected ? AppColors.green : AppColors.greenDeep,
+                  trailing: p == selected
+                      ? const Icon(Icons.check_rounded,
+                          size: 20, color: AppColors.green)
+                      : null,
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    onSelect(p);
+                  },
                 ),
-              ),
-            ),
+            ],
           ),
-        );
-      }).toList(),
+        ),
+      ),
     );
   }
 }

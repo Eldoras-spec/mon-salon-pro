@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../services/app_localizations.dart';
 
 /// ---------- Conteneurs ----------
 
@@ -279,7 +280,12 @@ class _Btn extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               if (icon != null) ...[Icon(icon, size: 18, color: iconColor ?? fg), const SizedBox(width: 8)],
-              Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: AppText.body(height >= 52 ? 15.5 : 14, w: FontWeight.w700, c: fg))),
+              // Flexible needs bounded width: a non-expanded button placed in
+              // a Row gets unbounded constraints and would throw.
+              if (expand)
+                Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: AppText.body(height >= 52 ? 15.5 : 14, w: FontWeight.w700, c: fg)))
+              else
+                Text(label, maxLines: 1, style: AppText.body(height >= 52 ? 15.5 : 14, w: FontWeight.w700, c: fg)),
             ]),
           ),
         ),
@@ -671,7 +677,7 @@ class StepProgress extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Étape $step sur $total', style: AppText.body(12.5, w: FontWeight.w700, c: AppColors.green)),
+            Text((AppLocalizations.of(context)?.tr('common_step_of') ?? 'Étape {step} sur {total}').replaceAll('{step}', '$step').replaceAll('{total}', '$total'), style: AppText.body(12.5, w: FontWeight.w700, c: AppColors.green)),
             const SizedBox(height: 6),
             Row(children: [
               for (var i = 1; i <= total; i++)

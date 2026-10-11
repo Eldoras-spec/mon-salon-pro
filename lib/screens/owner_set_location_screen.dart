@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../constants/allowed_countries.dart';
@@ -13,7 +12,10 @@ import '../models/salon_model.dart';
 import '../services/app_localizations.dart';
 import '../services/ip_country_service.dart';
 import '../theme/app_colors.dart';
-import '../widgets/custom_button.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
+import 'owner_onboarding_step1_screen.dart' show OnboardingPrimaryButton;
 
 /// Dedicated, focused screen to set the salon's location AFTER onboarding.
 /// Surfaced by the Home "set location" setup card. The owner is encouraged
@@ -206,193 +208,188 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
     final l = AppLocalizations.of(context);
     final hasCoords = _latitude != null && _longitude != null;
     return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 1,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.brand950),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          l?.tr('set_location_title') ?? 'Localisation du salon',
-          style: GoogleFonts.dmSans(
-            fontWeight: FontWeight.bold,
-            color: AppColors.brand950,
-            fontSize: 18,
-          ),
-        ),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // GPS recommendation banner.
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.brand50,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.brand100),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(Icons.tips_and_updates_outlined,
-                            size: 20, color: AppColors.brand600),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            l?.tr('set_location_gps_tip') ??
-                                'Pour une position exacte, utilisez le bouton « Ma position » une fois sur place, au salon. La saisie manuelle de l\'adresse est moins précise.',
-                            style: const TextStyle(
-                                fontSize: 13,
-                                color: AppColors.brand900,
-                                height: 1.4),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // GPS button.
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed:
-                          _isGettingLocation ? null : _getCurrentLocation,
-                      icon: _isGettingLocation
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: AppColors.brand500),
-                            )
-                          : Icon(
-                              hasCoords
-                                  ? Icons.check_circle
-                                  : Icons.my_location,
-                              size: 18,
-                              color: hasCoords
-                                  ? Colors.green
-                                  : AppColors.brand600),
-                      label: Text(
-                        _isGettingLocation
-                            ? (l?.tr('salon_edit_info_gps_loading') ??
-                                'Localisation...')
-                            : (hasCoords
-                                ? (l?.tr('salon_edit_info_gps_captured') ??
-                                    'Position capturée')
-                                : (l?.tr('salon_edit_info_gps_use') ??
-                                    'Utiliser ma position')),
-                        style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color:
-                                hasCoords ? Colors.green : AppColors.brand600),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        side: BorderSide(
-                            color: hasCoords
-                                ? Colors.green
-                                : AppColors.brand300),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Map preview when coords are known.
-                  if (hasCoords) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: SizedBox(
-                        height: 150,
-                        child: IgnorePointer(
-                          child: FlutterMap(
-                            options: MapOptions(
-                              initialCenter: LatLng(_latitude!, _longitude!),
-                              initialZoom: 15,
-                              interactionOptions: const InteractionOptions(
-                                  flags: InteractiveFlag.none),
-                            ),
-                            children: [
-                              TileLayer(
-                                urlTemplate:
-                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                userAgentPackageName: 'com.blagence.monsalon',
-                              ),
-                              MarkerLayer(markers: [
-                                Marker(
-                                  point: LatLng(_latitude!, _longitude!),
-                                  width: 32,
-                                  height: 32,
-                                  child: const Icon(Icons.location_on,
-                                      color: AppColors.brand600, size: 32),
-                                ),
-                              ]),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                  ],
-
-                  _countryDropdown(l),
-                  const SizedBox(height: 14),
-                  _field(_streetController,
-                      l?.tr('salon_edit_info_street') ?? 'Adresse (rue et numéro)',
-                      icon: Icons.signpost_outlined),
-                  const SizedBox(height: 14),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                child: MaxWidth(
+                  width: 600,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: _field(_cityController,
-                            l?.tr('salon_edit_info_city') ?? 'Ville',
-                            icon: Icons.location_city_outlined),
+                      ScreenTitle(
+                        l?.tr('set_location_title') ?? 'Localisation du salon',
+                        onBack: () => Navigator.pop(context),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        flex: 2,
-                        child: _field(_postalCodeController,
-                            l?.tr('salon_edit_info_postal') ?? 'Code postal',
-                            icon: Icons.markunread_mailbox_outlined,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly
-                            ]),
+                      const SizedBox(height: 18),
+
+                      // GPS recommendation banner.
+                      InfoBox(
+                        icon: Icons.tips_and_updates_outlined,
+                        bg: AppColors.greenSoft,
+                        fg: AppColors.greenOk,
+                        text: l?.tr('set_location_gps_tip') ??
+                            'Pour une position exacte, utilisez le bouton « Ma position » une fois sur place, au salon. La saisie manuelle de l\'adresse est moins précise.',
+                      ),
+                      const SizedBox(height: 16),
+
+                      // GPS button.
+                      _buildGpsButton(l, hasCoords),
+                      const SizedBox(height: 16),
+
+                      // Map preview when coords are known.
+                      if (hasCoords) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(AppRadius.card),
+                          child: SizedBox(
+                            height: 170,
+                            child: IgnorePointer(
+                              child: FlutterMap(
+                                options: MapOptions(
+                                  initialCenter:
+                                      LatLng(_latitude!, _longitude!),
+                                  initialZoom: 15,
+                                  interactionOptions: const InteractionOptions(
+                                      flags: InteractiveFlag.none),
+                                ),
+                                children: [
+                                  TileLayer(
+                                    urlTemplate:
+                                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                    userAgentPackageName:
+                                        'com.blagence.monsalon',
+                                  ),
+                                  MarkerLayer(markers: [
+                                    Marker(
+                                      point: LatLng(_latitude!, _longitude!),
+                                      width: 34,
+                                      height: 34,
+                                      child: const Icon(Icons.location_on,
+                                          color: AppColors.green, size: 34),
+                                    ),
+                                  ]),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      AppCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _countryDropdown(l),
+                            const SizedBox(height: 14),
+                            _field(
+                                _streetController,
+                                l?.tr('salon_edit_info_street') ??
+                                    'Adresse (rue et numéro)',
+                                icon: Icons.signpost_outlined),
+                            const SizedBox(height: 14),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: _field(_cityController,
+                                      l?.tr('salon_edit_info_city') ?? 'Ville',
+                                      icon: Icons.location_city_outlined),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  flex: 2,
+                                  child: _field(
+                                      _postalCodeController,
+                                      l?.tr('salon_edit_info_postal') ??
+                                          'Code postal',
+                                      icon: Icons.markunread_mailbox_outlined,
+                                      keyboardType: TextInputType.number,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.digitsOnly
+                                      ]),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
-          ),
-          Container(
-            padding: EdgeInsets.fromLTRB(
-                20, 12, 20, 12 + MediaQuery.of(context).padding.bottom),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: AppColors.secondary200)),
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              decoration: const BoxDecoration(
+                color: AppColors.cream,
+                border: Border(top: BorderSide(color: AppColors.border)),
+              ),
+              child: MaxWidth(
+                width: 600,
+                child: OnboardingPrimaryButton(
+                  l?.tr('common_save') ?? 'Enregistrer',
+                  icon: Icons.check_rounded,
+                  loading: _saving,
+                  onTap: _save,
+                ),
+              ),
             ),
-            child: CustomButton(
-              text: l?.tr('common_save') ?? 'Enregistrer',
-              onPressed: _save,
-              isLoading: _saving,
-              icon: Icons.check,
-            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGpsButton(AppLocalizations? l, bool hasCoords) {
+    final label = _isGettingLocation
+        ? (l?.tr('salon_edit_info_gps_loading') ?? 'Localisation...')
+        : (hasCoords
+            ? (l?.tr('salon_edit_info_gps_captured') ?? 'Position capturée')
+            : (l?.tr('salon_edit_info_gps_use') ?? 'Utiliser ma position'));
+    final fg = hasCoords ? AppColors.greenOk : AppColors.green;
+    return Material(
+      color: hasCoords ? AppColors.greenLight : Colors.white,
+      borderRadius: BorderRadius.circular(24),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: _isGettingLocation ? null : _getCurrentLocation,
+        child: Container(
+          height: 48,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: fg, width: 1.5),
           ),
-        ],
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (_isGettingLocation)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: AppColors.green),
+                )
+              else
+                Icon(
+                    hasCoords
+                        ? Icons.check_circle_rounded
+                        : Icons.my_location_rounded,
+                    size: 18,
+                    color: fg),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body(14, w: FontWeight.w700, c: fg)),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -401,12 +398,7 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l?.tr('salon_edit_info_country') ?? 'Pays',
-            style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.secondary700)),
-        const SizedBox(height: 6),
+        FieldLabel(l?.tr('salon_edit_info_country') ?? 'Pays'),
         DropdownButtonFormField<Country>(
           // Re-key on the selected code so an async IP-detected pre-fill (set
           // after the first build) actually rebinds the field's initial value.
@@ -414,11 +406,13 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
           initialValue: _selectedCountry,
           isExpanded: true,
           icon: const Icon(Icons.keyboard_arrow_down_rounded,
-              color: AppColors.secondary400),
-          style: const TextStyle(fontSize: 14, color: AppColors.secondary800),
+              color: AppColors.textMuted),
+          style: AppText.body(14.5, w: FontWeight.w600),
+          dropdownColor: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.field),
           hint: Text(l?.tr('set_location_country_hint') ?? 'Sélectionnez un pays',
-              style: const TextStyle(
-                  fontSize: 14, color: AppColors.secondary400)),
+              style: AppText.body(14.5,
+                  w: FontWeight.w600, c: AppColors.textDisabled)),
           items: [
             for (final c in kAllowedCountries)
               DropdownMenuItem<Country>(
@@ -428,25 +422,10 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
               ),
           ],
           onChanged: (c) => setState(() => _selectedCountry = c),
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.public_outlined,
-                size: 18, color: AppColors.secondary400),
-            filled: true,
-            fillColor: Colors.white,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.secondary200),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.secondary200),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.brand400, width: 2),
-            ),
+          decoration: const InputDecoration(
+            fillColor: AppColors.cream,
+            prefixIcon: Icon(Icons.public_outlined,
+                size: 18, color: AppColors.textMuted),
           ),
         ),
       ],
@@ -460,35 +439,15 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.secondary700)),
-        const SizedBox(height: 6),
+        FieldLabel(label),
         TextField(
           controller: c,
           keyboardType: keyboardType,
           inputFormatters: inputFormatters,
-          style: const TextStyle(fontSize: 14, color: AppColors.secondary800),
+          style: AppText.body(14.5, w: FontWeight.w600),
           decoration: InputDecoration(
-            prefixIcon: Icon(icon, size: 18, color: AppColors.secondary400),
-            filled: true,
-            fillColor: Colors.white,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.secondary200),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.secondary200),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: const BorderSide(color: AppColors.brand400, width: 2),
-            ),
+            fillColor: AppColors.cream,
+            prefixIcon: Icon(icon, size: 18, color: AppColors.textMuted),
           ),
         ),
       ],

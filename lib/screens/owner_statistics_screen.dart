@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../models/appointment_model.dart';
 import '../models/order_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
-import '../widgets/member_avatar.dart';
+import '../widgets/ds/ui.dart';
+import '../widgets/ds/responsive.dart';
 import '../utils/currency_helper.dart';
 import '../utils/timezone_helper.dart';
 
+/// Statistics. Phone: single column. Tablet: hero + KPI tiles in a row on
+/// top, cards on 2 columns.
 class OwnerStatisticsScreen extends ConsumerWidget {
   const OwnerStatisticsScreen({super.key});
 
@@ -20,43 +23,121 @@ class OwnerStatisticsScreen extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final appointmentsAsync = ref.watch(ownerStatisticsAppointmentsProvider);
     final ordersAsync = ref.watch(ownerStatisticsOrdersProvider);
-    final currency = ref.watch(ownerSalonProvider).value?.currency ?? 'MAD';
+    final salon = ref.watch(ownerSalonProvider).value;
+    final currency = salon?.currency ?? 'MAD';
+    final period = ref.watch(statisticsPeriodProvider);
+    final range = resolveStatisticsRange(period, salon?.timezone);
+    final canPop = Navigator.of(context).canPop();
+
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ScreenTitle(
+          l?.tr('statistics_title') ?? 'Statistiques',
+          subtitle: _rangeLabel(context, period, range),
+          onBack: canPop ? () => Navigator.pop(context) : null,
+        ),
+        const SizedBox(height: 12),
+        _StatisticsPeriodChips(
+          selected: period,
+          onSelect: (p) => ref.read(statisticsPeriodProvider.notifier).state = p,
+        ),
+        const SizedBox(height: 4),
+      ],
+    );
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        title: Text(
-          l?.tr('statistics_title') ?? 'Statistiques',
-          style: GoogleFonts.dmSans(
-            fontWeight: FontWeight.bold,
-            color: AppColors.brand950,
-            fontSize: 20,
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: appointmentsAsync.when(
+          loading: () => _Frame(
+            header: header,
+            child: const Padding(
+              padding: EdgeInsets.only(top: 60),
+              child: Center(child: CircularProgressIndicator(color: AppColors.green)),
+            ),
           ),
+          error: (e, _) => _Frame(
+            header: header,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 40),
+              child: Center(
+                child: Text('${l?.tr('common_error_short') ?? 'Erreur'} : $e',
+                    textAlign: TextAlign.center, style: AppText.muted(13.5)),
+              ),
+            ),
+          ),
+          data: (appointments) {
+            final orders = ordersAsync.valueOrNull ?? [];
+            return _StatisticsBody(
+              header: header,
+              appointments: appointments,
+              orders: orders,
+              currency: currency,
+            );
+          },
         ),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: AppColors.brand950),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: appointmentsAsync.when(
-        loading: () => const Center(
-            child: CircularProgressIndicator(color: AppColors.brand600)),
-        error: (e, _) => Center(child: Text('${l?.tr('common_error_short') ?? 'Erreur'} : $e')),
-        data: (appointments) {
-          final orders = ordersAsync.valueOrNull ?? [];
-          return _StatisticsBody(
-              appointments: appointments, orders: orders, currency: currency);
-        },
       ),
     );
   }
+
+  /// Human label of the loaded range (wall-clock-UTC bounds, end exclusive).
+  static String _rangeLabel(BuildContext context, StatisticsPeriod p,
+      ({DateTime start, DateTime end}) r) {
+    final lang = Localizations.localeOf(context).languageCode;
+    final last = r.end.subtract(const Duration(days: 1));
+    String cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+    switch (p) {
+      case StatisticsPeriod.currentMonth:
+        return cap(DateFormat.yMMMM(lang).format(r.start));
+      case StatisticsPeriod.currentWeek:
+      case StatisticsPeriod.last3Months:
+        return '${DateFormat('d MMM', lang).format(r.start)} – ${DateFormat('d MMM yyyy', lang).format(last)}';
+      case StatisticsPeriod.last6Months:
+      case StatisticsPeriod.lastYear:
+        return '${cap(DateFormat('MMM yyyy', lang).format(r.start))} – ${DateFormat('MMM yyyy', lang).format(last)}';
+    }
+  }
 }
 
+class _Frame extends StatelessWidget {
+  const _Frame({required this.header, required this.child});
+  final Widget header;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [header, child],
+        ),
+      );
+}
+
+/// One line of the revenue breakdown (service or team member).
+typedef _SplitEntry = ({String name, double revenue, int count});
+
+const _splitPalette = <Color>[
+  AppColors.green,
+  Color(0xFFB8794F),
+  Color(0xFFA8853A),
+  Color(0xFF5C7590),
+  AppColors.plumFg,
+];
+
+Color _splitColor(int i) =>
+    i < _splitPalette.length ? _splitPalette[i] : AppColors.textDisabled;
+
 class _StatisticsBody extends ConsumerStatefulWidget {
-  const _StatisticsBody({required this.appointments, required this.orders, required this.currency});
+  const _StatisticsBody({
+    required this.header,
+    required this.appointments,
+    required this.orders,
+    required this.currency,
+  });
+  final Widget header;
   final List<AppointmentModel> appointments;
   final List<OrderModel> orders;
   final String currency;
@@ -66,6 +147,9 @@ class _StatisticsBody extends ConsumerStatefulWidget {
 }
 
 class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
+  /// Revenue breakdown tab: 0 = by service, 1 = by team member.
+  int _split = 0;
+
   // The appointments list is already server-filtered to the selected period
   // via [ownerStatisticsAppointmentsProvider]; no client-side filtering needed.
   List<AppointmentModel> get _filtered => widget.appointments;
@@ -81,64 +165,33 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
         .toList();
   }
 
-  void _showListBottomSheet(
-    BuildContext context, {
-    required String title,
-    required int itemCount,
-    required Widget Function(int index) itemBuilder,
-  }) {
-    final count = itemCount > 20 ? 20 : itemCount;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.7,
-        maxChildSize: 0.9,
-        minChildSize: 0.4,
-        expand: false,
-        builder: (ctx, scrollController) => Column(
-          children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.secondary300,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                title,
-                style: GoogleFonts.dmSans(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950,
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                controller: scrollController,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: count,
-                itemBuilder: (_, i) => itemBuilder(i),
-              ),
-            ),
+  /// Full list (max 20 rows, as before) in a bottom sheet on phone, a
+  /// centered dialog on tablet.
+  void _showListSheet(BuildContext context,
+      {required String title, required List<Widget> rows}) {
+    final shown = rows.take(20).toList();
+    showAdaptiveSheet<void>(
+      context,
+      title: title,
+      builder: (_) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < shown.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.divider),
+            shown[i],
           ],
-        ),
+        ],
       ),
     );
   }
 
+  String _money(double v) => CurrencyHelper.format(v, widget.currency);
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final lang = Localizations.localeOf(context).languageCode;
+    final tablet = isTablet(context);
     final items = _filtered;
     final completed = items.where((a) => a.status == 'completed').toList();
     final cancelled = items.where((a) => a.status == 'cancelled').toList();
@@ -149,22 +202,18 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
     final upcoming = items
         .where((a) => a.status == 'upcoming' && a.dateTime.isAfter(wallNow))
         .toList();
-    final totalRevenue =
-        completed.fold<double>(0, (s, a) => s + a.price);
+    final totalRevenue = completed.fold<double>(0, (s, a) => s + a.price);
     final avgPrice =
         completed.isNotEmpty ? totalRevenue / completed.length : 0.0;
 
-    // Top services
+    // Services (count + revenue)
     final serviceCounts = <String, int>{};
     final serviceRevenue = <String, double>{};
     for (final a in completed) {
-      serviceCounts[a.serviceName] =
-          (serviceCounts[a.serviceName] ?? 0) + 1;
+      serviceCounts[a.serviceName] = (serviceCounts[a.serviceName] ?? 0) + 1;
       serviceRevenue[a.serviceName] =
           (serviceRevenue[a.serviceName] ?? 0) + a.price;
     }
-    final topServices = serviceCounts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
 
     // Activity breakdown — granularity adapts to the selected period.
     // Week / month / 3 months → daily grid. 6 months / 1 year → monthly grid.
@@ -193,8 +242,7 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
         _ => 90,
       };
       binCount = dayCount;
-      binStarts = List.generate(dayCount,
-          (i) => start.add(Duration(days: i)));
+      binStarts = List.generate(dayCount, (i) => start.add(Duration(days: i)));
     }
     final dayCounts = List.filled(binCount, 0);
     final dayRevenues = List.filled(binCount, 0.0);
@@ -214,8 +262,8 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
           }
         }
       } else {
-        final day = DateTime.utc(
-            a.dateTime.year, a.dateTime.month, a.dateTime.day);
+        final day =
+            DateTime.utc(a.dateTime.year, a.dateTime.month, a.dateTime.day);
         final diff = day.isBefore(startDate)
             ? -1
             : day.difference(startDate).inHours ~/ 24;
@@ -232,19 +280,18 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
     for (final a in completed) {
       hourCounts[a.dateTime.hour]++;
     }
-    final peakHour = hourCounts.indexOf(
-        hourCounts.reduce((a, b) => a > b ? a : b));
+    final peakHour =
+        hourCounts.indexOf(hourCounts.reduce((a, b) => a > b ? a : b));
 
     // Member performance
     final memberCounts = <String, int>{};
     final memberRevenue = <String, double>{};
     for (final a in completed) {
-      final name = a.assignedMemberName ?? (l?.tr('statistics_unassigned') ?? 'Non assigné');
+      final name = a.assignedMemberName ??
+          (l?.tr('statistics_unassigned') ?? 'Non assigné');
       memberCounts[name] = (memberCounts[name] ?? 0) + 1;
       memberRevenue[name] = (memberRevenue[name] ?? 0) + a.price;
     }
-    final topMembers = memberCounts.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
 
     // ── Client analytics ──
     final clientRevenue = <String, double>{};
@@ -269,13 +316,18 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
         .where((e) => e.value >= 3)
         .toList()
       ..sort((a, b) => b.value.compareTo(a.value));
+    // Share of the period's distinct clients that are recurring (3+ visits
+    // in the period — same definition as the recurring list).
+    final double? recurringShare = clientVisits.isEmpty
+        ? null
+        : recurringClients.length / clientVisits.length;
     // "New this month" = first visit EVER is this month (client summaries),
     // not first visit inside the loaded period.
     final thisMonthStart = DateTime.utc(now.year, now.month, 1);
-    final newClientsThisMonth = (ref.watch(ownerClientSummariesProvider).value ??
-            const [])
-        .where((s) => !s.firstVisit.isBefore(thisMonthStart))
-        .toList();
+    final newClientsThisMonth =
+        (ref.watch(ownerClientSummariesProvider).value ?? const [])
+            .where((s) => !s.firstVisit.isBefore(thisMonthStart))
+            .toList();
 
     // ── Boutique analytics ──
     final filteredOrders = _filteredOrders;
@@ -288,8 +340,7 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
     final productRevenue = <String, double>{};
     for (final o in completedOrders) {
       for (final item in o.items) {
-        productSales[item.name] =
-            (productSales[item.name] ?? 0) + item.quantity;
+        productSales[item.name] = (productSales[item.name] ?? 0) + item.quantity;
         productRevenue[item.name] =
             (productRevenue[item.name] ?? 0) + item.total;
       }
@@ -297,322 +348,343 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
     final topProducts = productSales.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+    // ── Revenue breakdown entries (sorted by revenue) ──
+    List<_SplitEntry> entries(Map<String, double> rev, Map<String, int> cnt) =>
+        [
+          for (final e in rev.entries)
+            (name: e.key, revenue: e.value, count: cnt[e.key] ?? 0)
+        ]..sort((a, b) => b.revenue.compareTo(a.revenue));
+    final serviceEntries = entries(serviceRevenue, serviceCounts);
+    final memberEntries = entries(memberRevenue, memberCounts);
+
+    // ── Hero + KPI tiles ──
+    final peakLabel = completed.isNotEmpty
+        ? '${DateFormat.Hm(lang).format(DateTime(2000, 1, 1, peakHour))} – ${DateFormat.Hm(lang).format(DateTime(2000, 1, 1, peakHour + 1))}'
+        : '—';
+    final hero = _RevenueHero(
+      revenue: totalRevenue,
+      currency: widget.currency,
+      avgPrice: _money(avgPrice),
+      peak: peakLabel,
+    );
+    final tiles = Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: StatTile(
+            icon: Icons.check_rounded,
+            iconBg: AppColors.greenLight,
+            iconFg: AppColors.greenOk,
+            value: '${completed.length}',
+            label: l?.tr('statistics_completed') ?? 'Terminés',
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: StatTile(
+            icon: Icons.close_rounded,
+            iconBg: AppColors.redBg,
+            iconFg: AppColors.redFg,
+            valueColor: AppColors.redFg,
+            value: noShows.isEmpty
+                ? '${cancelled.length}'
+                : '${cancelled.length} + ${noShows.length}',
+            label: noShows.isEmpty
+                ? (l?.tr('statistics_cancelled') ?? 'Annulés')
+                : (l?.tr('statistics_cancelled_no_show') ?? 'Annulés + absents'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: StatTile(
+            icon: Icons.schedule,
+            iconBg: AppColors.blueBg,
+            iconFg: AppColors.blueFg,
+            value: '${upcoming.length}',
+            label: l?.tr('statistics_upcoming') ?? 'À venir',
+          ),
+        ),
+      ],
+    );
+
+    // ── Cards ──
+    final activityCard = AppCard(
+      padding: const EdgeInsets.all(18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Period selector (5 explicit ranges — server-filtered data)
-          _StatisticsPeriodChips(
-            selected: ref.watch(statisticsPeriodProvider),
-            onSelect: (p) =>
-                ref.read(statisticsPeriodProvider.notifier).state = p,
-          ),
-
-          const SizedBox(height: 20),
-
-          // KPI cards
-          Row(
-            children: [
-              Expanded(
-                child: _KpiCard(
-                  label: l?.tr('statistics_revenue') ?? 'Revenus',
-                  value: CurrencyHelper.format(totalRevenue, widget.currency),
-                  icon: Icons.payments_rounded,
-                  iconColor: const Color(0xFF059669),
-                  iconBg: const Color(0xFFD1FAE5),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _KpiCard(
-                  label: l?.tr('statistics_avg_price') ?? 'Panier moyen',
-                  value: CurrencyHelper.format(avgPrice, widget.currency),
-                  icon: Icons.shopping_bag_outlined,
-                  iconColor: AppColors.brand600,
-                  iconBg: const Color(0xFFF5F3FF),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _KpiCard(
-                  label: l?.tr('statistics_completed') ?? 'Terminés',
-                  value: '${completed.length}',
-                  icon: Icons.check_circle_outline,
-                  iconColor: const Color(0xFF16A34A),
-                  iconBg: const Color(0xFFDCFCE7),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _KpiCard(
-                  label: noShows.isEmpty
-                      ? (l?.tr('statistics_cancelled') ?? 'Annulés')
-                      : (l?.tr('statistics_cancelled_no_show') ?? 'Annulés + absents'),
-                  value: noShows.isEmpty
-                      ? '${cancelled.length}'
-                      : '${cancelled.length} + ${noShows.length}',
-                  icon: Icons.cancel_outlined,
-                  iconColor: const Color(0xFFDC2626),
-                  iconBg: const Color(0xFFFEE2E2),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _KpiCard(
-                  label: l?.tr('statistics_upcoming') ?? 'À venir',
-                  value: '${upcoming.length}',
-                  icon: Icons.event_outlined,
-                  iconColor: const Color(0xFF2563EB),
-                  iconBg: const Color(0xFFEFF6FF),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _KpiCard(
-                  label: l?.tr('statistics_peak_hour') ?? 'Heure de pointe',
-                  value: completed.isNotEmpty
-                      ? DateFormat.Hm(Localizations.localeOf(context).languageCode)
-                          .format(DateTime(2000, 1, 1, peakHour))
-                      : '—',
-                  icon: Icons.access_time_rounded,
-                  iconColor: const Color(0xFFD97706),
-                  iconBg: const Color(0xFFFEF3C7),
-                ),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 28),
-
-          // Activity chart
-          _SectionHeader(title: l?.tr('statistics_activity') ?? 'Activité'),
-          const SizedBox(height: 14),
+          SectionLabel(l?.tr('statistics_activity') ?? 'Activité'),
+          const SizedBox(height: 8),
           _ActivityChart(
             dayCounts: dayCounts,
             dayRevenues: dayRevenues,
             startDate: startDate,
             binStarts: binStarts,
+            wallNow: wallNow,
             isWeek: period == StatisticsPeriod.currentWeek,
             isMonthly: isMonthly,
           ),
+        ],
+      ),
+    );
 
-          const SizedBox(height: 28),
-
-          // Top services
-          _SectionHeader(
-            title: l?.tr('statistics_popular_services') ?? 'Services populaires',
-            onSeeMore: topServices.length > 5
-                ? () => _showListBottomSheet(
+    final splitList = _split == 0 ? serviceEntries : memberEntries;
+    final splitTitle = l?.tr('statistics_revenue_split') ?? 'Répartition des revenus';
+    final splitTabLabel = _split == 0
+        ? (l?.tr('statistics_by_service') ?? 'Par prestation')
+        : (l?.tr('statistics_by_member') ?? 'Par employé');
+    final splitCard = AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionLabel(
+            splitTitle,
+            trailing: splitList.length > 5
+                ? LinkText(
+                    l?.tr('common_see_more') ?? 'Voir tout',
+                    onTap: () => _showListSheet(
                       context,
-                      title: l?.tr('statistics_popular_services') ?? 'Services populaires',
-                      itemCount: topServices.length,
-                      itemBuilder: (i) => _ServiceRow(
-                        name: topServices[i].key,
-                        count: topServices[i].value,
-                        revenue: serviceRevenue[topServices[i].key] ?? 0,
-                        maxCount: topServices.first.value,
-                        currency: widget.currency,
-                      ),
-                    )
+                      title: '$splitTitle · $splitTabLabel',
+                      rows: [
+                        for (final (i, e) in splitList.indexed)
+                          _SplitRow(
+                            entry: e,
+                            color: _splitColor(i),
+                            total: totalRevenue,
+                            currency: widget.currency,
+                          ),
+                      ],
+                    ),
+                  )
                 : null,
           ),
-          const SizedBox(height: 14),
-          if (topServices.isEmpty)
-            _EmptySection(message: l?.tr('statistics_no_completed_service') ?? 'Aucun service terminé')
-          else
-            ...topServices.take(5).map((e) => _ServiceRow(
-                  name: e.key,
-                  count: e.value,
-                  revenue: serviceRevenue[e.key] ?? 0,
-                  maxCount: topServices.first.value,
-                  currency: widget.currency,
-                )),
-
-          const SizedBox(height: 28),
-
-          // Team performance
-          if (topMembers.isNotEmpty) ...[
-            _SectionHeader(
-              title: l?.tr('statistics_team_performance') ?? 'Performance équipe',
-              onSeeMore: topMembers.length > 5
-                  ? () => _showListBottomSheet(
-                        context,
-                        title: l?.tr('statistics_team_performance') ?? 'Performance équipe',
-                        itemCount: topMembers.length,
-                        itemBuilder: (i) => _MemberRow(
-                          name: topMembers[i].key,
-                          count: topMembers[i].value,
-                          revenue: memberRevenue[topMembers[i].key] ?? 0,
-                          maxCount: topMembers.first.value,
-                          currency: widget.currency,
-                        ),
-                      )
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            ...topMembers.take(5).map((e) => _MemberRow(
-                  name: e.key,
-                  count: e.value,
-                  revenue: memberRevenue[e.key] ?? 0,
-                  maxCount: topMembers.first.value,
-                  currency: widget.currency,
-                )),
-          ],
-
-          // Top clients
-          if (topClients.isNotEmpty) ...[
-            const SizedBox(height: 28),
-            _SectionHeader(
-              title: l?.tr('statistics_top_clients') ?? 'Top clients',
-              onSeeMore: topClients.length > 5
-                  ? () => _showListBottomSheet(
-                        context,
-                        title: l?.tr('statistics_top_clients') ?? 'Top clients',
-                        itemCount: topClients.length,
-                        itemBuilder: (i) {
-                          final cid = topClients[i].key;
-                          return _ClientRow(
-                            name: clientNames[cid] ?? '—',
-                            visits: clientVisits[cid] ?? 0,
-                            revenue: topClients[i].value,
-                            currency: widget.currency,
-                          );
-                        },
-                      )
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            ...topClients.take(5).map((e) => _ClientRow(
-                  name: clientNames[e.key] ?? '—',
-                  visits: clientVisits[e.key] ?? 0,
-                  revenue: e.value,
-                  currency: widget.currency,
-                )),
-          ],
-
-          // Recurring clients
-          if (recurringClients.isNotEmpty) ...[
-            const SizedBox(height: 28),
-            _SectionHeader(
-              title: l?.tr('statistics_recurring_clients') ?? 'Clients récurrents',
-              onSeeMore: recurringClients.length > 5
-                  ? () => _showListBottomSheet(
-                        context,
-                        title: l?.tr('statistics_recurring_clients') ?? 'Clients récurrents',
-                        itemCount: recurringClients.length,
-                        itemBuilder: (i) {
-                          final cid = recurringClients[i].key;
-                          return _ClientRow(
-                            name: clientNames[cid] ?? '—',
-                            visits: recurringClients[i].value,
-                            revenue: clientRevenue[cid] ?? 0,
-                            currency: widget.currency,
-                          );
-                        },
-                      )
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            ...recurringClients.take(5).map((e) => _ClientRow(
-                  name: clientNames[e.key] ?? '—',
-                  visits: e.value,
-                  revenue: clientRevenue[e.key] ?? 0,
-                  currency: widget.currency,
-                )),
-          ],
-
-          // New clients this month
-          const SizedBox(height: 28),
-          _SectionHeader(title: l?.tr('statistics_new_clients_month') ?? 'Nouveaux clients ce mois'),
-          const SizedBox(height: 14),
-          _KpiCard(
-            label: l?.tr('statistics_new_clients') ?? 'Nouveaux clients',
-            value: '${newClientsThisMonth.length}',
-            icon: Icons.person_add_outlined,
-            iconColor: AppColors.brand600,
-            iconBg: const Color(0xFFF5F3FF),
+          const SizedBox(height: 8),
+          Segmented(
+            items: [
+              l?.tr('statistics_by_service') ?? 'Par prestation',
+              l?.tr('statistics_by_member') ?? 'Par employé',
+            ],
+            selected: _split,
+            bg: AppColors.beige,
+            height: 38,
+            onSelect: (i) => setState(() => _split = i),
           ),
-
-          // Cancellation rate
-          if (items.isNotEmpty) ...[
-            const SizedBox(height: 28),
-            _SectionHeader(title: l?.tr('statistics_cancellation_rate') ?? 'Taux d\'annulation'),
-            const SizedBox(height: 14),
-            _CancellationRate(
-              // No-shows count as lost bookings in the rate.
-              total: completed.length + cancelled.length + noShows.length,
-              cancelled: cancelled.length + noShows.length,
-            ),
-          ],
-
-          // ── Boutique stats ──
-          const SizedBox(height: 28),
-          _SectionHeader(title: l?.tr('statistics_boutique_sales') ?? 'Ventes boutique'),
           const SizedBox(height: 14),
+          if (splitList.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              child: Text(
+                l?.tr('statistics_no_completed_service') ??
+                    'Aucun service terminé',
+                textAlign: TextAlign.center,
+                style: AppText.muted(13.5),
+              ),
+            )
+          else
+            _RevenueSplit(
+              entries: splitList,
+              total: totalRevenue,
+              currency: widget.currency,
+              othersLabel: l?.tr('statistics_others') ?? 'Autres',
+            ),
+        ],
+      ),
+    );
+
+    Widget clientRow(int rank, String cid, int visits, double revenue) =>
+        _ClientRow(
+          rank: rank,
+          name: clientNames[cid] ?? '—',
+          visits: visits,
+          revenue: _money(revenue),
+        );
+
+    final topClientsTitle = l?.tr('statistics_top_clients') ?? 'Top clients';
+    final topClientsCard = AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionLabel(
+            topClientsTitle,
+            trailing: topClients.length > 3
+                ? LinkText(
+                    l?.tr('common_see_more') ?? 'Voir tout',
+                    onTap: () => _showListSheet(
+                      context,
+                      title: topClientsTitle,
+                      rows: [
+                        for (final (i, e) in topClients.indexed)
+                          clientRow(i + 1, e.key, clientVisits[e.key] ?? 0,
+                              e.value),
+                      ],
+                    ),
+                  )
+                : null,
+          ),
+          for (final (i, e) in topClients.take(3).indexed)
+            clientRow(i + 1, e.key, clientVisits[e.key] ?? 0, e.value),
+        ],
+      ),
+    );
+
+    final recurringTitle =
+        l?.tr('statistics_recurring_clients') ?? 'Clients récurrents';
+    final rate = _CancellationRate(
+      // No-shows count as lost bookings in the rate.
+      total: completed.length + cancelled.length + noShows.length,
+      cancelled: cancelled.length + noShows.length,
+    );
+    final clienteleCard = AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionLabel(l?.tr('statistics_clientele') ?? 'Clientèle'),
+          const SizedBox(height: 8),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _CreamTile(
+                    value: recurringShare == null
+                        ? '—'
+                        : '${(recurringShare * 100).round()} %',
+                    label: recurringTitle,
+                    hint: l?.tr('statistics_recurring_hint') ??
+                        '3 visites ou plus sur la période',
+                    progress: recurringShare,
+                    onTap: recurringClients.isEmpty
+                        ? null
+                        : () => _showListSheet(
+                              context,
+                              title: recurringTitle,
+                              rows: [
+                                for (final (i, e) in recurringClients.indexed)
+                                  clientRow(i + 1, e.key, e.value,
+                                      clientRevenue[e.key] ?? 0),
+                              ],
+                            ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _CreamTile(
+                    value: '${newClientsThisMonth.length}',
+                    label: l?.tr('statistics_new_clients_month') ??
+                        'Nouveaux clients ce mois',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            rate,
+          ],
+        ],
+      ),
+    );
+
+    final shopCard = AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionLabel(l?.tr('statistics_boutique_sales') ?? 'Ventes boutique'),
+          const SizedBox(height: 4),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: _KpiCard(
+                child: _BigKv(
+                  value: _money(boutiqueRevenue),
                   label: l?.tr('statistics_boutique_revenue') ?? 'CA Boutique',
-                  value: CurrencyHelper.format(boutiqueRevenue, widget.currency),
-                  icon: Icons.storefront_outlined,
-                  iconColor: const Color(0xFFD97706),
-                  iconBg: const Color(0xFFFEF3C7),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _KpiCard(
-                  label: l?.tr('statistics_orders') ?? 'Commandes',
+                child: _BigKv(
                   value: '${completedOrders.length}',
-                  icon: Icons.shopping_cart_outlined,
-                  iconColor: const Color(0xFF059669),
-                  iconBg: const Color(0xFFD1FAE5),
+                  label: l?.tr('statistics_orders') ?? 'Commandes',
                 ),
               ),
             ],
           ),
-
-          // Top products
           if (topProducts.isNotEmpty) ...[
-            const SizedBox(height: 28),
-            _SectionHeader(
-              title: l?.tr('statistics_top_products') ?? 'Top produits vendus',
-              onSeeMore: topProducts.length > 5
-                  ? () => _showListBottomSheet(
-                        context,
-                        title: l?.tr('statistics_top_products') ?? 'Top produits vendus',
-                        itemCount: topProducts.length,
-                        itemBuilder: (i) => _ProductRow(
-                          name: topProducts[i].key,
-                          quantity: topProducts[i].value,
-                          revenue: productRevenue[topProducts[i].key] ?? 0,
-                          maxQty: topProducts.first.value,
-                          currency: widget.currency,
-                        ),
-                      )
-                  : null,
+            const Divider(height: 24, color: AppColors.divider),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l?.tr('statistics_top_products') ?? 'Top produits vendus',
+                    style: AppText.body(13, w: FontWeight.w700),
+                  ),
+                ),
+                if (topProducts.length > 3)
+                  LinkText(
+                    l?.tr('common_see_more') ?? 'Voir tout',
+                    onTap: () => _showListSheet(
+                      context,
+                      title: l?.tr('statistics_top_products') ??
+                          'Top produits vendus',
+                      rows: [
+                        for (final e in topProducts)
+                          _ProductRow(
+                            name: e.key,
+                            quantity: e.value,
+                            revenue: _money(productRevenue[e.key] ?? 0),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(height: 14),
-            ...topProducts.take(5).map((e) => _ProductRow(
-                  name: e.key,
-                  quantity: e.value,
-                  revenue: productRevenue[e.key] ?? 0,
-                  maxQty: topProducts.first.value,
-                  currency: widget.currency,
-                )),
+            for (final e in topProducts.take(3))
+              _ProductRow(
+                name: e.key,
+                quantity: e.value,
+                revenue: _money(productRevenue[e.key] ?? 0),
+              ),
           ],
+        ],
+      ),
+    );
 
-          const SizedBox(height: 20),
+    final cards = <Widget>[
+      activityCard,
+      splitCard,
+      if (topClients.isNotEmpty) topClientsCard,
+      clienteleCard,
+      shopCard,
+    ];
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          widget.header,
+          if (tablet)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 11, child: hero),
+                  const SizedBox(width: 16),
+                  Expanded(flex: 10, child: tiles),
+                ],
+              ),
+            )
+          else ...[
+            hero,
+            const SizedBox(height: 12),
+            IntrinsicHeight(child: tiles),
+          ],
+          const SizedBox(height: 16),
+          ResponsiveGrid(tabletColumns: 2, children: cards),
         ],
       ),
     );
@@ -641,114 +713,95 @@ class _StatisticsPeriodChips extends StatelessWidget {
             l?.tr('statistics_period_3m') ?? '3 mois',
           StatisticsPeriod.last6Months =>
             l?.tr('statistics_period_6m') ?? '6 mois',
-          StatisticsPeriod.lastYear =>
-            l?.tr('statistics_period_1y') ?? '1 an',
+          StatisticsPeriod.lastYear => l?.tr('statistics_period_1y') ?? '1 an',
         };
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: StatisticsPeriod.values.map((p) {
-          final active = p == selected;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: GestureDetector(
-              onTap: () => onSelect(p),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: active ? AppColors.brand50 : Colors.white,
-                  border: Border.all(
-                      color: active
-                          ? AppColors.brand600
-                          : AppColors.secondary200),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  label(p),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: active
-                        ? AppColors.brand700
-                        : AppColors.secondary500,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
+    return ChipRow(
+      items: [for (final p in StatisticsPeriod.values) label(p)],
+      selected: StatisticsPeriod.values.indexOf(selected),
+      onSelect: (i) => onSelect(StatisticsPeriod.values[i]),
     );
   }
 }
 
-// ── KPI card ─────────────────────────────────────────────────────────────────
+// ── Hero ─────────────────────────────────────────────────────────────────────
 
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
+class _RevenueHero extends StatelessWidget {
+  const _RevenueHero({
+    required this.revenue,
+    required this.currency,
+    required this.avgPrice,
+    required this.peak,
   });
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
+  final double revenue;
+  final String currency;
+  final String avgPrice;
+  final String peak;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
+    final l = AppLocalizations.of(context);
+    // Split the formatted amount so the currency symbol is set smaller.
+    final formatted = CurrencyHelper.format(revenue, currency);
+    final sym = CurrencyHelper.symbol(currency);
+    final big = AppText.display(44, c: AppColors.cream);
+    final small = AppText.display(21, c: AppColors.cream);
+    final TextSpan amount;
+    if (formatted.endsWith(' $sym')) {
+      amount = TextSpan(
+        text: formatted.substring(0, formatted.length - sym.length - 1),
+        style: big,
+        children: [TextSpan(text: ' $sym', style: small)],
+      );
+    } else if (formatted.startsWith(sym)) {
+      amount = TextSpan(
+        text: sym,
+        style: small,
+        children: [TextSpan(text: formatted.substring(sym.length), style: big)],
+      );
+    } else {
+      amount = TextSpan(text: formatted, style: big);
+    }
+
+    Widget kv(String v, String label) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(v,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(18, w: FontWeight.w800, c: AppColors.cream)),
+            Text(label,
+                style: AppText.body(12,
+                    w: FontWeight.w600,
+                    c: AppColors.cream.withValues(alpha: .7))),
+          ],
+        );
+
+    return HeroCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: iconBg,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: iconColor, size: 18),
+          Text((l?.tr('statistics_revenue') ?? 'Revenus').toUpperCase(),
+              style: AppText.label(c: const Color(0xFFA9C79B))),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text.rich(amount),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: AppColors.secondary500,
-                  ),
-                ),
-              ],
-            ),
+          const SizedBox(height: 14),
+          Divider(color: AppColors.cream.withValues(alpha: .14), height: 1),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                  child:
+                      kv(avgPrice, l?.tr('statistics_avg_price') ?? 'Panier moyen')),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: kv(peak, l?.tr('statistics_peak_hour') ?? 'Heure de pointe')),
+            ],
           ),
         ],
       ),
@@ -758,11 +811,20 @@ class _KpiCard extends StatelessWidget {
 
 // ── Activity chart ───────────────────────────────────────────────────────────
 
+const _heatLevels = <Color>[
+  Color(0xFFE8EFE2),
+  Color(0xFFC5DBB8),
+  Color(0xFF9CC98A),
+  Color(0xFF6FA05C),
+  AppColors.green,
+];
+
 class _ActivityChart extends StatelessWidget {
   const _ActivityChart({
     required this.dayCounts,
     required this.dayRevenues,
     required this.startDate,
+    required this.wallNow,
     required this.isWeek,
     this.isMonthly = false,
     this.binStarts = const [],
@@ -770,69 +832,59 @@ class _ActivityChart extends StatelessWidget {
   final List<int> dayCounts;
   final List<double> dayRevenues;
   final DateTime startDate;
+  // Salon wall-clock "now" (wall-clock-UTC), used to mark today.
+  final DateTime wallNow;
   final bool isWeek;
   // When true, each cell aggregates a full calendar month.
   final bool isMonthly;
   // Start date of each bin (used for monthly view labels/tooltips).
   final List<DateTime> binStarts;
 
+  int _level(int count, int max) {
+    if (count <= 0 || max <= 0) return -1;
+    return ((count / max) * _heatLevels.length).ceil().clamp(1, 5) - 1;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final lang = Localizations.localeOf(context).languageCode;
+    final l = AppLocalizations.of(context);
     final maxCount = dayCounts.fold<int>(0, (a, b) => a > b ? a : b);
-    final now = DateTime.now();
-    final int todayIndex;
-    if (isMonthly) {
-      todayIndex = binStarts.indexWhere(
-          (d) => d.year == now.year && d.month == now.month);
-    } else {
-      todayIndex = now
-          .difference(DateTime(startDate.year, startDate.month, startDate.day))
-          .inDays;
-    }
+    final today = DateTime.utc(wallNow.year, wallNow.month, wallNow.day);
+    final int todayIndex = isMonthly
+        ? binStarts.indexWhere(
+            (d) => d.year == wallNow.year && d.month == wallNow.month)
+        : today.difference(startDate).inHours ~/ 24;
+    String countLabel(int c) =>
+        (l?.tr('agenda_count') ?? '{count} RDV').replaceAll('{count}', '$c');
 
     if (isWeek) {
       // Bar chart for weekly view
-      return Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: SizedBox(
-          height: 160,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: List.generate(dayCounts.length, (i) {
-              final ratio = maxCount > 0 ? dayCounts[i] / maxCount : 0.0;
-              final isToday = i == todayIndex;
-              final barHeight = 8.0 + (ratio * 100);
-              final date = startDate.add(Duration(days: i));
-
-              return Expanded(
+      return SizedBox(
+        height: 170,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: List.generate(dayCounts.length, (i) {
+            final ratio = maxCount > 0 ? dayCounts[i] / maxCount : 0.0;
+            final isToday = i == todayIndex;
+            final barHeight = 8.0 + (ratio * 100);
+            final date = startDate.add(Duration(days: i));
+            return Expanded(
+              child: Tooltip(
+                message:
+                    '${DateFormat('EEEE d MMM', lang).format(date)}: ${countLabel(dayCounts[i])}',
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       if (dayCounts[i] > 0)
-                        Text(
-                          '${dayCounts[i]}',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: isToday
-                                ? AppColors.brand700
-                                : AppColors.secondary500,
-                          ),
-                        ),
+                        Text('${dayCounts[i]}',
+                            style: AppText.body(11,
+                                w: FontWeight.w800,
+                                c: isToday
+                                    ? AppColors.greenDeep
+                                    : AppColors.textMuted)),
                       const SizedBox(height: 4),
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 400),
@@ -840,330 +892,260 @@ class _ActivityChart extends StatelessWidget {
                         height: barHeight,
                         decoration: BoxDecoration(
                           color: isToday
-                              ? AppColors.brand500
+                              ? AppColors.green
                               : (dayCounts[i] > 0
-                                  ? AppColors.brand200
-                                  : AppColors.secondary100),
-                          borderRadius: BorderRadius.circular(6),
+                                  ? AppColors.greenBar
+                                  : AppColors.beige),
+                          borderRadius: BorderRadius.circular(8),
                         ),
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        DateFormat.E(Localizations.localeOf(context).languageCode)
-                            .format(date)
-                            .characters
-                            .first
-                            .toUpperCase(),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight:
-                              isToday ? FontWeight.bold : FontWeight.w500,
-                          color: isToday
-                              ? AppColors.brand700
-                              : AppColors.secondary400,
-                        ),
+                        DateFormat.E(lang).format(date).characters.first.toUpperCase(),
+                        style: AppText.body(10.5,
+                            w: isToday ? FontWeight.w800 : FontWeight.w700,
+                            c: isToday ? AppColors.greenDeep : AppColors.textMuted),
                       ),
                     ],
                   ),
                 ),
-              );
-            }),
-          ),
+              ),
+            );
+          }),
         ),
       );
     }
 
-    // Compact dot chart for monthly view
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+    Widget cell(int i) {
+      final date = isMonthly ? binStarts[i] : startDate.add(Duration(days: i));
+      final lvl = _level(dayCounts[i], maxCount);
+      final isToday = i == todayIndex;
+      final dark = lvl >= 3;
+      final fg = lvl < 0
+          ? AppColors.textDisabled
+          : (dark ? Colors.white : AppColors.greenDeep);
+      final tooltip = isMonthly
+          ? '${DateFormat('MMMM yyyy', lang).format(date)}: ${countLabel(dayCounts[i])}'
+          : '${DateFormat('d MMM', lang).format(date)}: ${countLabel(dayCounts[i])}';
+      return Tooltip(
+        message: tooltip,
+        child: Container(
+          decoration: BoxDecoration(
+            color: lvl < 0 ? AppColors.beige : _heatLevels[lvl],
+            borderRadius: BorderRadius.circular(isMonthly ? 10 : 7),
+            border: isToday
+                ? Border.all(color: AppColors.greenDark, width: 2)
+                : null,
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Heatmap-style grid. Monthly mode uses larger cells with month
-          // abbreviations ("Jan", "Fév", …); daily mode keeps compact squares.
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: List.generate(dayCounts.length, (i) {
-              final ratio = maxCount > 0 ? dayCounts[i] / maxCount : 0.0;
-              final date = isMonthly
-                  ? binStarts[i]
-                  : startDate.add(Duration(days: i));
-              final isToday = i == todayIndex;
-              final tooltipMsg = isMonthly
-                  ? '${DateFormat('MMMM yyyy', Localizations.localeOf(context).languageCode).format(date)}: ${(AppLocalizations.of(context)?.tr('agenda_count') ?? '{count} RDV').replaceAll('{count}', '${dayCounts[i]}')}'
-                  : '${DateFormat('d MMM', Localizations.localeOf(context).languageCode).format(date)}: ${(AppLocalizations.of(context)?.tr('agenda_count') ?? '{count} RDV').replaceAll('{count}', '${dayCounts[i]}')}';
-              final cellText = isMonthly
-                  ? DateFormat('MMM', Localizations.localeOf(context).languageCode)
-                      .format(date)
-                      .replaceAll('.', '')
-                  : '${date.day}';
-
-              return Tooltip(
-                message: tooltipMsg,
-                child: Container(
-                  width: isMonthly ? 52 : 28,
-                  height: isMonthly ? 52 : 28,
-                  decoration: BoxDecoration(
-                    color: dayCounts[i] == 0
-                        ? AppColors.secondary50
-                        : AppColors.brand500.withValues(alpha: 0.2 + ratio * 0.8),
-                    borderRadius: BorderRadius.circular(isMonthly ? 10 : 6),
-                    border: isToday
-                        ? Border.all(color: AppColors.brand600, width: 2)
-                        : null,
-                  ),
-                  child: Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          cellText,
-                          style: TextStyle(
-                            fontSize: isMonthly ? 11 : 9,
-                            fontWeight: isToday || isMonthly
-                                ? FontWeight.bold
-                                : FontWeight.w500,
-                            color: dayCounts[i] > 0
-                                ? Colors.white
-                                : AppColors.secondary400,
-                          ),
-                        ),
-                        if (isMonthly && dayCounts[i] > 0)
-                          Text(
-                            '${dayCounts[i]}',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              color: Colors.white,
-                            ),
-                          ),
-                      ],
+          alignment: Alignment.center,
+          child: isMonthly
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      DateFormat('MMM', lang).format(date).replaceAll('.', ''),
+                      maxLines: 1,
+                      style: AppText.body(11, w: FontWeight.w800, c: fg),
                     ),
-                  ),
-                ),
-              );
-            }),
-          ),
-          const SizedBox(height: 12),
-          // Legend
-          Row(
-            children: [
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: AppColors.secondary50,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-              const SizedBox(width: 4),
-              const Text('0',
-                  style:
-                      TextStyle(fontSize: 10, color: AppColors.secondary400)),
-              const SizedBox(width: 12),
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: AppColors.brand200,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(AppLocalizations.of(context)?.tr('statistics_legend_low') ?? 'Peu',
-                  style:
-                      const TextStyle(fontSize: 10, color: AppColors.secondary400)),
-              const SizedBox(width: 12),
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(
-                  color: AppColors.brand500,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Text(AppLocalizations.of(context)?.tr('statistics_legend_high') ?? 'Beaucoup',
-                  style:
-                      const TextStyle(fontSize: 10, color: AppColors.secondary400)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
+                    if (dayCounts[i] > 0)
+                      Text('${dayCounts[i]}',
+                          style: AppText.body(10, w: FontWeight.w600, c: fg)),
+                  ],
+                )
+              : Text('${date.day}',
+                  style: AppText.body(9.5,
+                      w: isToday ? FontWeight.w800 : FontWeight.w600, c: fg)),
+        ),
+      );
+    }
 
-// ── Service row ──────────────────────────────────────────────────────────────
-
-class _ServiceRow extends StatelessWidget {
-  const _ServiceRow({
-    required this.name,
-    required this.count,
-    required this.revenue,
-    required this.maxCount,
-    required this.currency,
-  });
-  final String name;
-  final int count;
-  final double revenue;
-  final int maxCount;
-  final String currency;
-
-  @override
-  Widget build(BuildContext context) {
-    final ratio = maxCount > 0 ? count / maxCount : 0.0;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: AppColors.brand950,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Text(
-                '$count',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: AppColors.brand700,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                CurrencyHelper.format(revenue, currency),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.secondary500,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 6,
-              backgroundColor: AppColors.secondary100,
-              valueColor:
-                  const AlwaysStoppedAnimation<Color>(AppColors.brand400),
+    final List<Widget> gridChildren;
+    final int columns;
+    final double aspect;
+    if (isMonthly) {
+      columns = 6;
+      aspect = 1;
+      gridChildren = [for (var i = 0; i < dayCounts.length; i++) cell(i)];
+    } else {
+      // Calendar layout: weekday header (Monday first) + leading blanks so
+      // each day falls under its weekday.
+      columns = 7;
+      aspect = 1.3;
+      final monday = DateTime.utc(2024, 1, 1); // a Monday
+      gridChildren = [
+        for (var d = 0; d < 7; d++)
+          Center(
+            child: Text(
+              DateFormat.E(lang)
+                  .format(monday.add(Duration(days: d)))
+                  .characters
+                  .first
+                  .toUpperCase(),
+              style: AppText.body(10.5, w: FontWeight.w700, c: AppColors.textMuted),
             ),
           ),
-        ],
-      ),
+        for (var i = 0; i < startDate.weekday - 1; i++) const SizedBox(),
+        for (var i = 0; i < dayCounts.length; i++) cell(i),
+      ];
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GridView.count(
+          crossAxisCount: columns,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          mainAxisSpacing: 5,
+          crossAxisSpacing: 5,
+          childAspectRatio: aspect,
+          children: gridChildren,
+        ),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            Text(l?.tr('statistics_legend_low') ?? 'Peu', style: AppText.muted(11)),
+            const SizedBox(width: 4),
+            for (final c in _heatLevels)
+              Container(
+                width: 12,
+                height: 12,
+                margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                decoration: BoxDecoration(
+                    color: c, borderRadius: BorderRadius.circular(3)),
+              ),
+            const SizedBox(width: 4),
+            Text(l?.tr('statistics_legend_high') ?? 'Beaucoup',
+                style: AppText.muted(11)),
+          ],
+        ),
+      ],
     );
   }
 }
 
-// ── Member row ───────────────────────────────────────────────────────────────
+// ── Revenue split ────────────────────────────────────────────────────────────
 
-class _MemberRow extends StatelessWidget {
-  const _MemberRow({
-    required this.name,
-    required this.count,
-    required this.revenue,
-    required this.maxCount,
+class _RevenueSplit extends StatelessWidget {
+  const _RevenueSplit({
+    required this.entries,
+    required this.total,
+    required this.currency,
+    required this.othersLabel,
+  });
+  final List<_SplitEntry> entries;
+  final double total;
+  final String currency;
+  final String othersLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    // Top 5 + an aggregated "Others" line so the bar sums to 100 %.
+    final shown = entries.take(5).toList();
+    final rest = entries.skip(5).toList();
+    final rows = <(_SplitEntry, Color)>[
+      for (final (i, e) in shown.indexed) (e, _splitColor(i)),
+      if (rest.isNotEmpty)
+        (
+          (
+            name: othersLabel,
+            revenue: rest.fold<double>(0, (s, e) => s + e.revenue),
+            count: rest.fold<int>(0, (s, e) => s + e.count),
+          ),
+          AppColors.textDisabled,
+        ),
+    ];
+    int flex(double rev) =>
+        total > 0 ? ((rev / total) * 1000).round().clamp(1, 1000) : 1;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: SizedBox(
+            height: 12,
+            child: Row(
+              children: [
+                for (final (i, r) in rows.indexed)
+                  Expanded(
+                    flex: flex(r.$1.revenue),
+                    child: Container(
+                      margin: EdgeInsetsDirectional.only(
+                          end: i < rows.length - 1 ? 2 : 0),
+                      color: r.$2,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        for (final r in rows)
+          _SplitRow(entry: r.$1, color: r.$2, total: total, currency: currency),
+      ],
+    );
+  }
+}
+
+class _SplitRow extends StatelessWidget {
+  const _SplitRow({
+    required this.entry,
+    required this.color,
+    required this.total,
     required this.currency,
   });
-  final String name;
-  final int count;
-  final double revenue;
-  final int maxCount;
+  final _SplitEntry entry;
+  final Color color;
+  final double total;
   final String currency;
 
   @override
   Widget build(BuildContext context) {
-    final ratio = maxCount > 0 ? count / maxCount : 0.0;
-
+    final l = AppLocalizations.of(context);
+    final pct = total > 0 ? (entry.revenue / total * 100).round() : 0;
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
+      constraints: const BoxConstraints(minHeight: 50),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: AppColors.divider))),
       child: Row(
         children: [
-          MemberAvatar(
-            name: name,
-            radius: 18,
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(entry.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body(14, w: FontWeight.w700)),
                 Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: AppColors.brand950,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: ratio,
-                    minHeight: 5,
-                    backgroundColor: AppColors.secondary100,
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                        AppColors.brand400),
-                  ),
+                  (l?.tr('agenda_count') ?? '{count} RDV')
+                      .replaceAll('{count}', '${entry.count}'),
+                  style: AppText.muted(11.5),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '$count RDV',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: AppColors.brand700,
-                ),
-              ),
-              Text(
-                CurrencyHelper.format(revenue, currency),
-                style: const TextStyle(
-                  fontSize: 10,
-                  color: AppColors.secondary400,
-                ),
-              ),
-            ],
+          Text('$pct%',
+              style: AppText.body(12.5,
+                  w: FontWeight.w600, c: AppColors.textMuted)),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 84),
+            child: Text(
+              CurrencyHelper.format(entry.revenue, currency),
+              textAlign: TextAlign.end,
+              style: AppText.body(14, w: FontWeight.w800),
+            ),
           ),
         ],
       ),
@@ -1175,64 +1157,48 @@ class _MemberRow extends StatelessWidget {
 
 class _ClientRow extends StatelessWidget {
   const _ClientRow({
+    required this.rank,
     required this.name,
     required this.visits,
     required this.revenue,
-    required this.currency,
   });
+  final int rank;
   final String name;
   final int visits;
-  final double revenue;
-  final String currency;
+  final String revenue;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
+    final l = AppLocalizations.of(context);
+    return ListRow(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      leading: Stack(
+        clipBehavior: Clip.none,
         children: [
-          MemberAvatar(
-            name: name,
-            radius: 18,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: AppColors.brand950,
-                  ),
-                ),
-                Text(
-                  '$visits visite${visits > 1 ? 's' : ''}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.secondary400,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            CurrencyHelper.format(revenue, currency),
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-              color: AppColors.brand700,
+          Avatar(name, size: 40),
+          PositionedDirectional(
+            end: -3,
+            bottom: -3,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 18),
+              height: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.greenDark,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: Text('$rank',
+                  style: AppText.body(9.5, w: FontWeight.w800, c: AppColors.cream)),
             ),
           ),
         ],
       ),
+      title: name,
+      subtitle: (l?.tr('clients_visits_count') ?? '{count} visite(s)')
+          .replaceAll('{count}', '$visits'),
+      trailing: Text(revenue, style: AppText.body(14, w: FontWeight.w800)),
     );
   }
 }
@@ -1244,76 +1210,104 @@ class _ProductRow extends StatelessWidget {
     required this.name,
     required this.quantity,
     required this.revenue,
-    required this.maxQty,
-    required this.currency,
   });
   final String name;
   final int quantity;
-  final double revenue;
-  final int maxQty;
-  final String currency;
+  final String revenue;
 
   @override
   Widget build(BuildContext context) {
-    final ratio = maxQty > 0 ? quantity / maxQty : 0.0;
+    final l = AppLocalizations.of(context);
+    return ListRow(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      minHeight: 48,
+      leading: const IconTile(Icons.inventory_2_outlined,
+          bg: AppColors.goldBg, fg: AppColors.goldFg, size: 36),
+      title: name,
+      subtitle: (l?.tr('statistics_sold_count') ?? '{count} vendu(s)')
+          .replaceAll('{count}', '$quantity'),
+      trailing: Text(revenue, style: AppText.body(14, w: FontWeight.w800)),
+    );
+  }
+}
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+// ── Small blocks ─────────────────────────────────────────────────────────────
+
+class _CreamTile extends StatelessWidget {
+  const _CreamTile({
+    required this.value,
+    required this.label,
+    this.hint,
+    this.progress,
+    this.onTap,
+  });
+  final String value;
+  final String label;
+  final String? hint;
+  final double? progress;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.cream,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                    color: AppColors.brand950,
+              Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(value, style: AppText.display(26)),
+                    ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                  if (onTap != null)
+                    const Icon(Icons.chevron_right_rounded,
+                        size: 18, color: AppColors.textMuted),
+                ],
               ),
-              Text(
-                '$quantity vendus',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
-                  color: AppColors.brand700,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                CurrencyHelper.format(revenue, currency),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.secondary500,
-                ),
-              ),
+              const SizedBox(height: 4),
+              Text(label, style: AppText.muted(12)),
+              if (hint != null)
+                Text(hint!, style: AppText.body(10.5, c: AppColors.textDisabled)),
+              if (progress != null) ...[
+                const SizedBox(height: 6),
+                ProgressBar(progress!, height: 6),
+              ],
             ],
           ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(
-              value: ratio,
-              minHeight: 6,
-              backgroundColor: AppColors.secondary100,
-              valueColor:
-                  const AlwaysStoppedAnimation<Color>(Color(0xFFD97706)),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _BigKv extends StatelessWidget {
+  const _BigKv({required this.value, required this.label});
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(value, style: AppText.display(24)),
+          ),
+          const SizedBox(height: 2),
+          Text(label, style: AppText.muted(12)),
+        ],
+      );
 }
 
 // ── Cancellation rate ────────────────────────────────────────────────────────
@@ -1325,156 +1319,56 @@ class _CancellationRate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     final rate = total > 0 ? (cancelled / total * 100) : 0.0;
     final isLow = rate < 15;
+    final bg = isLow ? AppColors.greenSoft : const Color(0xFFFBF1EE);
+    final fg = isLow ? AppColors.greenOk : AppColors.redFg;
+    final titleColor = isLow ? AppColors.greenDeep : const Color(0xFF7A2F22);
 
     return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
       child: Row(
         children: [
-          // Circular indicator
-          SizedBox(
-            width: 56,
-            height: 56,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                CircularProgressIndicator(
-                  value: rate / 100,
-                  strokeWidth: 6,
-                  backgroundColor: AppColors.secondary100,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    isLow ? const Color(0xFF16A34A) : const Color(0xFFDC2626),
-                  ),
-                ),
-                Center(
-                  child: Text(
-                    '${rate.toStringAsFixed(0)}%',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: isLow
-                          ? const Color(0xFF16A34A)
-                          : const Color(0xFFDC2626),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 16),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  isLow
-                      ? (AppLocalizations.of(context)?.tr('statistics_excellent') ?? 'Excellent !')
-                      : (AppLocalizations.of(context)?.tr('statistics_watch') ?? 'À surveiller'),
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: isLow
-                        ? const Color(0xFF16A34A)
-                        : const Color(0xFFDC2626),
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      l?.tr('statistics_cancellation_rate') ?? "Taux d'annulation",
+                      style: AppText.body(13.5, w: FontWeight.w700, c: titleColor),
+                    ),
+                    Pill(
+                      isLow
+                          ? (l?.tr('statistics_excellent') ?? 'Excellent !')
+                          : (l?.tr('statistics_watch') ?? 'À surveiller'),
+                      bg: Colors.white.withValues(alpha: .7),
+                      fg: fg,
+                      height: 22,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
-                  (AppLocalizations.of(context)?.tr('statistics_cancellation_detail') ?? '{cancelled} annulation(s) sur {total} rendez-vous')
+                  (l?.tr('statistics_cancellation_detail_short') ??
+                          'Absents inclus · {cancelled} sur {total} RDV')
                       .replaceAll('{cancelled}', '$cancelled')
                       .replaceAll('{total}', '$total'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.secondary500,
-                  ),
+                  style: AppText.body(12, c: fg),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: 10),
+          Text('${rate.toStringAsFixed(0)} %',
+              style: AppText.display(28, c: fg)),
         ],
-      ),
-    );
-  }
-}
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.onSeeMore});
-  final String title;
-  final VoidCallback? onSeeMore;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            title,
-            style: GoogleFonts.dmSans(
-              fontSize: 17,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
-          ),
-        ),
-        if (onSeeMore != null)
-          GestureDetector(
-            onTap: onSeeMore,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  AppLocalizations.of(context)?.tr('common_see_more') ?? 'Voir tout',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.brand600,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                Icon(Icons.arrow_forward_ios,
-                    size: 11, color: AppColors.brand600),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _EmptySection extends StatelessWidget {
-  const _EmptySection({required this.message});
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        message,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 13,
-          color: AppColors.secondary400,
-        ),
       ),
     );
   }

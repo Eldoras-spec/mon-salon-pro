@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 
 import '../models/appointment_model.dart';
@@ -8,7 +7,10 @@ import '../models/team_member_model.dart';
 import '../services/app_localizations.dart';
 import '../services/database_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../utils/timezone_helper.dart';
+import 'ds/responsive.dart';
+import 'ds/ui.dart';
 
 // `salon.workingHours` is keyed by lowercase French day names — set this
 // way at onboarding (cf owner_onboarding_step3_screen.dart) and used by
@@ -29,13 +31,31 @@ Future<bool?> showRescheduleAppointmentSheet({
   required SalonModel salon,
   required List<TeamMemberModel> teamMembers,
 }) {
+  // Tablet: centered dialog (max 600 px) instead of a bottom sheet.
+  if (isTablet(context)) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 600,
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.9,
+          ),
+          child: _RescheduleSheet(
+            appointment: appointment,
+            salon: salon,
+            teamMembers: teamMembers,
+            asDialog: true,
+          ),
+        ),
+      ),
+    );
+  }
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
+    useSafeArea: true,
     builder: (ctx) => _RescheduleSheet(
       appointment: appointment,
       salon: salon,
@@ -49,10 +69,12 @@ class _RescheduleSheet extends StatefulWidget {
     required this.appointment,
     required this.salon,
     required this.teamMembers,
+    this.asDialog = false,
   });
   final AppointmentModel appointment;
   final SalonModel salon;
   final List<TeamMemberModel> teamMembers;
+  final bool asDialog;
 
   @override
   State<_RescheduleSheet> createState() => _RescheduleSheetState();
@@ -217,7 +239,7 @@ class _RescheduleSheetState extends State<_RescheduleSheet> {
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
           colorScheme: const ColorScheme.light(
-            primary: AppColors.brand600,
+            primary: AppColors.green,
             onPrimary: Colors.white,
             surface: Colors.white,
           ),
@@ -244,7 +266,9 @@ class _RescheduleSheetState extends State<_RescheduleSheet> {
       int.parse(parts[0]),
       int.parse(parts[1]),
     );
-    if (newDt.isAtSameMomentAs(widget.appointment.dateTime)) {
+    final newWallClock = DateTime.utc(
+        newDt.year, newDt.month, newDt.day, newDt.hour, newDt.minute);
+    if (newWallClock.isAtSameMomentAs(widget.appointment.dateTime)) {
       Navigator.of(context).pop(false);
       return;
     }
@@ -259,7 +283,7 @@ class _RescheduleSheetState extends State<_RescheduleSheet> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(
               (l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e')),
-          backgroundColor: Colors.redAccent,
+          backgroundColor: AppColors.redFg,
         ));
         setState(() => _saving = false);
       }
@@ -270,173 +294,172 @@ class _RescheduleSheetState extends State<_RescheduleSheet> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final slots = _generateSlots();
-    final dateLabel =
-        DateFormat('EEEE d MMMM', Localizations.localeOf(context).languageCode).format(_selectedDate);
+    final dateLabel = toBeginningOfSentenceCase(
+            DateFormat('EEEE d MMMM', Localizations.localeOf(context).languageCode)
+                .format(_selectedDate));
     final memberLabel = _assignedMember?.name ??
         (l?.tr('appointments_no_member') ?? 'Aucun membre assigné');
 
     return Padding(
       padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 8,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        left: 22,
+        right: 22,
+        top: widget.asDialog ? 22 : 0,
+        bottom: (widget.asDialog ? 0 : MediaQuery.of(context).viewInsets.bottom) + 24,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.secondary200,
-                borderRadius: BorderRadius.circular(2),
+          if (!widget.asDialog)
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDDD6CA),
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l?.tr('appointments_reschedule_title') ?? 'Modifier l\'horaire',
+                      style: AppText.title(23),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${widget.appointment.serviceName} · $memberLabel',
+                      style: AppText.muted(13),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              RoundIconButton(
+                icon: Icons.close_rounded,
+                bg: AppColors.beige,
+                size: 40,
+                onTap: () => Navigator.of(context).pop(),
+              ),
+            ],
           ),
-          Text(
-            l?.tr('appointments_reschedule_title') ?? 'Modifier l\'horaire',
-            textAlign: TextAlign.center,
-            style: GoogleFonts.dmSans(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${widget.appointment.serviceName} · $memberLabel',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: AppColors.secondary500),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
 
           // Date row
-          InkWell(
+          SelectBox(
+            label: l?.tr('appointments_date_label') ?? 'Date *',
+            value: dateLabel,
+            icon: Icons.calendar_today_rounded,
             onTap: _pickDate,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.brand50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.brand200),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.calendar_today_rounded,
-                      size: 18, color: AppColors.brand600),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      dateLabel,
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  const Icon(Icons.chevron_right_rounded,
-                      color: AppColors.secondary400),
-                ],
-              ),
-            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
 
-          Text(
-            l?.tr('appointments_pick_time') ?? 'Choisir un horaire',
-            style: const TextStyle(
-                fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.secondary600),
-          ),
-          const SizedBox(height: 8),
+          FieldLabel(l?.tr('appointments_pick_time') ?? 'Choisir un horaire'),
 
           if (_loadingSlots)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: CircularProgressIndicator(color: AppColors.green)),
             )
           else if (slots.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Text(
-                l?.tr('appointments_closed_that_day') ?? 'Salon fermé ce jour-là',
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.secondary400),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: InfoBox(
+                icon: Icons.event_busy_outlined,
+                bg: AppColors.redBg,
+                fg: AppColors.redFg,
+                text: l?.tr('appointments_closed_that_day') ?? 'Salon fermé ce jour-là',
               ),
             )
           else
-            SizedBox(
-              height: 200,
-              child: SingleChildScrollView(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: slots.map((s) {
-                    final blocked = _isSlotBlocked(s);
-                    final selected = _selectedTime == s;
-                    return GestureDetector(
-                      onTap: blocked
-                          ? null
-                          : () => setState(() => _selectedTime = s),
-                      child: Container(
-                        width: 70,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: blocked
-                              ? AppColors.secondary100
-                              : (selected ? AppColors.brand600 : Colors.white),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: blocked
-                                ? AppColors.secondary200
-                                : (selected
-                                    ? AppColors.brand600
-                                    : AppColors.brand200),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 260),
+                child: SingleChildScrollView(
+                  child: LayoutBuilder(builder: (context, c) {
+                    const gap = 8.0;
+                    final cols = (c.maxWidth / 84).floor().clamp(4, 7);
+                    final w = (c.maxWidth - gap * (cols - 1)) / cols;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: slots.map((s) {
+                        final blocked = _isSlotBlocked(s);
+                        final selected = _selectedTime == s;
+                        return GestureDetector(
+                          onTap: blocked
+                              ? null
+                              : () => setState(() => _selectedTime = s),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            width: w,
+                            height: 42,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: blocked
+                                  ? const Color(0xFFEFECE6)
+                                  : (selected ? AppColors.green : Colors.white),
+                              borderRadius: BorderRadius.circular(12),
+                              border: blocked || selected
+                                  ? null
+                                  : Border.all(color: AppColors.border),
+                              boxShadow: selected && !blocked ? AppShadows.cta : null,
+                            ),
+                            child: Text(
+                              s,
+                              style: AppText.body(13.5,
+                                      w: FontWeight.w700,
+                                      c: blocked
+                                          ? const Color(0xFFB9B3A8)
+                                          : (selected
+                                              ? Colors.white
+                                              : AppColors.greenDeep))
+                                  .copyWith(
+                                      decoration: blocked
+                                          ? TextDecoration.lineThrough
+                                          : null),
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          s,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: blocked
-                                ? AppColors.secondary300
-                                : (selected ? Colors.white : AppColors.brand700),
-                          ),
-                        ),
-                      ),
+                        );
+                      }).toList(),
                     );
-                  }).toList(),
+                  }),
                 ),
               ),
             ),
 
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: (_selectedTime == null || _saving) ? null : _save,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white),
-                    )
-                  : const Icon(Icons.check_rounded, size: 18),
-              label: Text(l?.tr('common_save') ?? 'Enregistrer'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.brand600,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+          const SizedBox(height: 20),
+          _saving
+              ? Container(
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.green.withValues(alpha: 0.6),
+                    borderRadius: BorderRadius.circular(27),
+                  ),
+                  child: const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
+                  ),
+                )
+              : Opacity(
+                  opacity: _selectedTime == null ? 0.5 : 1,
+                  child: PrimaryButton(
+                    l?.tr('common_save') ?? 'Enregistrer',
+                    icon: Icons.check_rounded,
+                    onTap: _selectedTime == null ? null : _save,
+                  ),
                 ),
-              ),
-            ),
-          ),
         ],
       ),
     );

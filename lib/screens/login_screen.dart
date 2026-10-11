@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../models/user_model.dart';
-import '../widgets/custom_text_field.dart';
 import '../providers/auth_providers.dart';
 import '../services/app_localizations.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import 'basic_registration_screen.dart';
 import 'employee_login_screen.dart';
 import 'forgot_password_screen.dart';
@@ -189,345 +190,342 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              AppColors.brand50,
-              Colors.white,
-              Colors.white,
-            ],
-            stops: [0.0, 0.4, 1.0],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-              child: FadeTransition(
-                opacity: _fadeAnim,
-                child: SlideTransition(
-                  position: _slideAnim,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 400),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Logo
-                        Center(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
-                            child: Image.asset(
-                              'assets/icone.png',
-                              width: 72,
-                              height: 72,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 28),
+    return AuthScaffold(
+      child: FadeTransition(
+        opacity: _fadeAnim,
+        child: SlideTransition(
+          position: _slideAnim,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(height: isTablet(context) ? 0 : 26),
+              // Logo
+              Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: Image.asset('assets/icone.png', width: 64, height: 64),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                l?.tr('login_title') ?? 'Mon Salon Pro',
+                textAlign: TextAlign.center,
+                style: AppText.display(32),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l?.tr('login_subtitle') ?? 'Connectez-vous pour gérer votre salon.',
+                textAlign: TextAlign.center,
+                style: AppText.muted(14.5),
+              ),
+              const SizedBox(height: 22),
 
-                        // Heading
-                        Text(
-                          l?.tr('login_title') ?? 'Mon Salon Pro',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.dmSans(
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.brand950,
-                            height: 1.1,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          l?.tr('login_subtitle') ?? 'Connectez-vous pour gérer votre salon.',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 14,
-                            color: AppColors.secondary500,
-                            height: 1.5,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
+              // ── Role switcher: Propriétaire (this screen) | Employé (code flow)
+              Segmented(
+                items: [
+                  l?.tr('login_tab_owner') ?? 'Propriétaire',
+                  l?.tr('login_tab_employee') ?? 'Employé',
+                ],
+                selected: 0,
+                onSelect: (i) {
+                  if (i == 1) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const EmployeeLoginScreen()),
+                    );
+                  }
+                },
+              ),
+              const SizedBox(height: 18),
 
-                        // ── Role tab switcher: Propriétaire (this screen) | Employé (code flow)
-                        Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary50,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppColors.secondary100),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.brand600,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    l?.tr('login_tab_owner') ?? 'Propriétaire',
-                                    style: GoogleFonts.plusJakartaSans(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(builder: (_) => const EmployeeLoginScreen()),
-                                  ),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(vertical: 10),
-                                    alignment: Alignment.center,
-                                    child: Text(
-                                      l?.tr('login_tab_employee') ?? 'Employé',
-                                      style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.secondary500,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-
-                        // Form card
-                        Container(
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: AppColors.secondary100,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.brand600.withValues(alpha: 0.06),
-                                blurRadius: 20,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Form(
-                            key: _formKey,
-                            child: Column(
-                              children: [
-                                // Email
-                                CustomTextField(
-                                  label: l?.tr('login_email_label') ?? 'Email',
-                                  hintText: l?.tr('login_email_hint') ?? 'karim@exemple.com',
-                                  controller: _emailController,
-                                  icon: Icons.email_outlined,
-                                  keyboardType: TextInputType.emailAddress,
-                                  validator: (value) {
-                                    if (value == null || value.isEmpty) {
-                                      return l?.tr('login_email_required') ?? 'Veuillez entrer votre email';
-                                    }
-                                    if (!value.contains('@')) {
-                                      return l?.tr('login_email_invalid') ?? 'Veuillez entrer un email valide';
-                                    }
-                                    return null;
-                                  },
-                                ),
-                                const SizedBox(height: 16),
-
-                                // Password
-                                CustomTextField(
-                                  label: l?.tr('login_password_label') ?? 'Mot de passe',
-                                  hintText: l?.tr('login_password_hint') ?? '••••••••••••',
-                                  controller: _passwordController,
-                                  isPassword: true,
-                                  validator: (value) {
-                                    if (value == null || value.isEmpty) {
-                                      return l?.tr('login_password_required') ?? 'Veuillez entrer votre mot de passe';
-                                    }
-                                    if (value.length < 6) {
-                                      return l?.tr('login_password_min_length') ?? 'Le mot de passe doit faire au moins 6 caractères';
-                                    }
-                                    return null;
-                                  },
-                                ),
-                                const SizedBox(height: 14),
-
-                                // Remember & Forgot Password
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    GestureDetector(
-                                      onTap: () =>
-                                          setState(() => _rememberMe = !_rememberMe),
-                                      child: Row(
-                                        children: [
-                                          AnimatedContainer(
-                                            duration: const Duration(milliseconds: 200),
-                                            width: 20,
-                                            height: 20,
-                                            decoration: BoxDecoration(
-                                              borderRadius: BorderRadius.circular(5),
-                                              color: _rememberMe
-                                                  ? AppColors.brand600
-                                                  : Colors.white,
-                                              border: Border.all(
-                                                color: _rememberMe
-                                                    ? AppColors.brand600
-                                                    : AppColors.secondary300,
-                                                width: 2,
-                                              ),
-                                            ),
-                                            child: _rememberMe
-                                                ? const Icon(
-                                                    Icons.check_rounded,
-                                                    color: Colors.white,
-                                                    size: 13,
-                                                  )
-                                                : null,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Text(
-                                            l?.tr('login_remember_me') ?? 'Se souvenir de moi',
-                                            style: GoogleFonts.plusJakartaSans(
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w500,
-                                              color: AppColors.secondary600,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed: _handleForgotPassword,
-                                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                                      child: Text(
-                                        l?.tr('login_forgot_password') ?? 'Mot de passe oublié ?',
-                                        style: GoogleFonts.plusJakartaSans(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.bold,
-                                          color: AppColors.brand600,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 28),
-
-                        // CTA
-                        Container(
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            gradient: const LinearGradient(
-                              colors: [AppColors.brand500, AppColors.brand600],
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: AppColors.brand600.withValues(alpha: 0.3),
-                                blurRadius: 15,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: ElevatedButton(
-                            onPressed: _isLoading ? null : _handleLogin,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.transparent,
-                              shadowColor: Colors.transparent,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: _isLoading
-                                ? const SizedBox(
-                                    height: 20,
-                                    width: 20,
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Text(
-                                        l?.tr('login_button') ?? 'Se connecter',
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      const Icon(Icons.arrow_forward_rounded, size: 18, color: Colors.white),
-                                    ],
-                                  ),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-
-                        // Create account link
-                        Center(
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                l?.tr('login_no_account') ?? 'Pas encore de compte ?',
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: AppColors.secondary500,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (context) =>
-                                          const BasicRegistrationScreen(isClient: false),
-                                    ),
-                                  );
-                                },
-                                child: Text(
-                                  l?.tr('login_create_account') ?? 'Créer un compte',
-                                  style: GoogleFonts.plusJakartaSans(
-                                    color: AppColors.brand600,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        const SizedBox(height: 16),
-                      ],
+              Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AuthTextField(
+                      label: l?.tr('login_email_label') ?? 'Email',
+                      hint: l?.tr('login_email_hint') ?? 'karim@exemple.com',
+                      controller: _emailController,
+                      icon: Icons.mail_outline,
+                      keyboardType: TextInputType.emailAddress,
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return l?.tr('login_email_required') ?? 'Veuillez entrer votre email';
+                        }
+                        if (!value.contains('@')) {
+                          return l?.tr('login_email_invalid') ?? 'Veuillez entrer un email valide';
+                        }
+                        return null;
+                      },
                     ),
+                    const SizedBox(height: 14),
+                    AuthTextField(
+                      label: l?.tr('login_password_label') ?? 'Mot de passe',
+                      hint: l?.tr('login_password_hint') ?? '••••••••••••',
+                      controller: _passwordController,
+                      icon: Icons.lock_outline,
+                      isPassword: true,
+                      validator: (value) {
+                        if (value == null || value.isEmpty) {
+                          return l?.tr('login_password_required') ?? 'Veuillez entrer votre mot de passe';
+                        }
+                        if (value.length < 6) {
+                          return l?.tr('login_password_min_length') ?? 'Le mot de passe doit faire au moins 6 caractères';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+
+              // Remember & Forgot Password
+              Row(
+                children: [
+                  Expanded(
+                    child: AppCheckbox(
+                      value: _rememberMe,
+                      onChanged: (v) => setState(() => _rememberMe = v),
+                      label: Text(
+                        l?.tr('login_remember_me') ?? 'Se souvenir de moi',
+                        style: AppText.body(13.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: LinkText(
+                        l?.tr('login_forgot_password') ?? 'Mot de passe oublié ?',
+                        onTap: _handleForgotPassword,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+
+              // CTA
+              AuthLoadingButton(
+                label: l?.tr('login_button') ?? 'Se connecter',
+                loading: _isLoading,
+                onTap: _handleLogin,
+              ),
+              const SizedBox(height: 4),
+
+              // Create account link
+              Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: LinkText(
+                    l?.tr('login_create_account') ?? 'Créer un compte',
+                    prefix: l?.tr('login_no_account') ?? 'Pas encore de compte ?',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              const BasicRegistrationScreen(isClient: false),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Shared building blocks of the auth screens (login, employee code login,
+// forgot password, signup, registration success).
+// ─────────────────────────────────────────────────────────────────────────
+
+/// Auth layout: full-screen cream page on phones, centered white card
+/// (max [width] px) on a plain cream background on tablets / desktop.
+class AuthScaffold extends StatelessWidget {
+  const AuthScaffold({
+    super.key,
+    required this.child,
+    this.width = 500,
+    this.card = true,
+  });
+
+  final Widget child;
+  final double width;
+  final bool card;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isTablet(context)) {
+      return Scaffold(
+        backgroundColor: AppColors.cream,
+        body: SafeArea(
+          child: CenteredPanel(
+            width: width,
+            child: card
+                ? AppCard(padding: const EdgeInsets.all(32), radius: 28, child: child)
+                : child,
+          ),
+        ),
+      );
+    }
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 10, 24, 32),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// Labelled form field (design-system look) with validator support and an
+/// optional show/hide toggle for passwords.
+class AuthTextField extends StatefulWidget {
+  const AuthTextField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.hint,
+    this.icon,
+    this.isPassword = false,
+    this.validator,
+    this.keyboardType,
+    this.textInputAction,
+    this.autocorrect = true,
+  });
+
+  final String label;
+  final String? hint;
+  final IconData? icon;
+  final bool isPassword;
+  final bool autocorrect;
+  final TextEditingController controller;
+  final String? Function(String?)? validator;
+  final TextInputType? keyboardType;
+  final TextInputAction? textInputAction;
+
+  @override
+  State<AuthTextField> createState() => _AuthTextFieldState();
+}
+
+class _AuthTextFieldState extends State<AuthTextField> {
+  bool _obscure = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final errBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadius.field),
+      borderSide: const BorderSide(color: AppColors.redFg),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FieldLabel(widget.label),
+        TextFormField(
+          controller: widget.controller,
+          validator: widget.validator,
+          keyboardType: widget.keyboardType,
+          textInputAction: widget.textInputAction,
+          autocorrect: widget.autocorrect,
+          obscureText: widget.isPassword ? _obscure : false,
+          style: AppText.body(14.5, w: FontWeight.w600),
+          decoration: InputDecoration(
+            hintText: widget.hint,
+            prefixIcon: widget.icon != null
+                ? Icon(widget.icon, size: 18, color: AppColors.textMuted)
+                : null,
+            suffixIcon: widget.isPassword
+                ? IconButton(
+                    icon: Icon(
+                      _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                      color: AppColors.textMuted,
+                    ),
+                    onPressed: () => setState(() => _obscure = !_obscure),
+                  )
+                : null,
+            errorBorder: errBorder,
+            focusedErrorBorder: errBorder.copyWith(
+              borderSide: const BorderSide(color: AppColors.redFg, width: 2),
+            ),
+            errorStyle: AppText.body(12.5, w: FontWeight.w600, c: AppColors.redFg),
+            errorMaxLines: 2,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Primary CTA that swaps its label for a spinner while [loading] (taps are
+/// ignored meanwhile).
+class AuthLoadingButton extends StatelessWidget {
+  const AuthLoadingButton({
+    super.key,
+    required this.label,
+    required this.loading,
+    required this.onTap,
+    this.icon,
+  });
+
+  final String label;
+  final bool loading;
+  final VoidCallback? onTap;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loading) return PrimaryButton(label, icon: icon, onTap: onTap);
+    return Container(
+      height: 54,
+      width: double.infinity,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.green.withValues(alpha: 0.75),
+        borderRadius: BorderRadius.circular(27),
+      ),
+      child: const SizedBox(
+        width: 22,
+        height: 22,
+        child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
+      ),
+    );
+  }
+}
+
+/// Round icon badge used at the top of the auth screens.
+class AuthIconBadge extends StatelessWidget {
+  const AuthIconBadge({
+    super.key,
+    required this.icon,
+    this.bg = AppColors.greenSoft,
+    this.fg = AppColors.green,
+    this.size = 76,
+  });
+
+  final IconData icon;
+  final Color bg, fg;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+          child: Icon(icon, size: size * .42, color: fg),
+        ),
+      );
 }

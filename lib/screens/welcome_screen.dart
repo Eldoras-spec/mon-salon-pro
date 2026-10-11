@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_colors.dart';
-import '../widgets/custom_button.dart';
+import '../theme/app_theme.dart';
 import '../services/app_localizations.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import 'basic_registration_screen.dart';
 import 'employee_login_screen.dart';
 import 'login_screen.dart';
@@ -85,121 +86,89 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    final isLast = _currentPage == _pageIcons.length - 1;
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.cream,
       body: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 40),
-
-            // Pages
-            Expanded(
-              child: PageView.builder(
-                controller: _controller,
-                itemCount: _pageIcons.length,
-                onPageChanged: (i) => setState(() => _currentPage = i),
-                itemBuilder: (_, i) => _buildPage(
-                  icon: _pageIcons[i],
-                  title: l?.tr(_titleKeys[i]) ?? _titleFallbacks[i],
-                  subtitle: l?.tr(_descKeys[i]) ?? _descFallbacks[i],
-                ),
-              ),
-            ),
-
-            // Dots
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(
-                _pageIcons.length,
-                (i) => AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  width: _currentPage == i ? 24 : 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: _currentPage == i
-                        ? AppColors.brand600
-                        : AppColors.secondary200,
-                    borderRadius: BorderRadius.circular(4),
+        child: MaxWidth(
+          width: 600,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+            child: Column(
+              children: [
+                // Pages
+                Expanded(
+                  child: PageView.builder(
+                    controller: _controller,
+                    itemCount: _pageIcons.length,
+                    onPageChanged: (i) => setState(() => _currentPage = i),
+                    itemBuilder: (_, i) => _buildPage(
+                      icon: _pageIcons[i],
+                      title: l?.tr(_titleKeys[i]) ?? _titleFallbacks[i],
+                      subtitle: l?.tr(_descKeys[i]) ?? _descFallbacks[i],
+                    ),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 32),
 
-            // Buttons
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Column(
-                children: [
-                  CustomButton(
-                    text: _currentPage < _pageIcons.length - 1
-                        ? (l?.tr('welcome_next') ?? 'Suivant')
-                        : (l?.tr('welcome_create_salon') ?? 'Cr\u00e9er mon salon'),
-                    onPressed: _next,
-                    icon: _currentPage < _pageIcons.length - 1
-                        ? Icons.arrow_forward_rounded
-                        : Icons.rocket_launch_rounded,
-                  ),
-                  if (_currentPage == _pageIcons.length - 1) ...[
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: OutlinedButton.icon(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => const EmployeeLoginScreen()),
-                        ),
-                        icon: const Icon(Icons.badge_outlined),
-                        label: Text(
-                          l?.tr('welcome_i_am_employee') ?? 'Je suis un employé',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.brand700,
-                          side: const BorderSide(color: AppColors.brand600, width: 1.5),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
+                // Dots
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: List.generate(
+                    _pageIcons.length,
+                    (i) => GestureDetector(
+                      onTap: () => _controller.animateToPage(
+                        i,
+                        duration: const Duration(milliseconds: 250),
+                        curve: Curves.easeOut,
+                      ),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        margin: const EdgeInsets.all(4),
+                        width: _currentPage == i ? 24 : 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: _currentPage == i
+                              ? AppColors.green
+                              : AppColors.secondary300,
+                          borderRadius: BorderRadius.circular(4),
                         ),
                       ),
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  Center(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(
-                          l?.tr('welcome_already_account') ?? 'D\u00e9j\u00e0 un compte ?',
-                          style: GoogleFonts.plusJakartaSans(
-                            color: AppColors.secondary500,
-                            fontSize: 14,
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: _goToLogin,
-                          child: Text(
-                            l?.tr('welcome_login') ?? 'Se connecter',
-                            style: GoogleFonts.plusJakartaSans(
-                              color: AppColors.brand700,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+
+                // Buttons
+                PrimaryButton(
+                  isLast
+                      ? (l?.tr('welcome_create_salon') ?? 'Créer mon salon')
+                      : (l?.tr('welcome_next') ?? 'Suivant'),
+                  onTap: _next,
+                ),
+                if (isLast) ...[
+                  const SizedBox(height: 10),
+                  OutlineButton(
+                    l?.tr('welcome_i_am_employee') ?? 'Je suis un employé',
+                    icon: Icons.badge_outlined,
+                    height: 52,
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const EmployeeLoginScreen()),
                     ),
                   ),
                 ],
-              ),
+                const SizedBox(height: 4),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: LinkText(
+                    l?.tr('welcome_login') ?? 'Se connecter',
+                    prefix: l?.tr('welcome_already_account') ?? 'Déjà un compte ?',
+                    onTap: _goToLogin,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 24),
-          ],
+          ),
         ),
       ),
     );
@@ -210,50 +179,65 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     required String title,
     required String subtitle,
   }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 100,
-            height: 100,
-            decoration: BoxDecoration(
-              color: AppColors.brand50,
+    return Column(
+      children: [
+        Expanded(child: _IllustrationSlot(icon: icon)),
+        const SizedBox(height: 22),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: AppText.title(30),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          subtitle,
+          textAlign: TextAlign.center,
+          style: AppText.body(15, c: AppColors.textMuted, h: 1.5),
+        ),
+        const SizedBox(height: 20),
+      ],
+    );
+  }
+}
+
+/// Illustration area of a welcome slide.
+///
+/// TODO(redesign): replace with the real illustration (emulator screenshot
+/// with demo data) once produced — one per slide (agenda, online booking,
+/// revenue tracking). Until then, a soft placeholder with the slide icon.
+class _IllustrationSlot extends StatelessWidget {
+  const _IllustrationSlot({required this.icon});
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final badge = (c.biggest.shortestSide * .45).clamp(72.0, 140.0);
+        return Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(28),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [AppColors.greenSoft, AppColors.beige],
+            ),
+            border: Border.all(color: AppColors.greenLight),
+          ),
+          alignment: Alignment.center,
+          child: Container(
+            width: badge,
+            height: badge,
+            decoration: const BoxDecoration(
+              color: AppColors.white,
               shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.brand200.withValues(alpha: 0.5),
-                  blurRadius: 30,
-                  spreadRadius: 5,
-                ),
-              ],
+              boxShadow: AppShadows.card,
             ),
-            child: Icon(icon, size: 48, color: AppColors.brand600),
+            child: Icon(icon, size: badge * .44, color: AppColors.green),
           ),
-          const SizedBox(height: 32),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.dmSans(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-              height: 1.2,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 15,
-              color: AppColors.secondary500,
-              height: 1.6,
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

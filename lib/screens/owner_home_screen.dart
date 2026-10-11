@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../models/appointment_model.dart';
 import '../models/salon_model.dart';
 import '../models/team_member_model.dart';
@@ -20,17 +19,19 @@ import '../services/database_service.dart';
 import '../services/app_localizations.dart';
 import '../utils/currency_helper.dart';
 import '../utils/timezone_helper.dart';
-import 'owner_appointments_screen.dart';
-import 'owner_subscription_screen.dart';
-import 'conversations_screen.dart';
-import 'notifications_screen.dart';
+import 'owner_appointments_screen.dart' show OwnerAppointmentTile;
+import 'owner_subscription_screen.dart' show OwnerSubscriptionScreen;
+import 'conversations_screen.dart' show ConversationsScreen;
+import 'notifications_screen.dart' show NotificationsScreen;
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/owner_tasks_card.dart';
 import '../widgets/owner_setup_card.dart';
 import '../providers/owner_tasks_provider.dart';
 import '../providers/setup_tasks_provider.dart';
 
-class OwnerHomeScreen extends ConsumerWidget {
+class OwnerHomeScreen extends ConsumerStatefulWidget {
   const OwnerHomeScreen({super.key});
 
   // Open/closed badge in the salon's own time zone, honouring holiday
@@ -64,7 +65,21 @@ class OwnerHomeScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OwnerHomeScreen> createState() => _OwnerHomeScreenState();
+}
+
+class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
+  // Stable keys so stateful cards (AI summary, revenue period, collapsed
+  // state…) keep their state when the grid re-flows (cards appear /
+  // disappear as providers load, 1 ↔ 2 columns on tablet).
+  final _tasksKey = GlobalKey();
+  final _byEmployeeKey = GlobalKey();
+  final _aiKey = GlobalKey();
+  final _setupKey = GlobalKey();
+  final _linkKey = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
     final userAsync = ref.watch(userModelProvider);
     final salonAsync = ref.watch(ownerSalonProvider);
     // Bounded last-7d + next-7d window — covers today's RDV, current
@@ -74,506 +89,519 @@ class OwnerHomeScreen extends ConsumerWidget {
     final activeMember = ref.watch(activeTeamMemberProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      body: userAsync.when(
-        loading: () =>
-            const Center(child: CircularProgressIndicator(color: AppColors.brand600)),
-        error: (e, _) => Center(child: Text((AppLocalizations.of(context)?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e'))),
-        data: (user) {
-          final l = AppLocalizations.of(context);
-          final userName = activeMember?.name ?? user?.fullName ?? (l?.tr('home_owner') ?? 'Propriétaire');
-          final salon = salonAsync.value;
-          final appointments = appointmentsAsync.value ?? [];
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: userAsync.when(
+          loading: () =>
+              const Center(child: CircularProgressIndicator(color: AppColors.green)),
+          error: (e, _) => Center(child: Text((AppLocalizations.of(context)?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e'))),
+          data: (user) {
+            final l = AppLocalizations.of(context);
+            final tablet = isTablet(context);
+            final lang = Localizations.localeOf(context).languageCode;
+            final userName = activeMember?.name ?? user?.fullName ?? (l?.tr('home_owner') ?? 'Propriétaire');
+            final salon = salonAsync.value;
+            final appointments = appointmentsAsync.value ?? [];
+            // Owner-only blocks (gérants don't see them).
+            final isOwner = activeMember?.role != 'gerant';
+            final currency = salon?.currency ?? 'MAD';
 
-          final todayUpcoming = appointments
-              .where((a) => _isToday(a.dateTime, salon?.timezone) && a.status == 'upcoming')
-              .toList()
-            ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+            final todayUpcoming = appointments
+                .where((a) => OwnerHomeScreen._isToday(a.dateTime, salon?.timezone) && a.status == 'upcoming')
+                .toList()
+              ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
 
-          // Current-month revenue + completed count come from dedicated
-          // server-side providers (see ownerCurrentMonth* providers).
+            // Current-month revenue + completed count come from dedicated
+            // server-side providers (see ownerCurrentMonth* providers).
 
-          // Weekly stats — wall-clock-UTC day buckets (Mon..Sun) in the salon
-          // TZ. Day index from calendar dates, not `difference().inDays`,
-          // which truncated toward zero and folded last Sunday into Monday.
-          // Cancelled / no-show RDV are not activity.
-          final now = TimezoneHelper.salonWallClockNow(salon?.timezone);
-          final weekStart = DateTime.utc(now.year, now.month, now.day)
-              .subtract(Duration(days: now.weekday - 1));
-          final weekDayCounts = List.filled(7, 0);
-          final weekDayRevenue = List.filled(7, 0.0);
-          for (final a in appointments) {
-            if (a.status == 'cancelled' || a.status == 'no_show') continue;
-            final day = DateTime.utc(
-                a.dateTime.year, a.dateTime.month, a.dateTime.day);
-            final diff = day.difference(weekStart).inHours ~/ 24;
-            if (!day.isBefore(weekStart) && diff < 7) {
-              weekDayCounts[diff]++;
-              if (a.status == 'completed') weekDayRevenue[diff] += a.price;
+            // Weekly stats — wall-clock-UTC day buckets (Mon..Sun) in the salon
+            // TZ. Day index from calendar dates, not `difference().inDays`,
+            // which truncated toward zero and folded last Sunday into Monday.
+            // Cancelled / no-show RDV are not activity.
+            final now = TimezoneHelper.salonWallClockNow(salon?.timezone);
+            final weekStart = DateTime.utc(now.year, now.month, now.day)
+                .subtract(Duration(days: now.weekday - 1));
+            final todayDay = DateTime.utc(now.year, now.month, now.day);
+            final yesterdayDay = DateTime.utc(now.year, now.month, now.day - 1);
+            final weekDayCounts = List.filled(7, 0);
+            final weekDayRevenue = List.filled(7, 0.0);
+            // Hero: today's / yesterday's completed revenue (same window).
+            double yesterdayRevenue = 0;
+            int todayCompleted = 0;
+            for (final a in appointments) {
+              if (a.status == 'cancelled' || a.status == 'no_show') continue;
+              final day = DateTime.utc(
+                  a.dateTime.year, a.dateTime.month, a.dateTime.day);
+              final diff = day.difference(weekStart).inHours ~/ 24;
+              if (!day.isBefore(weekStart) && diff < 7) {
+                weekDayCounts[diff]++;
+                if (a.status == 'completed') weekDayRevenue[diff] += a.price;
+              }
+              if (a.status == 'completed') {
+                if (day == todayDay) todayCompleted++;
+                if (day == yesterdayDay) yesterdayRevenue += a.price;
+              }
             }
-          }
-          final weekRevenue =
-              weekDayRevenue.fold<double>(0, (s, v) => s + v);
-          final weekTotal =
-              weekDayCounts.fold<int>(0, (s, v) => s + v);
+            final weekRevenue =
+                weekDayRevenue.fold<double>(0, (s, v) => s + v);
+            final weekTotal =
+                weekDayCounts.fold<int>(0, (s, v) => s + v);
+            final todayIndex = now.weekday - 1;
+            // Narrow localized weekday names, Monday first (2024-01-01 = Mon).
+            final dayLabels = List.generate(
+                7, (i) => DateFormat('EEEEE', lang).format(DateTime.utc(2024, 1, 1 + i)));
 
-          return RefreshIndicator(
-            color: AppColors.brand600,
-            onRefresh: () async {
-              ref.invalidate(ownerSalonProvider);
-              ref.invalidate(ownerHomeAppointmentsProvider);
-              await Future.delayed(const Duration(milliseconds: 500));
-            },
-            child: CustomScrollView(
-              slivers: [
-                // ── Gradient header ────────────────────────────────────────
-                SliverToBoxAdapter(
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          AppColors.brand900,
-                          AppColors.brand700,
-                          AppColors.brand600,
-                        ],
-                      ),
-                      borderRadius: BorderRadius.only(
-                        bottomLeft: Radius.circular(0),
-                        bottomRight: Radius.circular(0),
-                      ),
-                    ),
-                    child: SafeArea(
-                      bottom: false,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Top row: title + actions
-                            Row(
-                              children: [
-                                // Avatar = profile switcher (shared device).
-                                // A code-logged employee has no other
-                                // profile: the avatar is just an avatar.
-                                GestureDetector(
-                                  onTap: ref.watch(employeeSessionProvider).value != null
-                                      ? null
-                                      : () {
-                                          ref
-                                              .read(activeTeamMemberProvider.notifier)
-                                              .state = null;
-                                          ref
-                                              .read(profileSelectedProvider.notifier)
-                                              .state = false;
-                                        },
-                                  child: Container(
-                                    padding: const EdgeInsets.all(2),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                          color: Colors.white.withValues(alpha: 0.5),
-                                          width: 1.5),
-                                    ),
-                                    child: MemberAvatar(
-                                      name: userName,
-                                      photoUrl: activeMember?.photoUrl ??
-                                          user?.profileImageUrl,
-                                      radius: 20,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        l?.tr('home_hello') ?? 'Bonjour,',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: Colors.white
-                                              .withValues(alpha: 0.7),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        userName.length > 13
-                                            ? '${userName.substring(0, 13)}…'
-                                            : userName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: GoogleFonts.dmSans(
-                                          fontSize: 24,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                // Security & Account
-                                // Notifications bell with unread badge
-                                GestureDetector(
-                                  onTap: () {
-                                    Navigator.push(context, MaterialPageRoute(
-                                      builder: (_) => const NotificationsScreen(),
-                                    ));
-                                  },
-                                  child: Builder(
-                                    builder: (context) {
-                                      final unreadCount = ref
-                                              .watch(unreadNotificationsCountProvider)
-                                              .value ??
-                                          0;
-                                      return Stack(
-                                        clipBehavior: Clip.none,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(10),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withValues(alpha: 0.15),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(
-                                                Icons.notifications_rounded,
-                                                size: 18,
-                                                color: Colors.white),
-                                          ),
-                                          if (unreadCount > 0)
-                                            Positioned(
-                                              top: -4, right: -4,
-                                              child: Container(
-                                                padding: const EdgeInsets.all(4),
-                                                decoration: const BoxDecoration(
-                                                  color: Colors.red,
-                                                  shape: BoxShape.circle,
-                                                ),
-                                                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                                                child: Text(
-                                                  '$unreadCount',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                // Messages shortcut with unread badge
-                                if (ref.watch(employeeSessionProvider).value == null)
-                                GestureDetector(
-                                  onTap: () {
-                                    // ConversationsScreen needs the salon id
-                                    // (it force-unwraps it): ignore taps until
-                                    // the salon is loaded instead of crashing.
-                                    if (salon == null) return;
-                                    final uid = ref.read(authStateProvider).value?.uid ?? '';
-                                    Navigator.push(context, MaterialPageRoute(
-                                      builder: (_) => ConversationsScreen(
-                                        currentUserId: uid,
-                                        isClient: false,
-                                        salonId: salon.id,
-                                      ),
-                                    ));
-                                  },
-                                  child: Builder(
-                                    builder: (context) {
-                                      final unreadCount = ref
-                                              .watch(unreadMessagesCountProvider)
-                                              .value ??
-                                          0;
-                                      return Stack(
-                                        clipBehavior: Clip.none,
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(10),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withValues(alpha: 0.15),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(
-                                                CupertinoIcons.chat_bubble_text_fill,
-                                                size: 18,
-                                                color: Colors.white),
-                                          ),
-                                          if (unreadCount > 0)
-                                            Positioned(
-                                              top: -4, right: -4,
-                                              child: Container(
-                                                padding: const EdgeInsets.all(4),
-                                                decoration: const BoxDecoration(
-                                                  color: Colors.red,
-                                                  shape: BoxShape.circle,
-                                                ),
-                                                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                                                child: Text(
-                                                  '$unreadCount',
-                                                  textAlign: TextAlign.center,
-                                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
+            final hasTasks = ref.watch(ownerTasksProvider).isNotEmpty;
+            final hasSetup = isOwner && ref.watch(setupTasksProvider).isNotEmpty;
 
-                            const SizedBox(height: 6),
-                            Text(
-                              DateFormat("EEEE d MMMM yyyy", Localizations.localeOf(context).languageCode)
-                                  .format(DateTime.now()),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.white.withValues(alpha: 0.6),
-                              ),
-                            ),
-
-                            const SizedBox(height: 20),
-
-                            // ── Quick stats row ────────────────────────────
-                            Row(
-                              children: [
-                                _GlassStat(
-                                  value: appointmentsAsync.isLoading
-                                      ? '…'
-                                      : '${todayUpcoming.length}',
-                                  label: l?.tr('home_today') ?? "Aujourd'hui",
-                                  icon: Icons.calendar_today_rounded,
-                                ),
-                                const SizedBox(width: 10),
-                                Consumer(
-                                  builder: (context, ref, _) {
-                                    final countAsync = ref.watch(
-                                        ownerCurrentMonthCompletedCountProvider);
-                                    return _GlassStat(
-                                      value: countAsync.isLoading
-                                          ? '…'
-                                          : '${countAsync.value ?? 0}',
-                                      label: l?.tr('home_completed_month') ??
-                                          'Terminés ce mois',
-                                      icon: Icons.check_circle_outline_rounded,
-                                    );
-                                  },
-                                ),
-                                const SizedBox(width: 10),
-                                _GlassStat(
-                                  value: salon?.rating != null
-                                      ? salon!.rating.toStringAsFixed(1)
-                                      : '—',
-                                  label: l?.tr('home_rating') ?? 'Note',
-                                  icon: Icons.star_rounded,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+            // ── Today's appointments ────────────────────────────────
+            final todaySection = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SectionLabel(
+                  l?.tr('home_today_appointments') ?? "Rendez-vous d'aujourd'hui",
+                  count: todayUpcoming.isEmpty ? null : todayUpcoming.length,
                 ),
+                const SizedBox(height: 8),
+                if (appointmentsAsync.isLoading)
+                  const _LoadingCard()
+                else if (todayUpcoming.isEmpty)
+                  EmptyState(
+                    icon: Icons.calendar_today_outlined,
+                    title: l?.tr('home_no_appointments_today') ?? "Aucun rendez-vous prévu aujourd'hui",
+                  )
+                else
+                  // Same tile (and action sheet) as the RDV tab: tap
+                  // → mark done / no-show / WhatsApp / reschedule…
+                  for (var i = 0; i < todayUpcoming.length; i++) ...[
+                    OwnerAppointmentTile(
+                      key: ValueKey(todayUpcoming[i].id),
+                      appointment: todayUpcoming[i],
+                      onStatusChanged: () =>
+                          ref.invalidate(ownerHomeAppointmentsProvider),
+                    ),
+                  ],
+              ],
+            );
 
-                // ── Body ──────────────────────────────────────────────────
-                SliverToBoxAdapter(
-                  child: Column(
+            // Card order = product order (1 column phone, 2 on tablet).
+            final cards = <Widget>[
+              todaySection,
+              // Tasks to do (hidden when empty)
+              if (hasTasks) OwnerTasksCard(key: _tasksKey),
+              // Revenue card (current month)
+              Consumer(
+                builder: (context, ref, _) {
+                  final revenueAsync =
+                      ref.watch(ownerCurrentMonthRevenueProvider);
+                  return _RevenueCard(
+                    monthlyRevenue: revenueAsync.value ?? 0,
+                    salon: salon,
+                    loading: revenueAsync.isLoading,
+                  );
+                },
+              ),
+              // Revenue by employee (Today / Week / Month)
+              _RevenueByEmployeeCard(
+                key: _byEmployeeKey,
+                salon: salon,
+                homeAppointments: appointmentsAsync.value ?? const [],
+                currency: currency,
+              ),
+              // Weekly chart
+              _WeeklyChart(
+                dayCounts: weekDayCounts,
+                weekTotal: weekTotal,
+                weekRevenue: weekRevenue,
+                currency: currency,
+                todayIndex: todayIndex,
+                dayLabels: dayLabels,
+              ),
+              // AI Summary (hidden for new salons with no appointments)
+              if (salon != null && appointments.isNotEmpty) _AISummaryCard(key: _aiKey, salonId: salon.id),
+              // Setup card — owner only. Gerants don't need the
+              // onboarding tasks (salon setup is owner's responsibility).
+              if (hasSetup) OwnerSetupCard(key: _setupKey),
+              // Salon web link
+              if (salon != null) _SalonLinkCard(key: _linkKey, salon: salon),
+            ];
+
+            final hPad = tablet ? 28.0 : 20.0;
+
+            return RefreshIndicator(
+              color: AppColors.green,
+              onRefresh: () async {
+                ref.invalidate(ownerSalonProvider);
+                ref.invalidate(ownerHomeAppointmentsProvider);
+                await Future.delayed(const Duration(milliseconds: 500));
+              },
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(hPad, tablet ? 24 : 12, hPad, 32),
+                children: [
+                  _HomeHeader(
+                    userName: userName,
+                    photoUrl: activeMember?.photoUrl ?? user?.profileImageUrl,
+                    salon: salon,
+                  ),
+                  const SizedBox(height: 16),
+
+                  // ── Hero: collected today + 7-day bars (owner) ──────
+                  if (isOwner) ...[
+                    _HeroCard(
+                      todayRevenue: weekDayRevenue[todayIndex],
+                      yesterdayRevenue: yesterdayRevenue,
+                      todayCompleted: todayCompleted,
+                      upcoming: todayUpcoming.length,
+                      weekRevenue: weekDayRevenue,
+                      todayIndex: todayIndex,
+                      dayLabels: dayLabels,
+                      currency: currency,
+                      loading: appointmentsAsync.isLoading,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // ── Quick stats ──────────────────────────────────────
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SizedBox(height: 16),
-
-                      // ── Free team cap banners ─────────────────────────
-                      // Either a countdown banner during the 30-day grace
-                      // period, or a post-grace banner showing how many
-                      // members were deactivated. Both send to the upgrade
-                      // screen. Owner only — gerants/members don't see them.
-                      if (salon != null && activeMember?.role != 'gerant')
-                        Consumer(
-                          builder: (context, ref, _) {
-                            final team = ref.watch(ownerTeamProvider).value
-                                ?? const <TeamMemberModel>[];
-                            final now = DateTime.now();
-                            final graceEnd = salon.freeCapGraceEndsAt;
-                            final inGrace = salon.isFree &&
-                                graceEnd != null &&
-                                now.isBefore(graceEnd) &&
-                                team.length > PlanConfig.freeTeamMemberCap;
-                            final deactivatedCount = team
-                                .where((m) => m.isDeactivatedByCap)
-                                .length;
-                            if (inGrace) {
-                              return Column(children: [
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 20),
-                                  child: _TeamCapGraceBanner(
-                                    graceEnd: graceEnd,
-                                    teamCount: team.length,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                              ]);
-                            }
-                            if (salon.isFree && deactivatedCount > 0) {
-                              return Column(children: [
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 20),
-                                  child: _TeamCapDeactivatedBanner(
-                                    deactivatedCount: deactivatedCount,
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                              ]);
-                            }
-                            return const SizedBox.shrink();
-                          },
-                        ),
-
-                      // ── Today's appointments ────────────────────────────
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: _SectionHeader(
-                          title: l?.tr('home_today_appointments') ?? "Rendez-vous d'aujourd'hui",
-                          count: todayUpcoming.length,
+                      Expanded(
+                        child: StatTile(
+                          icon: Icons.calendar_today_outlined,
+                          value: appointmentsAsync.isLoading
+                              ? '…'
+                              : '${todayUpcoming.length}',
+                          label: l?.tr('home_today') ?? "Aujourd'hui",
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      if (appointmentsAsync.isLoading)
-                        const _LoadingCard()
-                      else if (todayUpcoming.isEmpty)
-                        Padding(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 20),
-                          child: _EmptyCard(
-                            icon: Icons.calendar_today_outlined,
-                            message:
-                                l?.tr('home_no_appointments_today') ?? "Aucun rendez-vous prévu aujourd'hui",
-                          ),
-                        )
-                      else
-                        // Same tile (and action sheet) as the RDV tab: tap
-                        // → mark done / no-show / WhatsApp / reschedule…
-                        Padding(
-                          padding:
-                              const EdgeInsets.symmetric(horizontal: 20),
-                          child: Column(
-                            children: todayUpcoming
-                                .map((a) => OwnerAppointmentTile(
-                                      key: ValueKey(a.id),
-                                      appointment: a,
-                                      onStatusChanged: () => ref.invalidate(
-                                          ownerHomeAppointmentsProvider),
-                                    ))
-                                .toList(),
-                          ),
-                        ),
-
-                      const SizedBox(height: 20),
-
-                      // Tasks to do (hidden when empty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 20),
-                        child: OwnerTasksCard(),
-                      ),
-                      Consumer(
-                        builder: (context, ref, _) {
-                          final hasTasks =
-                              ref.watch(ownerTasksProvider).isNotEmpty;
-                          return SizedBox(height: hasTasks ? 16 : 0);
-                        },
-                      ),
-
-                      // Revenue card (current month)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
                         child: Consumer(
                           builder: (context, ref, _) {
-                            final revenueAsync =
-                                ref.watch(ownerCurrentMonthRevenueProvider);
-                            return _RevenueCard(
-                              monthlyRevenue: revenueAsync.value ?? 0,
-                              salon: salon,
-                              loading: revenueAsync.isLoading,
+                            final countAsync = ref.watch(
+                                ownerCurrentMonthCompletedCountProvider);
+                            return StatTile(
+                              icon: Icons.check_rounded,
+                              value: countAsync.isLoading
+                                  ? '…'
+                                  : '${countAsync.value ?? 0}',
+                              label: l?.tr('home_completed_month') ??
+                                  'Terminés ce mois',
                             );
                           },
                         ),
                       ),
-
-                      const SizedBox(height: 16),
-                      // ── Revenue by employee (Today / Week / Month) ──────
-                      Padding(
-                        padding:
-                            const EdgeInsets.symmetric(horizontal: 20),
-                        child: _RevenueByEmployeeCard(
-                          salon: salon,
-                          homeAppointments: appointmentsAsync.value ?? const [],
-                          currency: salon?.currency ?? 'MAD',
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: StatTile(
+                          icon: Icons.star_outline_rounded,
+                          iconBg: AppColors.goldBg,
+                          iconFg: AppColors.goldFg,
+                          value: salon?.rating != null
+                              ? salon!.rating.toStringAsFixed(1)
+                              : '—',
+                          label: l?.tr('home_rating') ?? 'Note',
                         ),
                       ),
-
-                      const SizedBox(height: 28),
-                      // ── Weekly chart ─────────────────────────────────────
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: _WeeklyChart(
-                          dayCounts: weekDayCounts,
-                          weekTotal: weekTotal,
-                          weekRevenue: weekRevenue,
-                          currency: salon?.currency ?? 'MAD',
-                        ),
-                      ),
-
-                      const SizedBox(height: 20),
-                      // ── AI Summary (hidden for new salons with no appointments) ──
-                      if (salon != null && appointments.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: _AISummaryCard(salonId: salon.id),
-                        ),
-                      if (salon != null && appointments.isNotEmpty) const SizedBox(height: 20),
-
-                      // Setup card — owner only. Gerants don't need the
-                      // onboarding tasks (salon setup is owner's responsibility).
-                      if (activeMember?.role != 'gerant') ...[
-                        const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 20),
-                          child: OwnerSetupCard(),
-                        ),
-                        Consumer(
-                          builder: (context, ref, _) {
-                            final hasSetup =
-                                ref.watch(setupTasksProvider).isNotEmpty;
-                            return SizedBox(height: hasSetup ? 16 : 0);
-                          },
-                        ),
-                      ],
-
-                      // ── Salon web link ─────────────────────────────────
-                      if (salon != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: _SalonLinkCard(salon: salon),
-                        ),
-                      if (salon != null) const SizedBox(height: 16),
-
-                      // ── Add-on services (premium Mon Salon offerings) ───
-                      const _AddOnServicesSection(),
-
-                      const SizedBox(height: 32),
                     ],
                   ),
+                  const SizedBox(height: 20),
+
+                  // ── Free team cap banners ─────────────────────────
+                  // Either a countdown banner during the 30-day grace
+                  // period, or a post-grace banner showing how many
+                  // members were deactivated. Both send to the upgrade
+                  // screen. Owner only — gerants/members don't see them.
+                  if (salon != null && isOwner)
+                    Consumer(
+                      builder: (context, ref, _) {
+                        final team = ref.watch(ownerTeamProvider).value
+                            ?? const <TeamMemberModel>[];
+                        final now = DateTime.now();
+                        final graceEnd = salon.freeCapGraceEndsAt;
+                        final inGrace = salon.isFree &&
+                            graceEnd != null &&
+                            now.isBefore(graceEnd) &&
+                            team.length > PlanConfig.freeTeamMemberCap;
+                        final deactivatedCount = team
+                            .where((m) => m.isDeactivatedByCap)
+                            .length;
+                        if (inGrace) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 20),
+                            child: _TeamCapGraceBanner(
+                              graceEnd: graceEnd,
+                              teamCount: team.length,
+                            ),
+                          );
+                        }
+                        if (salon.isFree && deactivatedCount > 0) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 20),
+                            child: _TeamCapDeactivatedBanner(
+                              deactivatedCount: deactivatedCount,
+                            ),
+                          );
+                        }
+                        return const SizedBox.shrink();
+                      },
+                    ),
+
+                  ResponsiveGrid(
+                    tabletColumns: 2,
+                    gap: tablet ? 16 : 20,
+                    children: cards,
+                  ),
+
+                  // ── Add-on services (premium Mon Salon offerings) ───
+                  const _AddOnServicesSection(),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Header ──────────────────────────────────────────────────────────────────
+//
+// Date line + notifications / messages / profile avatar (phone only — on
+// tablet the shell sidebar already carries them) + big greeting.
+
+class _HomeHeader extends ConsumerWidget {
+  const _HomeHeader({
+    required this.userName,
+    required this.photoUrl,
+    required this.salon,
+  });
+
+  final String userName;
+  final String? photoUrl;
+  final SalonModel? salon;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
+    final codeSession = ref.watch(employeeSessionProvider).value != null;
+    final rawDate = DateFormat("EEEE d MMMM yyyy", Localizations.localeOf(context).languageCode)
+        .format(DateTime.now());
+    final date = rawDate.isEmpty
+        ? rawDate
+        : '${rawDate[0].toUpperCase()}${rawDate.substring(1)}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                date,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted),
+              ),
+            ),
+            if (!tablet) ...[
+              // Notifications bell with unread badge
+              RoundIconButton(
+                icon: Icons.notifications_none_rounded,
+                badge: ref.watch(unreadNotificationsCountProvider).value ?? 0,
+                onTap: () {
+                  Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => const NotificationsScreen(),
+                  ));
+                },
+              ),
+              // Messages shortcut with unread badge (not for code sessions)
+              if (!codeSession) ...[
+                const SizedBox(width: 8),
+                RoundIconButton(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  badge: ref.watch(unreadMessagesCountProvider).value ?? 0,
+                  onTap: () {
+                    // ConversationsScreen needs the salon id
+                    // (it force-unwraps it): ignore taps until
+                    // the salon is loaded instead of crashing.
+                    final s = salon;
+                    if (s == null) return;
+                    final uid = ref.read(authStateProvider).value?.uid ?? '';
+                    Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => ConversationsScreen(
+                        currentUserId: uid,
+                        isClient: false,
+                        salonId: s.id,
+                      ),
+                    ));
+                  },
+                ),
+              ],
+              const SizedBox(width: 12),
+              // Avatar = profile switcher (shared device). A code-logged
+              // employee has no other profile: the avatar is just an avatar.
+              GestureDetector(
+                onTap: codeSession
+                    ? null
+                    : () {
+                        ref.read(activeTeamMemberProvider.notifier).state = null;
+                        ref.read(profileSelectedProvider.notifier).state = false;
+                      },
+                child: Container(
+                  padding: const EdgeInsets.all(2.5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.green, width: 1.5),
+                  ),
+                  child: MemberAvatar(
+                    name: userName,
+                    photoUrl: photoUrl,
+                    radius: 20,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${(l?.tr('home_hello_name') ?? 'Bonjour {name}').replaceAll('{name}', userName)} 👋',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: AppText.title(tablet ? 34 : 30),
+        ),
+      ],
+    );
+  }
+}
+
+// ─── Hero card ───────────────────────────────────────────────────────────────
+//
+// "Collected today" = completed appointments of the salon's day, with the
+// current week (Mon..Sun) as mini bars. All figures come from the ±7d home
+// stream already loaded by the screen.
+
+class _HeroCard extends StatelessWidget {
+  const _HeroCard({
+    required this.todayRevenue,
+    required this.yesterdayRevenue,
+    required this.todayCompleted,
+    required this.upcoming,
+    required this.weekRevenue,
+    required this.todayIndex,
+    required this.dayLabels,
+    required this.currency,
+    required this.loading,
+  });
+
+  final double todayRevenue;
+  final double yesterdayRevenue;
+  final int todayCompleted;
+  final int upcoming;
+  final List<double> weekRevenue;
+  final int todayIndex;
+  final List<String> dayLabels;
+  final String currency;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final maxV = weekRevenue.fold<double>(0, (m, v) => v > m ? v : m);
+    final int? pct = (!loading && yesterdayRevenue > 0)
+        ? ((todayRevenue - yesterdayRevenue) / yesterdayRevenue * 100).round()
+        : null;
+
+    return HeroCard(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      (l?.tr('home_hero_collected_today') ?? "Encaissé aujourd'hui").toUpperCase(),
+                      style: AppText.label(c: const Color(0xFFA9C79B)),
+                    ),
+                    if (pct != null)
+                      Pill(
+                        (l?.tr('home_hero_vs_yesterday') ?? '{pct} % vs hier')
+                            .replaceAll('{pct}', '${pct >= 0 ? '+' : ''}$pct'),
+                        icon: pct >= 0 ? Icons.trending_up : Icons.trending_down,
+                        bg: const Color(0x29A9C79B),
+                        fg: AppColors.greenMint,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    loading ? '…' : CurrencyHelper.format(todayRevenue, currency),
+                    style: AppText.display(42, c: AppColors.cream),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  (l?.tr('home_hero_sub') ?? '{paid} RDV terminé(s) · {upcoming} à venir')
+                      .replaceAll('{paid}', '$todayCompleted')
+                      .replaceAll('{upcoming}', '$upcoming'),
+                  style: AppText.body(13, c: AppColors.cream.withValues(alpha: .75)),
                 ),
               ],
             ),
-          );
-        },
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            height: 84,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < 7; i++)
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(start: i == 0 ? 0 : 6),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Container(
+                          width: 11,
+                          height: maxV > 0
+                              ? (4 + weekRevenue[i] / maxV * 56).toDouble()
+                              : 4,
+                          decoration: BoxDecoration(
+                            color: i == todayIndex
+                                ? AppColors.greenBar
+                                : AppColors.cream.withValues(alpha: .22),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          dayLabels[i],
+                          style: AppText.body(10,
+                              w: FontWeight.w700,
+                              c: i == todayIndex
+                                  ? AppColors.cream
+                                  : AppColors.cream.withValues(alpha: .6)),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -591,6 +619,7 @@ enum _RevenuePeriod { today, week, month }
 
 class _RevenueByEmployeeCard extends ConsumerStatefulWidget {
   const _RevenueByEmployeeCard({
+    super.key,
     required this.salon,
     required this.homeAppointments,
     required this.currency,
@@ -609,20 +638,22 @@ class _RevenueByEmployeeCardState
     extends ConsumerState<_RevenueByEmployeeCard> {
   _RevenuePeriod _period = _RevenuePeriod.today;
 
+  // Bounds are wall-clock-UTC (DateTime.utc) to match `appointment.dateTime`
+  // — local DateTime(...) bounds were shifted by the device UTC offset.
   ({DateTime start, DateTime end}) _range(_RevenuePeriod p, DateTime now) {
     switch (p) {
       case _RevenuePeriod.today:
-        final start = DateTime(now.year, now.month, now.day);
+        final start = DateTime.utc(now.year, now.month, now.day);
         return (start: start, end: start.add(const Duration(days: 1)));
       case _RevenuePeriod.week:
         // ISO week: Monday → next Monday
         final weekday = now.weekday; // 1 = Monday
-        final monday = DateTime(now.year, now.month, now.day)
+        final monday = DateTime.utc(now.year, now.month, now.day)
             .subtract(Duration(days: weekday - 1));
         return (start: monday, end: monday.add(const Duration(days: 7)));
       case _RevenuePeriod.month:
-        final start = DateTime(now.year, now.month, 1);
-        final end = DateTime(now.year, now.month + 1, 1);
+        final start = DateTime.utc(now.year, now.month, 1);
+        final end = DateTime.utc(now.year, now.month + 1, 1);
         return (start: start, end: end);
     }
   }
@@ -699,101 +730,39 @@ class _RevenueByEmployeeCardState
         ? '${(total / 1000).toStringAsFixed(1)}k ${CurrencyHelper.symbol(widget.currency)}'
         : CurrencyHelper.format(total, widget.currency);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+    return AppCard(
+      padding: const EdgeInsets.all(18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header
-          Row(
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.payments_outlined,
-                    color: AppColors.brand600, size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  l?.tr('home_revenue_title') ?? 'Revenus',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
-              ),
+          SectionLabel(l?.tr('home_revenue_title') ?? 'Revenus'),
+          const SizedBox(height: 10),
+          Segmented(
+            items: [
+              l?.tr('home_revenue_today') ?? "Aujourd'hui",
+              l?.tr('home_revenue_week') ?? 'Semaine',
+              l?.tr('home_revenue_month') ?? 'Mois',
             ],
-          ),
-          const SizedBox(height: 12),
-
-          // Segmented control
-          Container(
-            decoration: BoxDecoration(
-              color: AppColors.brand50,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            padding: const EdgeInsets.all(4),
-            child: Row(
-              children: [
-                for (final p in _RevenuePeriod.values)
-                  Expanded(
-                    child: _PeriodPill(
-                      label: switch (p) {
-                        _RevenuePeriod.today =>
-                          l?.tr('home_revenue_today') ?? "Aujourd'hui",
-                        _RevenuePeriod.week =>
-                          l?.tr('home_revenue_week') ?? 'Semaine',
-                        _RevenuePeriod.month =>
-                          l?.tr('home_revenue_month') ?? 'Mois',
-                      },
-                      selected: _period == p,
-                      onTap: () => setState(() => _period = p),
-                    ),
-                  ),
-              ],
-            ),
+            selected: _period.index,
+            bg: AppColors.beige,
+            height: 36,
+            onSelect: (i) => setState(() => _period = _RevenuePeriod.values[i]),
           ),
           const SizedBox(height: 14),
-
-          // Total
+          Text(totalLabel, style: AppText.display(38)),
+          const SizedBox(height: 4),
           Text(
-            totalLabel,
-            style: GoogleFonts.playfairDisplay(
-              fontSize: 26,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            (l?.tr('home_revenue_completed_count') ??
-                    '{n} RDV terminés')
+            (l?.tr('home_revenue_completed_count') ?? '{n} RDV terminés')
                 .replaceAll('{n}', '${filtered.length}'),
-            style: const TextStyle(
-              fontSize: 11,
-              color: AppColors.secondary400,
-            ),
+            style: AppText.muted(12.5),
           ),
-          const SizedBox(height: 12),
-          const Divider(height: 1),
-          const SizedBox(height: 8),
+          const SizedBox(height: 14),
+          const Divider(height: 1, thickness: 1, color: AppColors.divider),
+          const SizedBox(height: 10),
+          Text(
+            (l?.tr('home_revenue_by_employee') ?? 'Par employé').toUpperCase(),
+            style: AppText.label().copyWith(fontSize: 11),
+          ),
 
           // Per-member breakdown
           if (lines.isEmpty)
@@ -802,37 +771,22 @@ class _RevenueByEmployeeCardState
               child: Text(
                 l?.tr('home_revenue_no_members') ??
                     'Ajoutez des membres pour voir le détail',
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.secondary400),
+                style: AppText.muted(12.5),
               ),
             )
           else
             ...lines.map((line) {
               final pct = total > 0 ? (line.revenue / total).clamp(0.0, 1.0) : 0.0;
               return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+                padding: const EdgeInsets.only(top: 12),
                 child: Row(
                   children: [
-                    CircleAvatar(
-                      radius: 14,
-                      backgroundColor: AppColors.brand100,
-                      backgroundImage: line.photoUrl != null
-                          ? NetworkImage(line.photoUrl!)
-                          : null,
-                      child: line.photoUrl == null
-                          ? Text(
-                              line.name.isNotEmpty
-                                  ? line.name[0].toUpperCase()
-                                  : '?',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.brand700,
-                              ),
-                            )
-                          : null,
+                    MemberAvatar(
+                      name: line.name,
+                      photoUrl: line.photoUrl,
+                      radius: 18,
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -841,45 +795,25 @@ class _RevenueByEmployeeCardState
                             line.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.brand950,
-                            ),
+                            style: AppText.body(14, w: FontWeight.w700),
                           ),
-                          const SizedBox(height: 3),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(3),
-                            child: LinearProgressIndicator(
-                              value: pct,
-                              minHeight: 4,
-                              backgroundColor: AppColors.brand50,
-                              valueColor: const AlwaysStoppedAnimation(
-                                  AppColors.brand500),
-                            ),
-                          ),
+                          const SizedBox(height: 6),
+                          ProgressBar(pct, height: 6),
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          CurrencyHelper.format(
-                              line.revenue, widget.currency),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.brand950,
-                          ),
+                          CurrencyHelper.format(line.revenue, widget.currency),
+                          style: AppText.body(14.5, w: FontWeight.w800),
                         ),
                         Text(
-                          '${line.count} RDV',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: AppColors.secondary400,
-                          ),
+                          (l?.tr('home_rdv_count') ?? '{n} RDV')
+                              .replaceAll('{n}', '${line.count}'),
+                          style: AppText.muted(11.5),
                         ),
                       ],
                     ),
@@ -888,55 +822,6 @@ class _RevenueByEmployeeCardState
               );
             }),
         ],
-      ),
-    );
-  }
-}
-
-class _PeriodPill extends StatelessWidget {
-  const _PeriodPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ]
-              : null,
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: selected
-                  ? AppColors.brand700
-                  : AppColors.secondary400,
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -969,7 +854,7 @@ class _AddOnServicesSection extends StatelessWidget {
     final services = <_AddOnService>[
       _AddOnService(
         icon: Icons.campaign_rounded,
-        gradient: const [Color(0xFF7C3AED), Color(0xFFEC4899)],
+        tone: (AppColors.plumBg, AppColors.plumFg),
         title: l?.tr('addon_social_campaign_title') ?? 'Campagne social media',
         subtitle: l?.tr('addon_social_campaign_sub') ??
             'Instagram & TikTok clé en main',
@@ -978,7 +863,7 @@ class _AddOnServicesSection extends StatelessWidget {
       ),
       _AddOnService(
         icon: Icons.language_rounded,
-        gradient: const [Color(0xFF0EA5E9), Color(0xFF06B6D4)],
+        tone: (AppColors.blueBg, AppColors.blueFg),
         title: l?.tr('addon_custom_website_title') ?? 'Site web sur mesure',
         subtitle: l?.tr('addon_custom_website_sub') ??
             'Vitrine pro & booking intégré',
@@ -987,7 +872,7 @@ class _AddOnServicesSection extends StatelessWidget {
       ),
       _AddOnService(
         icon: Icons.tune_rounded,
-        gradient: const [Color(0xFF10B981), Color(0xFF84CC16)],
+        tone: (AppColors.greenLight, AppColors.greenOk),
         title: l?.tr('addon_custom_option_title') ?? 'Option sur mesure',
         subtitle: l?.tr('addon_custom_option_sub') ??
             'Feature dédiée pour votre salon',
@@ -996,7 +881,7 @@ class _AddOnServicesSection extends StatelessWidget {
       ),
       _AddOnService(
         icon: Icons.photo_camera_rounded,
-        gradient: const [Color(0xFFF59E0B), Color(0xFFEF4444)],
+        tone: (AppColors.terraBg, AppColors.terraFg),
         title: l?.tr('addon_photo_title') ?? 'Shooting photo pro',
         subtitle: l?.tr('addon_photo_sub') ?? 'Salon, équipe & prestations',
         message: l?.tr('addon_photo_msg') ??
@@ -1004,7 +889,7 @@ class _AddOnServicesSection extends StatelessWidget {
       ),
       _AddOnService(
         icon: Icons.movie_creation_rounded,
-        gradient: const [Color(0xFFEF4444), Color(0xFFEC4899)],
+        tone: (AppColors.redBg, AppColors.redFg),
         title: l?.tr('addon_video_title') ?? 'Vidéos TikTok / Reels',
         subtitle: l?.tr('addon_video_sub') ?? 'Contenu régulier viral',
         message: l?.tr('addon_video_msg') ??
@@ -1012,7 +897,7 @@ class _AddOnServicesSection extends StatelessWidget {
       ),
       _AddOnService(
         icon: Icons.location_on_rounded,
-        gradient: const [Color(0xFF2563EB), Color(0xFF8B5CF6)],
+        tone: (AppColors.goldBg, AppColors.goldFg),
         title: l?.tr('addon_google_seo_title') ?? 'Google & SEO local',
         subtitle: l?.tr('addon_google_seo_sub') ??
             'Fiche Google + gestion des avis',
@@ -1021,7 +906,7 @@ class _AddOnServicesSection extends StatelessWidget {
       ),
       _AddOnService(
         icon: Icons.school_rounded,
-        gradient: const [Color(0xFF6366F1), Color(0xFFA855F7)],
+        tone: (AppColors.amberBg, AppColors.amberFg),
         title: l?.tr('addon_training_title') ?? 'Formation équipe',
         subtitle: l?.tr('addon_training_sub') ??
             'Service client & techniques de vente',
@@ -1030,7 +915,7 @@ class _AddOnServicesSection extends StatelessWidget {
       ),
       _AddOnService(
         icon: Icons.palette_rounded,
-        gradient: const [Color(0xFFEC4899), Color(0xFFF97316)],
+        tone: (AppColors.plumBg, AppColors.plumFg),
         title: l?.tr('addon_branding_title') ?? 'Logo & identité visuelle',
         subtitle: l?.tr('addon_branding_sub') ??
             'Création ou rebranding complet',
@@ -1040,66 +925,26 @@ class _AddOnServicesSection extends StatelessWidget {
     ];
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Header with title + subtitle
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(7),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF558148), Color(0xFF84CC16)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.auto_awesome_rounded,
-                    size: 16, color: Colors.white),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      l?.tr('addon_section_title') ??
-                          'Propulsez votre salon',
-                      style: GoogleFonts.dmSans(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.brand950,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      l?.tr('addon_section_subtitle') ??
-                          'Services premium Mon Salon',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.secondary500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        SectionLabel(l?.tr('addon_section_title') ?? 'Propulsez votre salon'),
+        Text(
+          l?.tr('addon_section_subtitle') ?? 'Services premium Mon Salon',
+          style: AppText.muted(12.5),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
 
         // Horizontal carousel
         SizedBox(
-          height: 168,
-          child: ListView.builder(
+          height: 204,
+          child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            clipBehavior: Clip.none,
             itemCount: services.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
             itemBuilder: (_, i) => _AddOnCard(
               service: services[i],
+              dark: i == 0,
               onTap: () => _open(services[i].message),
             ),
           ),
@@ -1112,22 +957,23 @@ class _AddOnServicesSection extends StatelessWidget {
 class _AddOnService {
   const _AddOnService({
     required this.icon,
-    required this.gradient,
+    required this.tone,
     required this.title,
     required this.subtitle,
     required this.message,
   });
   final IconData icon;
-  final List<Color> gradient;
+  final (Color, Color) tone;
   final String title;
   final String subtitle;
   final String message;
 }
 
 class _AddOnCard extends StatefulWidget {
-  const _AddOnCard({required this.service, required this.onTap});
+  const _AddOnCard({required this.service, required this.onTap, this.dark = false});
   final _AddOnService service;
   final VoidCallback onTap;
+  final bool dark;
 
   @override
   State<_AddOnCard> createState() => _AddOnCardState();
@@ -1140,6 +986,8 @@ class _AddOnCardState extends State<_AddOnCard> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final s = widget.service;
+    final dark = widget.dark;
+    final cta = l?.tr('addon_cta') ?? 'Discuter';
     return GestureDetector(
       onTap: widget.onTap,
       onTapDown: (_) => setState(() => _pressed = true),
@@ -1150,99 +998,59 @@ class _AddOnCardState extends State<_AddOnCard> {
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         child: Container(
-          width: 196,
-          margin: const EdgeInsets.only(right: 12),
+          width: 236,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: s.gradient,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: s.gradient.first.withValues(alpha: 0.28),
-                blurRadius: 14,
-                offset: const Offset(0, 6),
-              ),
-            ],
+            color: dark ? AppColors.greenDark : AppColors.white,
+            borderRadius: BorderRadius.circular(AppRadius.card),
+            boxShadow: dark ? AppShadows.hero : AppShadows.card,
           ),
-          child: Stack(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Decorative background bubble (subtle depth)
-              Positioned(
-                top: -24,
-                right: -24,
-                child: Container(
-                  width: 100,
-                  height: 100,
+              if (dark)
+                Container(
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
+                    color: AppColors.cream.withValues(alpha: .1),
                     shape: BoxShape.circle,
                   ),
-                ),
+                  child: Icon(s.icon, color: AppColors.greenMint, size: 19),
+                )
+              else
+                IconTile(s.icon, bg: s.tone.$1, fg: s.tone.$2, size: 40, radius: 20),
+              const SizedBox(height: 10),
+              Text(
+                s.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(15,
+                    w: FontWeight.w700,
+                    c: dark ? AppColors.cream : AppColors.greenDeep,
+                    h: 1.25),
               ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.22),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(s.icon, color: Colors.white, size: 20),
-                  ),
-                  const Spacer(),
-                  Text(
-                    s.title,
-                    style: GoogleFonts.dmSans(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      height: 1.2,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    s.subtitle,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.white.withValues(alpha: 0.88),
-                      height: 1.3,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          l?.tr('addon_cta') ?? 'Discuter',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: s.gradient.last,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.arrow_forward_rounded,
-                            size: 12, color: s.gradient.last),
-                      ],
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 3),
+              Text(
+                s.subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: dark
+                    ? AppText.body(12.5, c: AppColors.cream.withValues(alpha: .8), h: 1.3)
+                    : AppText.body(12.5, c: AppColors.textMuted, h: 1.3),
+              ),
+              const Spacer(),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: SoftButton(
+                  cta,
+                  icon: Icons.arrow_forward_rounded,
+                  bg: dark ? AppColors.cream : AppColors.greenSoft,
+                  fg: dark ? AppColors.greenDeep : AppColors.greenOk,
+                  height: 34,
+                  expand: false,
+                  onTap: widget.onTap,
+                ),
               ),
             ],
           ),
@@ -1255,7 +1063,7 @@ class _AddOnCardState extends State<_AddOnCard> {
 // ── Salon web link card ──────────────────────────────────────────────────────
 
 class _SalonLinkCard extends StatefulWidget {
-  const _SalonLinkCard({required this.salon});
+  const _SalonLinkCard({super.key, required this.salon});
   final SalonModel salon;
 
   @override
@@ -1310,157 +1118,54 @@ class _SalonLinkCardState extends State<_SalonLinkCard> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Row(
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppColors.brand50,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.link_rounded, color: AppColors.brand600, size: 20),
+          SectionLabel(
+            _showBookingLink
+                ? (l?.tr('home_booking_link') ?? 'Lien de réservation')
+                : (l?.tr('home_salon_link') ?? 'Lien de votre salon'),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _showBookingLink
-                      ? (l?.tr('home_booking_link') ?? 'Lien de réservation')
-                      : (l?.tr('home_salon_link') ?? 'Lien de votre salon'),
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.secondary900,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
+          const SizedBox(height: 8),
+          // Salon page ↔ booking page switch
+          Segmented(
+            items: [
+              l?.tr('home_link_tab_salon') ?? 'Page salon',
+              l?.tr('home_link_tab_booking') ?? 'Réservation',
+            ],
+            selected: _showBookingLink ? 1 : 0,
+            bg: AppColors.beige,
+            height: 34,
+            onSelect: (i) => setState(() => _showBookingLink = i == 1),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const IconTile(Icons.link_rounded, bg: AppColors.greenSoft, fg: AppColors.green, size: 40),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
                   _currentUrl,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.secondary400,
-                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: AppText.body(13.5, w: FontWeight.w700, c: AppColors.greenOk),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Swap button
-          GestureDetector(
-            onTap: () => setState(() => _showBookingLink = !_showBookingLink),
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.secondary50,
-                borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(
-                Icons.swap_horiz_rounded,
-                color: AppColors.brand600,
-                size: 18,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          // Copy button
-          GestureDetector(
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: _currentUrl));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(l?.tr('home_link_copied') ?? 'Lien copié !'),
-                  backgroundColor: AppColors.brand600,
-                  behavior: SnackBarBehavior.floating,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                  duration: const Duration(seconds: 3),
-                ),
-              );
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.brand600,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
+              const SizedBox(width: 8),
+              PrimaryButton(
                 l?.tr('home_copy') ?? 'Copier',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
+                icon: Icons.copy_rounded,
+                height: 44,
+                expand: false,
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: _currentUrl));
+                  showToast(context, l?.tr('home_link_copied') ?? 'Lien copié !');
+                },
               ),
-            ),
+            ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ── Glass stat (header) ──────────────────────────────────────────────────────
-
-class _GlassStat extends StatelessWidget {
-  const _GlassStat({
-    required this.value,
-    required this.label,
-    required this.icon,
-  });
-  final String value;
-  final String label;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(14),
-          border:
-              Border.all(color: Colors.white.withValues(alpha: 0.15)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 18, color: Colors.white.withValues(alpha: 0.8)),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10,
-                color: Colors.white.withValues(alpha: 0.65),
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1489,132 +1194,57 @@ class _RevenueCard extends StatelessWidget {
     final open =
         salon != null ? OwnerHomeScreen._isOpen(salon!) : false;
 
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Revenue
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD1FAE5),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(Icons.trending_up_rounded,
-                          size: 16, color: Color(0xFF059669)),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      l?.tr('home_monthly_revenue') ?? 'Revenus du mois',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.secondary500,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  loading ? '…' : revenueStr,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Salon status
-          if (salon != null)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                // Logo
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: salon!.logoUrl != null
-                      ? Image.network(
-                          salon!.logoUrl!,
-                          width: 40,
-                          height: 40,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => _placeholder(),
-                        )
-                      : _placeholder(),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: open
-                        ? const Color(0xFFDCFCE7)
-                        : const Color(0xFFFEE2E2),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
+          SectionLabel(
+            l?.tr('home_monthly_revenue') ?? 'Revenus du mois',
+            // Salon status: open/closed pill + logo
+            trailing: salon == null
+                ? null
+                : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 5,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: open
-                              ? const Color(0xFF16A34A)
-                              : const Color(0xFFDC2626),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
+                      Pill(
                         open ? (l?.tr('home_open') ?? 'Ouvert') : (l?.tr('home_closed') ?? 'Fermé'),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: open
-                              ? const Color(0xFF16A34A)
-                              : const Color(0xFFDC2626),
-                        ),
+                        dot: true,
+                        bg: open ? AppColors.greenLight : AppColors.redBg,
+                        fg: open ? AppColors.greenOk : AppColors.redFg,
+                        height: 26,
+                      ),
+                      const SizedBox(width: 8),
+                      ClipOval(
+                        child: salon!.logoUrl != null
+                            ? Image.network(
+                                salon!.logoUrl!,
+                                width: 32,
+                                height: 32,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => _placeholder(),
+                              )
+                            : _placeholder(),
                       ),
                     ],
                   ),
-                ),
-              ],
-            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            loading ? '…' : revenueStr,
+            style: AppText.display(38),
+          ),
         ],
       ),
     );
   }
 
   Widget _placeholder() => Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: AppColors.brand50,
-          borderRadius: BorderRadius.circular(10),
-        ),
+        width: 32,
+        height: 32,
+        color: AppColors.greenDark,
         child: const Icon(Icons.storefront_outlined,
-            color: AppColors.brand400, size: 20),
+            color: AppColors.cream, size: 16),
       );
 }
 
@@ -1625,173 +1255,97 @@ class _WeeklyChart extends StatelessWidget {
     required this.dayCounts,
     required this.weekTotal,
     required this.weekRevenue,
+    required this.todayIndex,
+    required this.dayLabels,
     this.currency = 'MAD',
   });
 
   final List<int> dayCounts;
   final int weekTotal;
   final double weekRevenue;
+  final int todayIndex;
+  final List<String> dayLabels;
   final String currency;
-
-  static const _dayLabels = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final maxCount = dayCounts.reduce((a, b) => a > b ? a : b);
-    final todayIndex = DateTime.now().weekday - 1;
 
     final revenueStr = weekRevenue >= 1000
         ? '${(weekRevenue / 1000).toStringAsFixed(1)}k ${CurrencyHelper.symbol(currency)}'
         : CurrencyHelper.format(weekRevenue, currency);
 
-    return Container(
+    return AppCard(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header
-          Row(
-            children: [
-              Text(
-                l?.tr('home_this_week') ?? 'Cette semaine',
-                style: GoogleFonts.dmSans(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950,
+          SectionLabel(
+            l?.tr('home_this_week') ?? 'Cette semaine',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  (l?.tr('home_rdv_count') ?? '{n} RDV')
+                      .replaceAll('{n}', '$weekTotal'),
+                  style: AppText.body(12.5, w: FontWeight.w600, c: AppColors.textMuted),
                 ),
-              ),
-              const Spacer(),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '$weekTotal RDV',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand600,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD1FAE5),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  revenueStr,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF059669),
-                  ),
-                ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                Pill(revenueStr, bg: AppColors.greenLight, fg: AppColors.greenOk),
+              ],
+            ),
           ),
-
-          const SizedBox(height: 18),
+          const SizedBox(height: 10),
 
           // Bar chart
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: List.generate(7, (i) {
-              final ratio =
-                  maxCount > 0 ? dayCounts[i] / maxCount : 0.0;
-              final isToday = i == todayIndex;
-              final barHeight = 6.0 + (ratio * 70);
+          SizedBox(
+            height: 128,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: List.generate(7, (i) {
+                final ratio =
+                    maxCount > 0 ? dayCounts[i] / maxCount : 0.0;
+                final isToday = i == todayIndex;
+                final barHeight = 4.0 + (ratio * 76);
 
-              return Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                return Expanded(
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      if (dayCounts[i] > 0)
-                        Text(
-                          '${dayCounts[i]}',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: isToday
-                                ? AppColors.brand700
-                                : AppColors.secondary400,
-                          ),
-                        ),
-                      const SizedBox(height: 4),
+                      Text(
+                        dayCounts[i] > 0 ? '${dayCounts[i]}' : '',
+                        style: AppText.body(11,
+                            w: FontWeight.w700,
+                            c: isToday ? AppColors.greenOk : AppColors.textMuted),
+                      ),
+                      const SizedBox(height: 6),
                       AnimatedContainer(
                         duration: const Duration(milliseconds: 400),
                         curve: Curves.easeOutCubic,
                         height: barHeight,
-                        width: double.infinity,
+                        width: 24,
                         decoration: BoxDecoration(
-                          gradient: isToday
-                              ? const LinearGradient(
-                                  begin: Alignment.bottomCenter,
-                                  end: Alignment.topCenter,
-                                  colors: [
-                                    AppColors.brand600,
-                                    AppColors.brand400,
-                                  ],
-                                )
-                              : null,
                           color: isToday
-                              ? null
+                              ? AppColors.green
                               : (dayCounts[i] > 0
-                                  ? AppColors.brand100
-                                  : AppColors.secondary100),
+                                  ? AppColors.border
+                                  : AppColors.beige),
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Container(
-                        width: 26,
-                        height: 26,
-                        decoration: BoxDecoration(
-                          color: isToday
-                              ? AppColors.brand600
-                              : Colors.transparent,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Center(
-                          child: Text(
-                            _dayLabels[i],
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: isToday
-                                  ? FontWeight.bold
-                                  : FontWeight.w500,
-                              color: isToday
-                                  ? Colors.white
-                                  : AppColors.secondary400,
-                            ),
-                          ),
-                        ),
+                      Text(
+                        dayLabels[i],
+                        style: AppText.body(11,
+                            w: isToday ? FontWeight.w800 : FontWeight.w600,
+                            c: isToday ? AppColors.greenDeep : AppColors.textMuted),
                       ),
                     ],
                   ),
-                ),
-              );
-            }),
+                );
+              }),
+            ),
           ),
         ],
       ),
@@ -1799,112 +1353,18 @@ class _WeeklyChart extends StatelessWidget {
   }
 }
 
-// ── Section header ──────────────────────────────────────────────────────────
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.count});
-  final String title;
-  final int? count;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Text(
-          title,
-          style: GoogleFonts.dmSans(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
-            color: AppColors.brand950,
-          ),
-        ),
-        if (count != null && count! > 0) ...[
-          const SizedBox(width: 8),
-          Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: AppColors.brand600,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              '$count',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-// ── Empty / Loading cards ───────────────────────────────────────────────────
-
-class _EmptyCard extends StatelessWidget {
-  const _EmptyCard({required this.icon, required this.message});
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: const BoxDecoration(
-              color: AppColors.secondary50,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 24, color: AppColors.secondary300),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            message,
-            style: const TextStyle(
-                color: AppColors.secondary400, fontSize: 13),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-}
+// ── Loading card ────────────────────────────────────────────────────────────
 
 class _LoadingCard extends StatelessWidget {
   const _LoadingCard();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.symmetric(vertical: 28),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: const Center(
+    return const AppCard(
+      padding: EdgeInsets.symmetric(vertical: 28),
+      child: Center(
         child: CircularProgressIndicator(
-            color: AppColors.brand600, strokeWidth: 2),
+            color: AppColors.green, strokeWidth: 2),
       ),
     );
   }
@@ -1913,7 +1373,7 @@ class _LoadingCard extends StatelessWidget {
 // ── AI Summary card ──────────────────────────────────────────────────────────
 
 class _AISummaryCard extends StatefulWidget {
-  const _AISummaryCard({required this.salonId});
+  const _AISummaryCard({super.key, required this.salonId});
   final String salonId;
 
   @override
@@ -2031,150 +1491,141 @@ class _AISummaryCardState extends State<_AISummaryCard> {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.brand50, const Color(0xFFFFFFFF)],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.brand100, width: 1),
+        color: AppColors.beige,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.border),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // ── Header ──
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.brand100,
-                  borderRadius: BorderRadius.circular(10),
+                width: 38,
+                height: 38,
+                decoration: const BoxDecoration(
+                  color: AppColors.greenDark,
+                  shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.auto_awesome, size: 18, color: AppColors.brand600),
+                child: const Icon(Icons.auto_awesome, size: 18, color: AppColors.greenMint),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   _t('home_ai_title', 'Assistant IA'),
-                  style: GoogleFonts.dmSans(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.brand950,
-                  ),
+                  style: AppText.body(15, w: FontWeight.w700),
                 ),
               ),
               if (!_loading)
-                GestureDetector(
+                RoundIconButton(
+                  icon: Icons.refresh_rounded,
+                  size: 36,
+                  fg: AppColors.textMuted,
                   onTap: _fetchFromGemini,
-                  child: const Icon(Icons.refresh_rounded, size: 20, color: AppColors.secondary400),
                 ),
             ],
           ),
-          const SizedBox(height: 14),
 
           if (_loading)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
+              padding: EdgeInsets.symmetric(vertical: 18),
               child: Center(
                 child: SizedBox(
                   width: 24, height: 24,
-                  child: CircularProgressIndicator(color: AppColors.brand600, strokeWidth: 2),
+                  child: CircularProgressIndicator(color: AppColors.green, strokeWidth: 2),
                 ),
               ),
             )
           else if (_error)
-            GestureDetector(
-              onTap: _fetchFromGemini,
-              child: Text(
-                _t('home_ai_error', 'Impossible de générer le résumé. Touchez pour réessayer.'),
-                style: GoogleFonts.plusJakartaSans(fontSize: 13.5, color: AppColors.secondary400, height: 1.5),
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: GestureDetector(
+                onTap: _fetchFromGemini,
+                child: Text(
+                  _t('home_ai_error', 'Impossible de générer le résumé. Touchez pour réessayer.'),
+                  style: AppText.body(13.5, c: AppColors.textMuted, h: 1.5),
+                ),
               ),
             )
           else if (_summary != null) ...[
             // ── Summary section ──
-            _AISectionRow(
-              icon: Icons.summarize_rounded,
-              color: AppColors.brand600,
-              text: _summary!,
+            _AISection(
+              label: _t('home_ai_summary_label', 'Résumé du jour'),
+              texts: [_summary!],
             ),
 
             // ── No-show alerts ──
             if (_noShowAlerts.isNotEmpty) ...[
               const SizedBox(height: 14),
-              _AISectionHeader(icon: Icons.warning_amber_rounded, color: const Color(0xFFEA580C), label: _t('home_ai_noshow', 'Risque no-show')),
-              for (final alert in _noShowAlerts)
-                _AISectionRow(icon: Icons.person_off_rounded, color: const Color(0xFFEA580C), text: alert),
-            ],
-
-            // ── Expandable sections ──
-            if (_hasSections && !_expanded) ...[
-              const SizedBox(height: 10),
-              GestureDetector(
-                onTap: () => setState(() => _expanded = true),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.redBg,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_t('home_ai_see_more', 'Voir plus'), style: GoogleFonts.plusJakartaSans(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.brand600)),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: AppColors.brand600),
+                    Row(
+                      children: [
+                        const Icon(Icons.warning_amber_rounded, size: 13, color: AppColors.redFg),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            _t('home_ai_noshow', 'Risque no-show').toUpperCase(),
+                            style: AppText.label(c: AppColors.redFg).copyWith(fontSize: 11),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    for (final alert in _noShowAlerts)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text(
+                          alert,
+                          style: AppText.body(13.5, c: const Color(0xFF5A2A20), h: 1.45),
+                        ),
+                      ),
                   ],
                 ),
               ),
             ],
 
+            // ── Expandable sections ──
             if (_expanded) ...[
               // ── Action suggestions ──
-              if (_actionSuggestions.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                _AISectionHeader(icon: Icons.lightbulb_outline_rounded, color: const Color(0xFF0891B2), label: _t('home_ai_suggestions', 'Suggestions')),
-                for (final s in _actionSuggestions)
-                  _AISectionRow(icon: Icons.arrow_right_rounded, color: const Color(0xFF0891B2), text: s),
-              ],
+              if (_actionSuggestions.isNotEmpty)
+                _AISection(label: _t('home_ai_suggestions', 'Suggestions'), texts: _actionSuggestions),
 
               // ── Price suggestions ──
-              if (_priceSuggestions.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                _AISectionHeader(icon: Icons.monetization_on_outlined, color: const Color(0xFF059669), label: _t('home_ai_price', 'Suggestions de prix')),
-                for (final s in _priceSuggestions)
-                  _AISectionRow(icon: Icons.arrow_right_rounded, color: const Color(0xFF059669), text: s),
-              ],
+              if (_priceSuggestions.isNotEmpty)
+                _AISection(label: _t('home_ai_price', 'Suggestions de prix'), texts: _priceSuggestions),
 
               // ── Monthly comparison ──
-              if ((_monthlyComparison ?? '').isNotEmpty) ...[
-                const SizedBox(height: 14),
-                _AISectionRow(
-                  icon: Icons.compare_arrows_rounded,
-                  color: AppColors.brand600,
-                  text: _monthlyComparison!,
-                  label: _t('home_ai_monthly', 'Comparaison mensuelle'),
-                ),
-              ],
+              if ((_monthlyComparison ?? '').isNotEmpty)
+                _AISection(label: _t('home_ai_monthly', 'Comparaison mensuelle'), texts: [_monthlyComparison!]),
 
               // ── Financial insights ──
-              if ((_financialInsights ?? '').isNotEmpty) ...[
-                const SizedBox(height: 14),
-                _AISectionRow(
-                  icon: Icons.insights_rounded,
-                  color: const Color(0xFF0369A1),
-                  text: _financialInsights!,
-                  label: _t('home_ai_finance', 'Insights financiers'),
-                ),
-              ],
+              if ((_financialInsights ?? '').isNotEmpty)
+                _AISection(label: _t('home_ai_finance', 'Insights financiers'), texts: [_financialInsights!]),
+            ],
 
-              const SizedBox(height: 10),
-              GestureDetector(
-                onTap: () => setState(() => _expanded = false),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(_t('home_ai_see_less', 'Voir moins'), style: GoogleFonts.plusJakartaSans(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.brand600)),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.keyboard_arrow_up_rounded, size: 18, color: AppColors.brand600),
-                  ],
-                ),
+            if (_hasSections || _expanded) ...[
+              const SizedBox(height: 14),
+              SoftButton(
+                _expanded
+                    ? _t('home_ai_see_less', 'Voir moins')
+                    : _t('home_ai_see_more', 'Voir plus'),
+                icon: _expanded
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                bg: AppColors.white,
+                height: 44,
+                onTap: () => setState(() => _expanded = !_expanded),
               ),
             ],
           ],
@@ -2184,79 +1635,106 @@ class _AISummaryCardState extends State<_AISummaryCard> {
   }
 }
 
-class _AISectionHeader extends StatelessWidget {
-  const _AISectionHeader({required this.icon, required this.color, required this.label});
-  final IconData icon;
-  final Color color;
+class _AISection extends StatelessWidget {
+  const _AISection({required this.label, required this.texts});
   final String label;
+  final List<String> texts;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: GoogleFonts.dmSans(fontSize: 13, fontWeight: FontWeight.w700, color: color),
-          ),
+          Text(label.toUpperCase(), style: AppText.label().copyWith(fontSize: 11)),
+          const SizedBox(height: 4),
+          for (var i = 0; i < texts.length; i++)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
+              child: Text(texts[i], style: AppText.body(13.5, h: 1.5)),
+            ),
         ],
       ),
     );
   }
 }
 
-class _AISectionRow extends StatelessWidget {
-  const _AISectionRow({required this.icon, required this.color, required this.text, this.label});
+// ── Free team cap banners ────────────────────────────────────────────────────
+
+class _CapBanner extends StatelessWidget {
+  const _CapBanner({
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.cta,
+    required this.ctaIcon,
+    required this.bg,
+    required this.borderColor,
+    required this.titleColor,
+    required this.bodyColor,
+    required this.accent,
+  });
+
   final IconData icon;
-  final Color color;
-  final String text;
-  final String? label;
+  final String title;
+  final String body;
+  final String cta;
+  final IconData ctaIcon;
+  final Color bg;
+  final Color borderColor;
+  final Color titleColor;
+  final Color bodyColor;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: borderColor),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (label != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(
-                children: [
-                  Icon(icon, size: 15, color: color),
-                  const SizedBox(width: 6),
-                  Text(label!, style: GoogleFonts.dmSans(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
-                ],
-              ),
-            ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (label == null) ...[
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Icon(icon, size: 14, color: color.withValues(alpha: 0.6)),
-                ),
-                const SizedBox(width: 8),
-              ],
+              Icon(icon, color: accent),
+              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  text,
-                  style: GoogleFonts.plusJakartaSans(fontSize: 13.5, color: AppColors.secondary600, height: 1.5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: AppText.body(14, w: FontWeight.w700, c: titleColor)),
+                    const SizedBox(height: 3),
+                    Text(body, style: AppText.body(12.5, c: bodyColor, h: 1.4)),
+                  ],
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          PrimaryButton(
+            cta,
+            icon: ctaIcon,
+            color: accent,
+            height: 44,
+            expand: false,
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const OwnerSubscriptionScreen(),
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 }
-
 
 // Orange warning banner shown on the owner home during the 30-day grace
 // period following a downgrade to Free while the team still has >2 members.
@@ -2273,81 +1751,22 @@ class _TeamCapGraceBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final daysLeft = graceEnd.difference(DateTime.now()).inDays;
-    final excess = teamCount - 2;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF3C7),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFDE68A)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 36, height: 36,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFCD34D),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.timer_outlined,
-                color: Color(0xFF92400E), size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  (l?.tr('team_cap_grace_title') ??
-                          'Plan Free : {days} jour(s) avant désactivation')
-                      .replaceAll('{days}', daysLeft.toString()),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF78350F),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  (l?.tr('team_cap_grace_body') ??
-                          'Équipe limitée à 2 membres sur Free. {excess} membre(s) seront désactivés à la fin du délai. Passez en Essentiel pour tout conserver.')
-                      .replaceAll('{excess}', excess.toString()),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: Color(0xFF92400E),
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ElevatedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const OwnerSubscriptionScreen(),
-                    ),
-                  ),
-                  icon: const Icon(Icons.arrow_upward, size: 14),
-                  label: Text(
-                    l?.tr('team_cap_grace_cta') ?? 'Passer en Essentiel',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF92400E),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 6),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final excess = teamCount - PlanConfig.freeTeamMemberCap;
+    return _CapBanner(
+      icon: Icons.timer_outlined,
+      title: (l?.tr('team_cap_grace_title') ??
+              'Plan Free : {days} jour(s) avant désactivation')
+          .replaceAll('{days}', daysLeft.toString()),
+      body: (l?.tr('team_cap_grace_body') ??
+              'Équipe limitée à 5 membres sur Free. {excess} membre(s) seront désactivés à la fin du délai. Passez en Essentiel pour tout conserver.')
+          .replaceAll('{excess}', excess.toString()),
+      cta: l?.tr('team_cap_grace_cta') ?? 'Passer en Essentiel',
+      ctaIcon: Icons.arrow_upward,
+      bg: const Color(0xFFFBE7D3),
+      borderColor: const Color(0xFFF2D2B0),
+      titleColor: const Color(0xFF7A3D0E),
+      bodyColor: const Color(0xFF7F4A1E),
+      accent: AppColors.orangeFg,
     );
   }
 }
@@ -2362,80 +1781,20 @@ class _TeamCapDeactivatedBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEE2E2),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFCA5A5)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 36, height: 36,
-            decoration: BoxDecoration(
-              color: const Color(0xFFFCA5A5),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.person_off_outlined,
-                color: Color(0xFF7F1D1D), size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  (l?.tr('team_cap_deactivated_title') ??
-                          '{count} membre(s) désactivé(s)')
-                      .replaceAll('{count}', deactivatedCount.toString()),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF7F1D1D),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  l?.tr('team_cap_deactivated_body') ??
-                      'Limite Free atteinte. Leurs données sont conservées. Passez en Essentiel pour les réactiver instantanément.',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: Color(0xFF991B1B),
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ElevatedButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const OwnerSubscriptionScreen(),
-                    ),
-                  ),
-                  icon: const Icon(Icons.restart_alt_rounded, size: 14),
-                  label: Text(
-                    l?.tr('team_cap_deactivated_cta') ??
-                        'Réactiver via Essentiel',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF7F1D1D),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 6),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return _CapBanner(
+      icon: Icons.person_off_outlined,
+      title: (l?.tr('team_cap_deactivated_title') ??
+              '{count} membre(s) désactivé(s)')
+          .replaceAll('{count}', deactivatedCount.toString()),
+      body: l?.tr('team_cap_deactivated_body') ??
+          'Limite Free atteinte. Leurs données sont conservées. Passez en Essentiel pour les réactiver instantanément.',
+      cta: l?.tr('team_cap_deactivated_cta') ?? 'Réactiver via Essentiel',
+      ctaIcon: Icons.restart_alt_rounded,
+      bg: AppColors.redBg,
+      borderColor: const Color(0xFFEFC9C1),
+      titleColor: const Color(0xFF6E2A1F),
+      bodyColor: const Color(0xFF7F3A2E),
+      accent: AppColors.redFg,
     );
   }
 }

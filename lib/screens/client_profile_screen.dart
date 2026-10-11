@@ -6,12 +6,14 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../widgets/country_phone_field.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import '../widgets/whatsapp_otp_dialog.dart';
 import '../models/user_model.dart';
 import '../providers/auth_providers.dart';
@@ -40,6 +42,76 @@ bool _isStaffSession(WidgetRef ref) =>
 String _hashPin(String pin) {
   final bytes = utf8.encode(pin);
   return sha256.convert(bytes).toString();
+}
+
+/// Bottom sheet on phone (scrollable, keyboard-aware), centered dialog
+/// (max 600 px) on tablet.
+Future<T?> _showProfileSheet<T>(
+  BuildContext context, {
+  required String title,
+  required Widget Function(BuildContext) builder,
+}) {
+  if (isTablet(context)) {
+    return showAdaptiveSheet<T>(context, title: title, builder: builder);
+  }
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: AppColors.white,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.sheet))),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(
+          22, 18, 22, 24 + MediaQuery.viewInsetsOf(ctx).bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(child: Text(title, style: AppText.title(23))),
+              RoundIconButton(
+                  icon: Icons.close_rounded,
+                  bg: AppColors.beige,
+                  size: 40,
+                  onTap: () => Navigator.pop(ctx)),
+            ]),
+            const SizedBox(height: 14),
+            builder(ctx),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Primary button that shows a spinner while [loading].
+class _BusyPrimaryButton extends StatelessWidget {
+  const _BusyPrimaryButton(this.label,
+      {required this.loading, required this.onTap});
+  final String label;
+  final bool loading;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loading) {
+      return PrimaryButton(label, height: 52, onTap: onTap);
+    }
+    return Container(
+      height: 52,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.green.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: const SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
+    );
+  }
 }
 
 // ── Screen ───────────────────────────────────────────────────────────────────
@@ -101,94 +173,17 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
     }
   }
 
-  Future<void> _deleteAccount() async {
-    final l = AppLocalizations.of(context);
-    final confirm1 = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(l?.tr('profile_delete_title') ?? 'Supprimer votre compte ?'),
-        content: Text(
-          l?.tr('profile_delete_message') ?? 'Cette action est irréversible. Toutes vos données, réservations et conversations seront définitivement supprimées.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l?.tr('common_delete') ?? 'Supprimer',
-                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-    if (confirm1 != true || !mounted) return;
-
-    final confirm2 = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(l?.tr('profile_delete_confirm_title') ?? 'Êtes-vous vraiment sûr ?'),
-        content: Text(
-          l?.tr('profile_delete_confirm_message') ?? 'Votre compte et toutes vos données seront supprimés de façon permanente. Cette action ne peut pas être annulée.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l?.tr('profile_delete_keep') ?? 'Non, garder mon compte'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l?.tr('profile_delete_confirm') ?? 'Oui, supprimer définitivement',
-                style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-    if (confirm2 != true || !mounted) return;
-
-    try {
-      await AuthService().deleteAccount();
-      if (mounted) {
-        ref.invalidate(authStateProvider);
-        ref.invalidate(userModelProvider);
-        ref.invalidate(employeeSessionProvider);
-        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const LoginScreen()),
-          (route) => false,
-        );
-      }
-    } on FirebaseAuthException catch (e) {
-      if (!mounted) return;
-      String msg = l?.tr('profile_delete_error') ?? 'Erreur lors de la suppression.';
-      if (e.code == 'requires-recent-login') {
-        msg = l?.tr('profile_delete_relogin') ?? 'Veuillez vous reconnecter puis réessayer la suppression.';
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), backgroundColor: Colors.red),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text((l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e')), backgroundColor: Colors.red),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final userAsync = ref.watch(userStreamProvider);
+    final tablet = isTablet(context);
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
+      backgroundColor: AppColors.cream,
       body: userAsync.when(
         loading: () => const Center(
-            child: CircularProgressIndicator(color: AppColors.brand600)),
+            child: CircularProgressIndicator(color: AppColors.green)),
         error: (e, _) => Center(child: Text((l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e'))),
         data: (user) {
           if (user == null) {
@@ -196,31 +191,39 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(l?.tr('profile_not_found') ?? 'Profil introuvable'),
-                  TextButton(
-                    onPressed: () => ref.invalidate(userStreamProvider),
-                    child: Text(l?.tr('profile_retry') ?? 'Réessayer'),
+                  Text(l?.tr('profile_not_found') ?? 'Profil introuvable',
+                      style: AppText.body(15, w: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  LinkText(
+                    l?.tr('profile_retry') ?? 'Réessayer',
+                    onTap: () => ref.invalidate(userStreamProvider),
                   ),
                 ],
               ),
             );
           }
           final isOwner = user.userType == UserType.owner;
-          return CustomScrollView(
-            slivers: [
-              _appBar(),
-              SliverToBoxAdapter(
+          final staff = _isStaffSession(ref);
+          return SafeArea(
+            bottom: false,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                  AppSpace.screen, tablet ? 24 : 16, AppSpace.screen, 40),
+              child: MaxWidth(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Text(l?.tr('profile_title') ?? 'Profil',
+                        style: AppText.title(28)),
+                    const SizedBox(height: 18),
+
                     // ── Avatar + identity ──────────────────────────────────
                     _AvatarSection(
                       user: user,
                       uploading: _uploadingPhoto,
                       // Staff sessions have no users/{uid} doc to write the
                       // photo to: no photo editing there.
-                      onPickPhoto: _isStaffSession(ref)
-                          ? null
-                          : () => _pickPhoto(user),
+                      onPickPhoto: staff ? null : () => _pickPhoto(user),
                       staffRole: ref.watch(activeTeamMemberProvider)?.role ??
                           ref.watch(employeeSessionProvider).value?.role,
                     ),
@@ -231,116 +234,108 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
                     // Hidden for employees (code-logged): they don't have a
                     // users/{uid} doc so editing would silently fail, and a
                     // phone field here could confuse the account/phone flow.
-                    if (!_isStaffSession(ref)) ...[
+                    if (!staff) ...[
                       _AccountCard(user: user, onSaved: () {}),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 14),
                     ],
 
                     // ── Section spécifique au type ─────────────────────────
                     if (isOwner) ...[
-                      _OwnerSalonCard(),
-                      if (!_isStaffSession(ref)) ...[
-                        const SizedBox(height: 8),
-                        const _SocialLinksCard(),
-                      ],
-                    ] else
+                      const _OwnerSalonCard(),
+                      if (!staff) const _SocialLinksCard(),
+                    ] else ...[
                       _ClientStatsCard(user: user),
+                      const SizedBox(height: 14),
+                    ],
 
-                    const SizedBox(height: 8),
-
-                    // ── Paramètres ─────────────────────────────────────────
-                    _SettingsCard(
-                      user: user,
-                    ),
-
-                    const SizedBox(height: 24),
-
-                    // ── Déconnexion ────────────────────────────────────────
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 50,
-                        child: ElevatedButton.icon(
-                          onPressed: _signOut,
-                          icon: const Icon(Icons.logout_rounded, size: 18),
-                          label: Text(l?.tr('profile_sign_out') ?? 'Se déconnecter'),
-                          style: ElevatedButton.styleFrom(
-                            foregroundColor: AppColors.brand950,
-                            backgroundColor: AppColors.secondary100,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
-                            textStyle: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 14),
+                    // ── Réglages ───────────────────────────────────────────
+                    // Owner: dedicated "Réglages" page. Staff sessions only
+                    // have language / notifications / help, shown inline.
+                    if (!staff)
+                      AppCard(
+                        padding: EdgeInsets.zero,
+                        child: ListRow(
+                          leading: const IconTile(Icons.tune_rounded, size: 36),
+                          title: l?.tr('profile_settings') ?? 'Paramètres',
+                          chevron: true,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => _SettingsScreen(user: user),
+                            ),
                           ),
                         ),
-                      ),
+                      )
+                    else
+                      _SettingsGroups(user: user),
+
+                    const SizedBox(height: 18),
+
+                    // ── Déconnexion ────────────────────────────────────────
+                    DangerButton(
+                      l?.tr('profile_sign_out') ?? 'Se déconnecter',
+                      icon: Icons.logout_rounded,
+                      height: 52,
+                      onTap: _signOut,
                     ),
 
                     const SizedBox(height: 12),
-
-                    // ── Supprimer le compte (owner only) ─────────────────
-                    if (!_isStaffSession(ref)) Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 50,
-                        child: ElevatedButton.icon(
-                          onPressed: _deleteAccount,
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                          label: Text(l?.tr('profile_delete_account') ?? 'Supprimer mon compte'),
-                          style: ElevatedButton.styleFrom(
-                            foregroundColor: const Color(0xFFDC2626),
-                            backgroundColor: const Color(0xFFFEF2F2),
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
-                            textStyle: const TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 14),
-                          ),
+                    Center(
+                      child: FutureBuilder<PackageInfo>(
+                        future: _packageInfo,
+                        builder: (_, snap) => Text(
+                          snap.hasData
+                              ? 'Mon Salon Pro v${snap.data!.version}'
+                              : 'Mon Salon Pro',
+                          style: AppText.muted(12),
                         ),
                       ),
                     ),
-
-                    const SizedBox(height: 16),
-                    FutureBuilder<PackageInfo>(
-                      future: _packageInfo,
-                      builder: (_, snap) => Text(
-                        snap.hasData
-                            ? 'Mon Salon Pro v${snap.data!.version}'
-                            : 'Mon Salon Pro',
-                        style: TextStyle(
-                            fontSize: 11, color: AppColors.secondary300),
-                      ),
-                    ),
-                    const SizedBox(height: 40),
                   ],
                 ),
               ),
-            ],
+            ),
           );
         },
       ),
     );
   }
+}
 
-  SliverAppBar _appBar() {
+// ── Réglages (pushed page) ───────────────────────────────────────────────────
+
+class _SettingsScreen extends ConsumerWidget {
+  const _SettingsScreen({required this.user});
+  final UserModel user;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
-    return SliverAppBar(
-        pinned: true,
-        backgroundColor: Colors.white,
-        elevation: 0,
-        centerTitle: false,
-        title: Text(
-          l?.tr('profile_title') ?? 'Profil',
-          style: GoogleFonts.dmSans(
-            fontWeight: FontWeight.bold,
-            color: AppColors.brand950,
-            fontSize: 20,
+    // Live user so the PIN label (définir / changer) follows changes.
+    final live = ref.watch(userStreamProvider).value ?? user;
+    final tablet = isTablet(context);
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+              AppSpace.screen, tablet ? 24 : 12, AppSpace.screen, 40),
+          child: MaxWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ScreenTitle(
+                  l?.tr('profile_settings') ?? 'Paramètres',
+                  onBack: () => Navigator.maybePop(context),
+                ),
+                const SizedBox(height: 16),
+                _SettingsGroups(user: live),
+              ],
+            ),
           ),
         ),
-      );
+      ),
+    );
   }
 }
 
@@ -366,29 +361,22 @@ class _AvatarSection extends StatelessWidget {
     final isOwner = user.userType == UserType.owner;
     final memberYear = DateFormat('yyyy').format(user.createdAt);
 
-    return Container(
-      width: double.infinity,
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-      child: Column(
-        children: [
-          // Avatar
-          Stack(
+    return Column(
+      children: [
+        Center(
+          child: Stack(
+            clipBehavior: Clip.none,
             children: [
-              Container(
-                width: 90,
-                height: 90,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.brand100, width: 3),
-                ),
+              SizedBox(
+                width: 96,
+                height: 96,
                 child: ClipOval(
                   child: uploading
                       ? Container(
-                          color: AppColors.brand50,
+                          color: AppColors.greenSoft,
                           child: const Center(
                             child: CircularProgressIndicator(
-                                color: AppColors.brand600, strokeWidth: 2),
+                                color: AppColors.green, strokeWidth: 2),
                           ),
                         )
                       : user.profileImageUrl != null
@@ -399,131 +387,77 @@ class _AvatarSection extends StatelessWidget {
                           : _avatarFallback(user.fullName),
                 ),
               ),
-              Positioned(
-                bottom: 0,
-                right: 0,
-                child: GestureDetector(
-                  onTap: uploading || onPickPhoto == null ? null : onPickPhoto,
-                  child: Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: AppColors.brand600,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
+              if (onPickPhoto != null)
+                Positioned(
+                  right: -4,
+                  bottom: -4,
+                  child: GestureDetector(
+                    onTap: uploading ? null : onPickPhoto,
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: AppColors.green,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.cream, width: 3),
+                      ),
+                      child: const Icon(Icons.photo_camera_outlined,
+                          color: Colors.white, size: 16),
                     ),
-                    child: const Icon(Icons.camera_alt_rounded,
-                        color: Colors.white, size: 13),
                   ),
                 ),
-              ),
             ],
-          ),
-
-          const SizedBox(height: 14),
-
-          Text(
-            user.fullName,
-            style: GoogleFonts.dmSans(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            user.email,
-            style: const TextStyle(
-                fontSize: 13, color: AppColors.secondary500),
-          ),
-
-          const SizedBox(height: 12),
-
-          // Badges
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _Badge(
-                icon: isOwner
-                    ? Icons.storefront_outlined
-                    : Icons.person_outline_rounded,
-                label: staffRole == 'gerant'
-                    ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
-                    : staffRole != null
-                        ? (l?.tr('team_role_member') ?? 'Employé(e)')
-                        : isOwner
-                            ? (l?.tr('profile_owner') ?? 'Propriétaire')
-                            : (l?.tr('profile_client') ?? 'Client'),
-                color: AppColors.brand600,
-                bg: AppColors.brand50,
-              ),
-              const SizedBox(width: 8),
-              _Badge(
-                icon: Icons.calendar_today_outlined,
-                label: (l?.tr('profile_member_since') ?? 'Membre depuis {year}').replaceAll('{year}', memberYear),
-                color: AppColors.secondary500,
-                bg: AppColors.secondary100,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _avatarFallback(String name) {
-    final initials = name.trim().isNotEmpty
-        ? name.trim().split(' ').map((w) => w[0]).take(2).join().toUpperCase()
-        : '?';
-    return Container(
-      color: AppColors.brand50,
-      child: Center(
-        child: Text(
-          initials,
-          style: const TextStyle(
-            fontSize: 28,
-            fontWeight: FontWeight.bold,
-            color: AppColors.brand400,
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Badge extends StatelessWidget {
-  const _Badge(
-      {required this.icon,
-      required this.label,
-      required this.color,
-      required this.bg});
-  final IconData icon;
-  final String label;
-  final Color color;
-  final Color bg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 5),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: color)),
+        const SizedBox(height: 12),
+        Text(
+          user.fullName,
+          textAlign: TextAlign.center,
+          style: AppText.title(24),
+        ),
+        if (user.email.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(user.email,
+              textAlign: TextAlign.center, style: AppText.muted(13)),
         ],
-      ),
+        const SizedBox(height: 10),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            Pill(
+              staffRole == 'gerant'
+                  ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
+                  : staffRole != null
+                      ? (l?.tr('team_role_member') ?? 'Employé(e)')
+                      : isOwner
+                          ? (l?.tr('profile_owner') ?? 'Propriétaire')
+                          : (l?.tr('profile_client') ?? 'Client'),
+              icon: isOwner
+                  ? Icons.storefront_outlined
+                  : Icons.person_outline_rounded,
+              bg: AppColors.greenLight,
+              fg: AppColors.greenOk,
+              height: 26,
+            ),
+            Pill(
+              (l?.tr('profile_member_since') ?? 'Membre depuis {year}').replaceAll('{year}', memberYear),
+              icon: Icons.calendar_today_outlined,
+              height: 26,
+            ),
+          ],
+        ),
+      ],
     );
   }
+
+  Widget _avatarFallback(String name) => Avatar(
+        name,
+        size: 96,
+        serif: true,
+        initials: name.trim().isEmpty ? '?' : null,
+      );
 }
 
 // ── Account card (editable) ───────────────────────────────────────────────────
@@ -534,12 +468,10 @@ class _AccountCard extends StatelessWidget {
   final VoidCallback onSaved;
 
   void _openEdit(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    final l = AppLocalizations.of(context);
+    _showProfileSheet(
+      context,
+      title: l?.tr('profile_edit_title') ?? 'Modifier mon profil',
       builder: (_) => _EditProfileSheet(user: user, onSaved: onSaved),
     );
   }
@@ -549,91 +481,20 @@ class _AccountCard extends StatelessWidget {
     final l = AppLocalizations.of(context);
     return _Card(
       title: l?.tr('profile_my_account') ?? 'Mon compte',
-      trailing: GestureDetector(
+      trailing: _CardAction(
+        label: l?.tr('profile_edit') ?? 'Modifier',
         onTap: () => _openEdit(context),
-        child: Text(l?.tr('profile_edit') ?? 'Modifier',
-            style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.brand600,
-                fontWeight: FontWeight.w600)),
       ),
       child: Column(
         children: [
-          _ProfileRow(
-              icon: Icons.person_outline_rounded,
-              label: l?.tr('profile_full_name') ?? 'Nom complet',
-              value: user.fullName),
-          _ProfileRow(
-              icon: Icons.email_outlined,
-              label: l?.tr('profile_email') ?? 'Email',
-              value: user.email),
-          _ProfileRow(
-              icon: FontAwesomeIcons.whatsapp,
-              label: l?.tr('profile_whatsapp') ?? 'WhatsApp',
-              value: user.whatsapp.isNotEmpty ? user.whatsapp : '—'),
-          _ProfileRow(
-              icon: Icons.location_city_outlined,
-              label: l?.tr('profile_city') ?? 'Ville',
-              value: user.city.isNotEmpty ? user.city : '—',
-              last: true),
+          KvRow(l?.tr('profile_full_name') ?? 'Nom complet', user.fullName),
+          KvRow(l?.tr('profile_email') ?? 'Email', user.email),
+          KvRow(l?.tr('profile_whatsapp') ?? 'WhatsApp',
+              user.whatsapp.isNotEmpty ? user.whatsapp : '—'),
+          KvRow(l?.tr('profile_city') ?? 'Ville',
+              user.city.isNotEmpty ? user.city : '—'),
         ],
       ),
-    );
-  }
-}
-
-class _ProfileRow extends StatelessWidget {
-  const _ProfileRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.last = false,
-  });
-  final IconData icon;
-  final String label;
-  final String value;
-  final bool last;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: AppColors.secondary100,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, size: 16, color: AppColors.secondary500),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label,
-                        style: const TextStyle(
-                            fontSize: 11, color: AppColors.secondary400)),
-                    const SizedBox(height: 1),
-                    Text(value,
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.brand950)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (!last)
-          const Divider(height: 1, indent: 46),
-      ],
     );
   }
 }
@@ -649,78 +510,43 @@ class _ClientStatsCard extends StatelessWidget {
     final l = AppLocalizations.of(context);
     return _Card(
       title: l?.tr('profile_my_activity') ?? 'Mon activité',
-      child: Row(
-        children: [
-          Expanded(
-            child: _StatTile(
-              icon: Icons.favorite_border_rounded,
-              color: AppColors.brand600,
-              bg: AppColors.brand50,
-              value: '${user.favorites.length}',
-              label: l?.tr('profile_favorites') ?? 'Favoris',
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: StatTile(
+                flat: true,
+                icon: Icons.favorite_border_rounded,
+                value: '${user.favorites.length}',
+                label: l?.tr('profile_favorites') ?? 'Favoris',
+              ),
             ),
-          ),
-          Container(width: 1, height: 50, color: AppColors.secondary100),
-          Expanded(
-            child: _StatTile(
-              icon: Icons.calendar_today_outlined,
-              color: const Color(0xFF2563EB),
-              bg: const Color(0xFFEFF6FF),
-              value: '—',
-              label: l?.tr('profile_bookings') ?? 'Réservations',
+            const SizedBox(width: 8),
+            Expanded(
+              child: StatTile(
+                flat: true,
+                icon: Icons.calendar_today_outlined,
+                iconBg: AppColors.blueBg,
+                iconFg: AppColors.blueFg,
+                value: '—',
+                label: l?.tr('profile_bookings') ?? 'Réservations',
+              ),
             ),
-          ),
-          Container(width: 1, height: 50, color: AppColors.secondary100),
-          Expanded(
-            child: _StatTile(
-              icon: Icons.star_outline_rounded,
-              color: const Color(0xFFD97706),
-              bg: const Color(0xFFFEF3C7),
-              value: '—',
-              label: l?.tr('profile_reviews') ?? 'Avis',
+            const SizedBox(width: 8),
+            Expanded(
+              child: StatTile(
+                flat: true,
+                icon: Icons.star_outline_rounded,
+                iconBg: AppColors.goldBg,
+                iconFg: AppColors.goldFg,
+                value: '—',
+                label: l?.tr('profile_reviews') ?? 'Avis',
+              ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatTile extends StatelessWidget {
-  const _StatTile({
-    required this.icon,
-    required this.color,
-    required this.bg,
-    required this.value,
-    required this.label,
-  });
-  final IconData icon;
-  final Color color;
-  final Color bg;
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration:
-              BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
-          child: Icon(icon, color: color, size: 18),
+          ],
         ),
-        const SizedBox(height: 6),
-        Text(value,
-            style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950)),
-        Text(label,
-            style: const TextStyle(
-                fontSize: 10, color: AppColors.secondary400)),
-      ],
+      ),
     );
   }
 }
@@ -736,98 +562,73 @@ class _OwnerSalonCard extends ConsumerWidget {
     final salonAsync = ref.watch(ownerSalonProvider);
     final salon = salonAsync.value;
 
-    return _Card(
-      title: l?.tr('profile_my_salon') ?? 'Mon Salon',
-      child: salon == null
-          ? Text(
-              l?.tr('profile_no_salon') ?? 'Aucun salon configuré',
-              style:
-                  TextStyle(color: AppColors.secondary400, fontSize: 13),
-            )
-          : Column(
-              children: [
-                Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: salon.logoUrl != null
-                          ? Image.network(salon.logoUrl!,
-                              width: 48,
-                              height: 48,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  _logoFallback())
-                          : _logoFallback(),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(salon.name,
-                              style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.brand950)),
-                          const SizedBox(height: 2),
-                          Text('${salon.city} · ${salon.category}',
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.secondary500)),
-                        ],
-                      ),
-                    ),
-                    Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: _Card(
+        title: l?.tr('profile_my_salon') ?? 'Mon Salon',
+        child: salon == null
+            ? Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  l?.tr('profile_no_salon') ?? 'Aucun salon configuré',
+                  style: AppText.muted(13.5),
+                ),
+              )
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 6),
+                    child: Row(
                       children: [
-                        const Icon(Icons.star_rounded,
-                            size: 13, color: Color(0xFFD97706)),
-                        const SizedBox(width: 3),
-                        Text(salon.rating.toStringAsFixed(1),
-                            style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFFD97706))),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: salon.logoUrl != null
+                              ? Image.network(salon.logoUrl!,
+                                  width: 48,
+                                  height: 48,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => _logoFallback())
+                              : _logoFallback(),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(salon.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppText.body(15, w: FontWeight.w700)),
+                              const SizedBox(height: 2),
+                              Text('${salon.city} · ${salon.category}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppText.muted(12.5)),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    _SalonStat(
-                        value: '${salon.services.length}',
-                        label: l?.tr('profile_services') ?? 'Services'),
-                    Container(
-                        width: 1,
-                        height: 28,
-                        color: AppColors.secondary100,
-                        margin:
-                            const EdgeInsets.symmetric(horizontal: 16)),
-                    _SalonStat(
-                        value: '${salon.reviewCount}',
-                        label: l?.tr('profile_reviews') ?? 'Avis'),
-                    Container(
-                        width: 1,
-                        height: 28,
-                        color: AppColors.secondary100,
-                        margin:
-                            const EdgeInsets.symmetric(horizontal: 16)),
-                    _SalonStat(
-                        value: salon.rating.toStringAsFixed(1),
-                        label: l?.tr('home_rating') ?? 'Note'),
-                  ],
-                ),
-              ],
-            ),
+                  ),
+                  const Divider(height: 1, color: AppColors.divider),
+                  KvRow(l?.tr('profile_services') ?? 'Services',
+                      '${salon.services.length}'),
+                  KvRow(l?.tr('profile_reviews') ?? 'Avis',
+                      '${salon.reviewCount}'),
+                  KvRow(l?.tr('home_rating') ?? 'Note',
+                      '${salon.rating.toStringAsFixed(1)} / 5'),
+                ],
+              ),
+      ),
     );
   }
 
   Widget _logoFallback() => Container(
         width: 48,
         height: 48,
-        color: AppColors.brand50,
+        color: AppColors.greenSoft,
         child: const Icon(Icons.storefront_outlined,
-            color: AppColors.brand300, size: 22),
+            color: AppColors.green, size: 22),
       );
 }
 
@@ -892,12 +693,8 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
           _saving = false;
         });
         final l = AppLocalizations.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l?.tr('profile_social_updated') ?? 'Réseaux sociaux mis à jour'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        showToast(context,
+            l?.tr('profile_social_updated') ?? 'Réseaux sociaux mis à jour');
       }
     } catch (e) {
       if (mounted) {
@@ -918,63 +715,67 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
     _initControllers(salon.socialLinks, salon.country);
 
     final l = AppLocalizations.of(context);
-    return _Card(
-      title: l?.tr('profile_social_links') ?? 'Réseaux sociaux',
-      trailing: _saving
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: AppColors.brand600),
-            )
-          : GestureDetector(
-              onTap: () {
-                if (_editing) {
-                  _save(salon.id);
-                } else {
-                  setState(() => _editing = true);
-                }
-              },
-              child: Text(
-                _editing ? (l?.tr('common_save') ?? 'Enregistrer') : (l?.tr('profile_edit') ?? 'Modifier'),
-                style: const TextStyle(
-                  color: AppColors.brand600,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: _Card(
+        title: l?.tr('profile_social_links') ?? 'Réseaux sociaux',
+        trailing: _saving
+            ? const Padding(
+                padding: EdgeInsets.all(8),
+                child: SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: AppColors.green),
                 ),
+              )
+            : _CardAction(
+                label: _editing
+                    ? (l?.tr('common_save') ?? 'Enregistrer')
+                    : (l?.tr('profile_edit') ?? 'Modifier'),
+                onTap: () {
+                  if (_editing) {
+                    _save(salon.id);
+                  } else {
+                    setState(() => _editing = true);
+                  }
+                },
               ),
-            ),
-      child: Column(
-        children: [
-          _socialRow(
-            icon: FontAwesomeIcons.instagram,
-            color: const Color(0xFFE1306C),
-            label: 'Instagram',
-            controller: _instagramCtrl,
-            hint: 'nom_utilisateur',
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Column(
+            children: [
+              _socialRow(
+                icon: FontAwesomeIcons.instagram,
+                color: const Color(0xFFE1306C),
+                label: 'Instagram',
+                controller: _instagramCtrl,
+                hint: 'nom_utilisateur',
+              ),
+              _socialRow(
+                icon: FontAwesomeIcons.facebook,
+                color: const Color(0xFF1877F2),
+                label: 'Facebook',
+                controller: _facebookCtrl,
+                hint: 'nom_utilisateur',
+              ),
+              _socialRow(
+                icon: FontAwesomeIcons.tiktok,
+                color: AppColors.greenDark,
+                label: 'TikTok',
+                controller: _tiktokCtrl,
+                hint: 'nom_utilisateur',
+              ),
+              // WhatsApp row removed — the OTP-verified number stored in
+              // `users/{uid}.whatsapp` is the single source of truth (used
+              // by OTP, the bot's owner identification, quota alerts, etc.).
+              // We auto-mirror it into `salon.socialLinks.whatsapp` on save
+              // so the public salon view (which reads socialLinks.whatsapp)
+              // keeps the same value without the owner having to enter it
+              // twice.
+            ],
           ),
-          _socialRow(
-            icon: FontAwesomeIcons.facebook,
-            color: const Color(0xFF1877F2),
-            label: 'Facebook',
-            controller: _facebookCtrl,
-            hint: 'nom_utilisateur',
-          ),
-          _socialRow(
-            icon: FontAwesomeIcons.tiktok,
-            color: Colors.black87,
-            label: 'TikTok',
-            controller: _tiktokCtrl,
-            hint: 'nom_utilisateur',
-          ),
-          // WhatsApp row removed — the OTP-verified number stored in
-          // `users/{uid}.whatsapp` is the single source of truth (used
-          // by OTP, the bot's owner identification, quota alerts, etc.).
-          // We auto-mirror it into `salon.socialLinks.whatsapp` on save
-          // so the public salon view (which reads socialLinks.whatsapp)
-          // keeps the same value without the owner having to enter it
-          // twice.
-        ],
+        ),
       ),
     );
   }
@@ -986,53 +787,55 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
     required TextEditingController controller,
     required String hint,
   }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+    final tile = Container(
+      width: 34,
+      height: 34,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.beige,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: FaIcon(icon, color: color, size: 16),
+    );
+    if (_editing) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            tile,
+            const SizedBox(width: 12),
+            Expanded(
+              child: AppField(
+                controller: controller,
+                hint: hint,
+                fill: AppColors.cream,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final empty = controller.text.isEmpty;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 52),
       child: Row(
         children: [
-          FaIcon(icon, color: color, size: 18),
+          tile,
+          const SizedBox(width: 12),
+          Text(label, style: AppText.body(14.5, w: FontWeight.w700)),
           const SizedBox(width: 12),
           Expanded(
-            child: _editing
-                ? TextField(
-                    controller: controller,
-                    style: const TextStyle(fontSize: 14, color: AppColors.brand950),
-                    decoration: InputDecoration(
-                      hintText: hint,
-                      hintStyle: const TextStyle(
-                          color: AppColors.secondary300, fontSize: 13),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 10),
-                      filled: true,
-                      fillColor: AppColors.secondary50,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(label,
-                          style: const TextStyle(
-                              fontSize: 11, color: AppColors.secondary400)),
-                      const SizedBox(height: 2),
-                      Text(
-                        controller.text.isEmpty ? (AppLocalizations.of(context)?.tr('profile_social_not_set') ?? 'Non renseigné') : controller.text,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: controller.text.isEmpty
-                              ? AppColors.secondary300
-                              : AppColors.brand950,
-                          fontStyle: controller.text.isEmpty
-                              ? FontStyle.italic
-                              : FontStyle.normal,
-                        ),
-                      ),
-                    ],
-                  ),
+            child: Text(
+              empty
+                  ? (AppLocalizations.of(context)?.tr('profile_social_not_set') ?? 'Non renseigné')
+                  : controller.text,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.body(13.5,
+                  w: FontWeight.w600,
+                  c: empty ? AppColors.textDisabled : AppColors.greenDeep),
+            ),
           ),
         ],
       ),
@@ -1044,39 +847,20 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
   // owner's verified `users/{uid}.whatsapp` (set during signup OTP).
 }
 
-class _SalonStat extends StatelessWidget {
-  const _SalonStat({required this.value, required this.label});
-  final String value;
-  final String label;
+// ── Settings groups ───────────────────────────────────────────────────────────
 
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(value,
-              style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950)),
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 10, color: AppColors.secondary400)),
-        ],
-      );
-}
-
-// ── Settings card ─────────────────────────────────────────────────────────────
-
-class _SettingsCard extends ConsumerStatefulWidget {
-  const _SettingsCard({required this.user});
+class _SettingsGroups extends ConsumerStatefulWidget {
+  const _SettingsGroups({required this.user});
   final UserModel user;
 
   @override
-  ConsumerState<_SettingsCard> createState() => _SettingsCardState();
+  ConsumerState<_SettingsGroups> createState() => _SettingsGroupsState();
 }
 
-class _SettingsCardState extends ConsumerState<_SettingsCard> {
+class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
   late bool _notifs;
+
+  static const _supportCategories = ['Bug', 'Suggestion', 'Question'];
 
   @override
   void initState() {
@@ -1093,329 +877,268 @@ class _SettingsCardState extends ConsumerState<_SettingsCard> {
   }
 
   void _openSecurity() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => _SecuritySheet(
-        userEmail: widget.user.email,
-      ),
+    final l = AppLocalizations.of(context);
+    _showProfileSheet(
+      context,
+      title: l?.tr('profile_security_title') ?? 'Sécurité',
+      builder: (_) => _SecuritySheet(userEmail: widget.user.email),
     );
   }
 
   void _openChangePin() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    final l = AppLocalizations.of(context);
+    _showProfileSheet(
+      context,
+      title: widget.user.pinHash != null
+          ? (l?.tr('profile_pin_title_change') ?? 'Changer le PIN de profil')
+          : (l?.tr('profile_pin_title_set') ?? 'Définir un PIN de profil'),
       builder: (_) => _ChangePinSheet(user: widget.user),
     );
   }
 
-  void _openSupport() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => _SupportSheet(user: widget.user),
+  void _openSupport(String category) {
+    final l = AppLocalizations.of(context);
+    _showProfileSheet(
+      context,
+      title: l?.tr('profile_support_title') ?? 'Aide & Support',
+      builder: (_) =>
+          _SupportSheet(user: widget.user, initialCategory: category),
     );
   }
+
+  Future<void> _setLanguage(String code) async {
+    if (code == 'auto') {
+      await LocaleService.resetToAuto();
+      final detected = await LocaleService.getSavedLocale();
+      ref.read(localeProvider.notifier).setLocale(detected);
+    } else {
+      ref.read(localeProvider.notifier).setLocale(Locale(code));
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final l = AppLocalizations.of(context);
+    final confirm1 = await showConfirm(
+      context,
+      icon: Icons.warning_amber_rounded,
+      title: l?.tr('profile_delete_title') ?? 'Supprimer votre compte ?',
+      text: l?.tr('profile_delete_message') ?? 'Cette action est irréversible. Toutes vos données, réservations et conversations seront définitivement supprimées.',
+      confirm: l?.tr('common_delete') ?? 'Supprimer',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
+    );
+    if (confirm1 != true || !mounted) return;
+
+    final confirm2 = await showConfirm(
+      context,
+      icon: Icons.delete_forever_outlined,
+      title: l?.tr('profile_delete_confirm_title') ?? 'Êtes-vous vraiment sûr ?',
+      text: l?.tr('profile_delete_confirm_message') ?? 'Votre compte et toutes vos données seront supprimés de façon permanente. Cette action ne peut pas être annulée.',
+      confirm: l?.tr('profile_delete_confirm') ?? 'Oui, supprimer définitivement',
+      cancel: l?.tr('profile_delete_keep') ?? 'Non, garder mon compte',
+    );
+    if (confirm2 != true || !mounted) return;
+
+    try {
+      await AuthService().deleteAccount();
+      if (mounted) {
+        ref.invalidate(authStateProvider);
+        ref.invalidate(userModelProvider);
+        ref.invalidate(employeeSessionProvider);
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const LoginScreen()),
+          (route) => false,
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      String msg = l?.tr('profile_delete_error') ?? 'Erreur lors de la suppression.';
+      if (e.code == 'requires-recent-login') {
+        msg = l?.tr('profile_delete_relogin') ?? 'Veuillez vous reconnecter puis réessayer la suppression.';
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: Colors.red),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e')), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Widget _group(String title, List<Widget> rows) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8, top: 4),
+              child: Text(title.toUpperCase(), style: AppText.label()),
+            ),
+            DividedList(children: rows),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final locale = ref.watch(localeProvider);
-    return _Card(
-      title: l?.tr('profile_settings') ?? 'Paramètres',
-      child: Column(
-        children: [
-          // ── Notifications (inline toggle) ──────────────────────────────
-          // Not for code-logged employees: the toggle writes users/{uid},
-          // which doesn't exist for them (the write always failed).
-          if (ref.watch(employeeSessionProvider).value == null)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.notifications_none_rounded,
-                      size: 16, color: Color(0xFF2563EB)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(l?.tr('profile_notifications') ?? 'Notifications',
-                      style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.brand950)),
-                ),
-                Switch(
-                  value: _notifs,
-                  onChanged: _toggleNotifs,
-                  thumbColor: WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.selected)) {
-                      return Colors.white;
-                    }
-                    return null;
-                  }),
-                  trackColor: WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.selected)) {
-                      return AppColors.brand600;
-                    }
-                    return null;
-                  }),
-                ),
-              ],
+    final staff = _isStaffSession(ref);
+    final codeSession = ref.watch(employeeSessionProvider).value != null;
+    final ownerAccount =
+        widget.user.userType == UserType.owner && !staff;
+
+    final salonRows = <Widget>[
+      // ── Abonnement (propriétaire uniquement — pas pour les gérants
+      // qui partagent la session owner via custom token) ──────────
+      if (ownerAccount && !codeSession)
+        ListRow(
+          leading: const IconTile(Icons.workspace_premium_outlined,
+              bg: AppColors.goldBg, fg: AppColors.goldFg, size: 36),
+          title: l?.tr('menu_subscription') ?? 'Mon abonnement',
+          chevron: true,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const OwnerSubscriptionScreen(),
             ),
           ),
-          const Divider(height: 1, indent: 46),
-
-          // ── Sécurité (owner only: resets the OWNER's password) ───────
-          if (!_isStaffSession(ref)) ...[
-            _SettingsRow(
-              icon: Icons.lock_outline_rounded,
-              iconColor: const Color(0xFF059669),
-              iconBg: const Color(0xFFDCFCE7),
-              label: l?.tr('profile_security') ?? 'Sécurité',
-              onTap: _openSecurity,
-            ),
-            const Divider(height: 1, indent: 46),
-          ],
-
-          // ── PIN de profil (propriétaire uniquement) ───────────────────
-          if (widget.user.userType == UserType.owner &&
-              !_isStaffSession(ref)) ...[
-            _SettingsRow(
-              icon: Icons.pin_outlined,
-              iconColor: AppColors.brand600,
-              iconBg: const Color(0xFFF5F3FF),
-              label: widget.user.pinHash != null
-                  ? (l?.tr('profile_change_pin') ?? 'Changer le PIN de profil')
-                  : (l?.tr('profile_set_pin') ?? 'Définir un PIN de profil'),
-              onTap: _openChangePin,
-            ),
-            const Divider(height: 1, indent: 46),
-
-            // ── Abonnement (propriétaire uniquement — pas pour les gérants
-            // qui partagent la session owner via custom token) ──────────
-            if (ref.watch(employeeSessionProvider).value == null) ...[
-              _SettingsRow(
-                icon: Icons.workspace_premium_rounded,
-                iconColor: const Color(0xFFB45309),
-                iconBg: const Color(0xFFFEF3C7),
-                label: l?.tr('menu_subscription') ?? 'Mon abonnement',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const OwnerSubscriptionScreen(),
-                  ),
-                ),
-              ),
-              const Divider(height: 1, indent: 46),
-            ],
-
-            // ── Assistant BOT (propriétaire uniquement, gate Business in-screen) ─
-            _SettingsRow(
-              icon: Icons.smart_toy_outlined,
-              iconColor: const Color(0xFF15803D),
-              iconBg: const Color(0xFFE7F8EE),
-              label: l?.tr('menu_bot_settings') ?? 'Assistant BOT',
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const OwnerBotSettingsScreen(),
-                ),
-              ),
-            ),
-            const Divider(height: 1, indent: 46),
-          ],
-
-          // ── Langue ─────────────────────────────────────────────────────
-          InkWell(
-            onTap: () {
-              showModalBottomSheet(
-                context: context,
-                backgroundColor: Colors.white,
-                shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-                builder: (_) => SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 4,
-                        margin: const EdgeInsets.symmetric(vertical: 12),
-                        decoration: BoxDecoration(
-                          color: AppColors.secondary200,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      Text(
-                        l?.tr('profile_language') ?? 'Langue',
-                        style: GoogleFonts.dmSans(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.brand950,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      ListTile(
-                        leading: const Icon(Icons.auto_awesome, size: 20, color: AppColors.secondary500),
-                        title: Text(l?.tr('profile_language_auto') ?? 'Automatique'),
-                        onTap: () async {
-                          Navigator.pop(context);
-                          await LocaleService.resetToAuto();
-                          final detected = await LocaleService.getSavedLocale();
-                          ref.read(localeProvider.notifier).setLocale(detected);
-                        },
-                      ),
-                      ListTile(
-                        leading: const Text('🇫🇷', style: TextStyle(fontSize: 20)),
-                        title: Text(l?.tr('profile_language_fr') ?? 'Français'),
-                        selected: locale.languageCode == 'fr',
-                        onTap: () {
-                          Navigator.pop(context);
-                          ref.read(localeProvider.notifier).setLocale(const Locale('fr'));
-                        },
-                      ),
-                      ListTile(
-                        leading: const Text('🇬🇧', style: TextStyle(fontSize: 20)),
-                        title: Text(l?.tr('profile_language_en') ?? 'English'),
-                        selected: locale.languageCode == 'en',
-                        onTap: () {
-                          Navigator.pop(context);
-                          ref.read(localeProvider.notifier).setLocale(const Locale('en'));
-                        },
-                      ),
-                      ListTile(
-                        leading: const Text('🇸🇦', style: TextStyle(fontSize: 20)),
-                        title: Text(l?.tr('profile_language_ar') ?? 'العربية'),
-                        selected: locale.languageCode == 'ar',
-                        onTap: () {
-                          Navigator.pop(context);
-                          ref.read(localeProvider.notifier).setLocale(const Locale('ar'));
-                        },
-                      ),
-                      ListTile(
-                        leading: const Text('🇪🇸', style: TextStyle(fontSize: 20)),
-                        title: Text(l?.tr('profile_language_es') ?? 'Español'),
-                        selected: locale.languageCode == 'es',
-                        onTap: () {
-                          Navigator.pop(context);
-                          ref.read(localeProvider.notifier).setLocale(const Locale('es'));
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                  ),
-                ),
-              );
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF0F9FF),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.language_rounded,
-                        size: 16, color: Color(0xFF0284C7)),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(l?.tr('profile_language') ?? 'Langue',
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.brand950)),
-                  ),
-                  Text(
-                    {'fr': 'Français', 'en': 'English', 'ar': 'العربية', 'es': 'Español'}[locale.languageCode] ?? locale.languageCode,
-                    style: const TextStyle(
-                        fontSize: 13, color: AppColors.secondary400),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right_rounded,
-                      size: 18, color: AppColors.secondary300),
-                ],
-              ),
+        ),
+      // ── Assistant BOT (propriétaire uniquement, gate Business in-screen) ─
+      if (ownerAccount)
+        ListRow(
+          leading: const IconTile(Icons.smart_toy_outlined,
+              bg: AppColors.greenDark, fg: AppColors.greenMint, size: 36),
+          title: l?.tr('menu_bot_settings') ?? 'Assistant BOT',
+          chevron: true,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const OwnerBotSettingsScreen(),
             ),
           ),
-          const Divider(height: 1, indent: 46),
+        ),
+    ];
 
-          // ── Aide & Support ────────────────────────────────────────────
-          _SettingsRow(
-            icon: Icons.help_outline_rounded,
-            iconColor: const Color(0xFFD97706),
-            iconBg: const Color(0xFFFEF3C7),
-            label: l?.tr('profile_help_support') ?? 'Aide & Support',
-            onTap: _openSupport,
+    final securityRows = <Widget>[
+      // ── Sécurité (owner only: resets the OWNER's password) ───────
+      if (!staff)
+        ListRow(
+          leading: const IconTile(Icons.lock_outline_rounded,
+              bg: AppColors.blueBg, fg: AppColors.blueFg, size: 36),
+          title: l?.tr('login_password_label') ?? 'Mot de passe',
+          chevron: true,
+          onTap: _openSecurity,
+        ),
+      // ── PIN de profil (propriétaire uniquement) ───────────────────
+      if (ownerAccount)
+        ListRow(
+          leading: const IconTile(Icons.pin_outlined,
+              bg: AppColors.goldBg, fg: AppColors.goldFg, size: 36),
+          title: widget.user.pinHash != null
+              ? (l?.tr('profile_change_pin') ?? 'Changer le PIN de profil')
+              : (l?.tr('profile_set_pin') ?? 'Définir un PIN de profil'),
+          subtitle: l?.tr('profile_pin_subtitle') ?? 'Demandé sur un appareil partagé',
+          chevron: true,
+          onTap: _openChangePin,
+        ),
+    ];
+
+    const langs = ['auto', 'fr', 'en', 'ar', 'es'];
+    final langLabels = [
+      l?.tr('profile_language_auto') ?? 'Automatique',
+      l?.tr('profile_language_fr') ?? 'Français',
+      l?.tr('profile_language_en') ?? 'English',
+      l?.tr('profile_language_ar') ?? 'العربية',
+      l?.tr('profile_language_es') ?? 'Español',
+    ];
+
+    final appRows = <Widget>[
+      // ── Notifications (inline toggle) ──────────────────────────────
+      // Not for code-logged employees: the toggle writes users/{uid},
+      // which doesn't exist for them (the write always failed).
+      if (!codeSession)
+        ListRow(
+          leading: const IconTile(Icons.notifications_none_rounded,
+              bg: AppColors.greenLight, fg: AppColors.greenOk, size: 36),
+          title: l?.tr('profile_notifications') ?? 'Notifications',
+          trailing: AppToggle(
+            value: _notifs,
+            onChanged: (v) => _toggleNotifs(v),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SettingsRow extends StatelessWidget {
-  const _SettingsRow({
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
-    required this.label,
-    this.onTap,
-  });
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
+        ),
+      // ── Langue ─────────────────────────────────────────────────────
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                  color: iconBg, borderRadius: BorderRadius.circular(8)),
-              child: Icon(icon, size: 16, color: iconColor),
+            Row(children: [
+              const IconTile(Icons.language_rounded,
+                  bg: AppColors.plumBg, fg: AppColors.plumFg, size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(l?.tr('profile_language') ?? 'Langue',
+                    style: AppText.body(14.5, w: FontWeight.w700)),
+              ),
+            ]),
+            const SizedBox(height: 10),
+            ChipRow(
+              items: langLabels,
+              selected: langs.indexOf(locale.languageCode),
+              scroll: false,
+              onSelect: (i) => _setLanguage(langs[i]),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(label,
-                  style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.brand950)),
-            ),
-            const Icon(Icons.chevron_right_rounded,
-                size: 18, color: AppColors.secondary300),
           ],
         ),
       ),
+    ];
+
+    final helpRows = <Widget>[
+      for (final cat in _supportCategories)
+        ListRow(
+          leading: cat == 'Bug'
+              ? const IconTile(Icons.bug_report_outlined,
+                  bg: AppColors.redBg, fg: AppColors.redFg, size: 36)
+              : cat == 'Suggestion'
+                  ? const IconTile(Icons.lightbulb_outline_rounded,
+                      bg: AppColors.greenLight, fg: AppColors.greenOk, size: 36)
+                  : const IconTile(Icons.help_outline_rounded,
+                      bg: AppColors.terraBg, fg: AppColors.terraFg, size: 36),
+          title: cat == 'Bug'
+              ? (l?.tr('profile_support_category_bug') ?? 'Bug')
+              : cat == 'Suggestion'
+                  ? (l?.tr('profile_support_category_suggestion') ?? 'Suggestion')
+                  : (l?.tr('profile_support_category_question') ?? 'Question'),
+          chevron: true,
+          onTap: () => _openSupport(cat),
+        ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (salonRows.isNotEmpty)
+          _group(l?.tr('profile_group_salon') ?? 'Salon', salonRows),
+        if (securityRows.isNotEmpty)
+          _group(l?.tr('profile_security') ?? 'Sécurité', securityRows),
+        _group(l?.tr('profile_group_app') ?? 'Application', appRows),
+        _group(l?.tr('profile_help_support') ?? 'Aide & Support', helpRows),
+        // ── Supprimer le compte (owner only) ─────────────────────────
+        if (!staff)
+          _group(l?.tr('profile_group_danger') ?? 'Zone sensible', [
+            ListRow(
+              leading: const IconTile(Icons.delete_outline_rounded,
+                  bg: AppColors.redBg, fg: AppColors.redFg, size: 36),
+              title: l?.tr('profile_delete_account') ?? 'Supprimer mon compte',
+              subtitle: l?.tr('profile_delete_subtitle') ?? 'Double confirmation demandée',
+              titleColor: AppColors.redFg,
+              chevron: true,
+              onTap: _deleteAccount,
+            ),
+          ]),
+      ],
     );
   }
 }
@@ -1453,117 +1176,36 @@ class _SecuritySheetState extends State<_SecuritySheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                  color: AppColors.secondary200,
-                  borderRadius: BorderRadius.circular(2)),
-            ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_sent) ...[
+          InfoBox(
+            icon: Icons.check_circle_outline_rounded,
+            bg: AppColors.greenLight,
+            fg: AppColors.greenOk,
+            text: (l?.tr('profile_security_reset_sent') ?? 'Un email de réinitialisation a été envoyé à {email}').replaceAll('{email}', widget.userEmail),
           ),
-          Text(l?.tr('profile_security_title') ?? 'Sécurité',
-              style: GoogleFonts.dmSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950)),
           const SizedBox(height: 20),
-          if (_sent) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(12)),
-              child: Row(
-                children: [
-                  const Icon(Icons.check_circle_outline_rounded,
-                      color: Color(0xFF16A34A), size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      (l?.tr('profile_security_reset_sent') ?? 'Un email de réinitialisation a été envoyé à {email}').replaceAll('{email}', widget.userEmail),
-                      style: const TextStyle(
-                          fontSize: 13, color: Color(0xFF166534)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: Text(l?.tr('profile_security_close') ?? 'Fermer',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15)),
-              ),
-            ),
-          ] else ...[
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                  color: AppColors.secondary50,
-                  borderRadius: BorderRadius.circular(12)),
-              child: Row(
-                children: [
-                  const Icon(Icons.lock_outline_rounded,
-                      color: AppColors.secondary500, size: 18),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      (l?.tr('profile_security_reset_hint') ?? 'Un lien de réinitialisation sera envoyé à\n{email}').replaceAll('{email}', widget.userEmail),
-                      style: const TextStyle(
-                          fontSize: 13, color: AppColors.secondary600),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: _loading ? null : _resetPassword,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: _loading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2))
-                    : Text(l?.tr('profile_security_reset_button') ?? 'Réinitialiser le mot de passe',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15)),
-              ),
-            ),
-          ],
-
+          PrimaryButton(
+            l?.tr('profile_security_close') ?? 'Fermer',
+            height: 52,
+            onTap: () => Navigator.pop(context),
+          ),
+        ] else ...[
+          InfoBox(
+            icon: Icons.lock_outline_rounded,
+            text: (l?.tr('profile_security_reset_hint') ?? 'Un lien de réinitialisation sera envoyé à\n{email}').replaceAll('{email}', widget.userEmail),
+          ),
+          const SizedBox(height: 20),
+          _BusyPrimaryButton(
+            l?.tr('profile_security_reset_button') ?? 'Réinitialiser le mot de passe',
+            loading: _loading,
+            onTap: _resetPassword,
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -1571,15 +1213,18 @@ class _SecuritySheetState extends State<_SecuritySheet> {
 // ── Support sheet ─────────────────────────────────────────────────────────────
 
 class _SupportSheet extends StatefulWidget {
-  const _SupportSheet({required this.user});
+  const _SupportSheet({required this.user, this.initialCategory = 'Bug'});
   final UserModel user;
+  final String initialCategory;
 
   @override
   State<_SupportSheet> createState() => _SupportSheetState();
 }
 
 class _SupportSheetState extends State<_SupportSheet> {
-  String _category = 'Bug';
+  late String _category = _categories.contains(widget.initialCategory)
+      ? widget.initialCategory
+      : 'Bug';
   final _messageController = TextEditingController();
   bool _loading = false;
   bool _sent = false;
@@ -1623,178 +1268,70 @@ class _SupportSheetState extends State<_SupportSheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    String catLabel(String cat) => cat == 'Bug'
+        ? (l?.tr('profile_support_category_bug') ?? 'Bug')
+        : cat == 'Suggestion'
+            ? (l?.tr('profile_support_category_suggestion') ?? 'Suggestion')
+            : (l?.tr('profile_support_category_question') ?? 'Question');
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_sent) ...[
+          const SizedBox(height: 8),
           Center(
             child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                  color: AppColors.secondary200,
-                  borderRadius: BorderRadius.circular(2)),
+              width: 64,
+              height: 64,
+              decoration: const BoxDecoration(
+                  color: AppColors.greenSoft, shape: BoxShape.circle),
+              child: const Icon(Icons.check_rounded,
+                  color: AppColors.green, size: 30),
             ),
           ),
-          Text(l?.tr('profile_support_title') ?? 'Aide & Support',
-              style: GoogleFonts.dmSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950)),
-          const SizedBox(height: 4),
-          Text(l?.tr('profile_support_subtitle') ?? 'Décrivez votre problème ou suggestion',
-              style:
-                  const TextStyle(fontSize: 13, color: AppColors.secondary400)),
+          const SizedBox(height: 12),
+          Text(l?.tr('profile_support_sent_title') ?? 'Rapport envoyé !',
+              textAlign: TextAlign.center, style: AppText.title(21)),
+          const SizedBox(height: 6),
+          Text(
+            l?.tr('profile_support_sent_message') ?? 'Merci pour votre retour. Nous traiterons votre demande dans les meilleurs délais.',
+            textAlign: TextAlign.center,
+            style: AppText.muted(13.5),
+          ),
           const SizedBox(height: 20),
-          if (_sent) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(12)),
-              child: Column(
-                children: [
-                  const Icon(Icons.check_circle_outline_rounded,
-                      color: Color(0xFF16A34A), size: 36),
-                  const SizedBox(height: 10),
-                  Text(l?.tr('profile_support_sent_title') ?? 'Rapport envoyé !',
-                      style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF166534))),
-                  const SizedBox(height: 6),
-                  Text(
-                    l?.tr('profile_support_sent_message') ?? 'Merci pour votre retour. Nous traiterons votre demande dans les meilleurs délais.',
-                    style: const TextStyle(
-                        fontSize: 13, color: Color(0xFF16A34A)),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: Text(l?.tr('common_close') ?? 'Fermer',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15)),
-              ),
-            ),
-          ] else ...[
-            // Category chips
-            Row(
-              children: _categories.map((cat) {
-                final selected = cat == _category;
-                final catLabel = cat == 'Bug'
-                    ? (l?.tr('profile_support_category_bug') ?? 'Bug')
-                    : cat == 'Suggestion'
-                        ? (l?.tr('profile_support_category_suggestion') ?? 'Suggestion')
-                        : (l?.tr('profile_support_category_question') ?? 'Question');
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: GestureDetector(
-                    onTap: () => setState(() => _category = cat),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? AppColors.brand600
-                            : AppColors.secondary100,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        catLabel,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: selected
-                              ? Colors.white
-                              : AppColors.secondary500,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _messageController,
-              maxLines: 5,
-              style: const TextStyle(
-                  fontSize: 14, color: AppColors.brand950),
-              decoration: InputDecoration(
-                hintText: _category == 'Bug'
-                    ? (l?.tr('profile_support_bug_hint') ?? 'Décrivez le problème rencontré...')
-                    : _category == 'Suggestion'
-                        ? (l?.tr('profile_support_suggestion_hint') ?? 'Décrivez votre suggestion...')
-                        : (l?.tr('profile_support_question_hint') ?? 'Posez votre question...'),
-                hintStyle: const TextStyle(
-                    fontSize: 13, color: AppColors.secondary300),
-                filled: true,
-                fillColor: AppColors.secondary50,
-                contentPadding: const EdgeInsets.all(14),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide:
-                      const BorderSide(color: AppColors.secondary200),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide:
-                      const BorderSide(color: AppColors.secondary200),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(
-                      color: AppColors.brand400, width: 1.5),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: _loading ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: _loading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2))
-                    : Text(l?.tr('profile_support_send') ?? 'Envoyer',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15)),
-              ),
-            ),
-          ],
+          PrimaryButton(
+            l?.tr('common_close') ?? 'Fermer',
+            height: 52,
+            onTap: () => Navigator.pop(context),
+          ),
+        ] else ...[
+          Text(l?.tr('profile_support_subtitle') ?? 'Décrivez votre problème ou suggestion',
+              style: AppText.muted(13.5)),
+          const SizedBox(height: 14),
+          Segmented(
+            items: [for (final c in _categories) catLabel(c)],
+            selected: _categories.indexOf(_category),
+            onSelect: (i) => setState(() => _category = _categories[i]),
+          ),
+          const SizedBox(height: 14),
+          AppField(
+            controller: _messageController,
+            maxLines: 5,
+            hint: _category == 'Bug'
+                ? (l?.tr('profile_support_bug_hint') ?? 'Décrivez le problème rencontré...')
+                : _category == 'Suggestion'
+                    ? (l?.tr('profile_support_suggestion_hint') ?? 'Décrivez votre suggestion...')
+                    : (l?.tr('profile_support_question_hint') ?? 'Posez votre question...'),
+            fill: AppColors.cream,
+          ),
+          const SizedBox(height: 18),
+          _BusyPrimaryButton(
+            l?.tr('profile_support_send') ?? 'Envoyer',
+            loading: _loading,
+            onTap: _submit,
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -1900,182 +1437,88 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                  color: AppColors.secondary200,
-                  borderRadius: BorderRadius.circular(2)),
-            ),
-          ),
-          Text(
-            _hasPinSet ? (l?.tr('profile_pin_title_change') ?? 'Changer le PIN de profil') : (l?.tr('profile_pin_title_set') ?? 'Définir un PIN de profil'),
-            style: GoogleFonts.dmSans(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            l?.tr('profile_pin_description') ?? 'Ce PIN sera demandé lors de la sélection de votre profil.',
-            style: const TextStyle(fontSize: 13, color: AppColors.secondary400),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          l?.tr('profile_pin_description') ?? 'Ce PIN sera demandé lors de la sélection de votre profil.',
+          style: AppText.muted(13.5),
+        ),
+        const SizedBox(height: 18),
+        if (_success || _removed) ...[
+          InfoBox(
+            icon: Icons.check_circle_outline_rounded,
+            bg: AppColors.greenLight,
+            fg: AppColors.greenOk,
+            text: _removed
+                ? (l?.tr('profile_pin_success_remove') ?? 'PIN supprimé avec succès !')
+                : _hasPinSet
+                    ? (l?.tr('profile_pin_success_change') ?? 'PIN modifié avec succès !')
+                    : (l?.tr('profile_pin_success_set') ?? 'PIN défini avec succès !'),
           ),
           const SizedBox(height: 20),
-          if (_success || _removed) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(12)),
-              child: Row(
-                children: [
-                  const Icon(Icons.check_circle_outline_rounded,
-                      color: Color(0xFF16A34A), size: 20),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _removed
-                          ? (l?.tr('profile_pin_success_remove') ?? 'PIN supprimé avec succès !')
-                          : _hasPinSet
-                              ? (l?.tr('profile_pin_success_change') ?? 'PIN modifié avec succès !')
-                              : (l?.tr('profile_pin_success_set') ?? 'PIN défini avec succès !'),
-                      style: const TextStyle(
-                          fontSize: 13, color: Color(0xFF166534)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: Text(l?.tr('common_close') ?? 'Fermer',
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15)),
-              ),
-            ),
-          ] else ...[
-            // Ancien PIN (si déjà défini)
-            if (_hasPinSet) ...[
-              _PinInputField(
-                controller: _currentCtrl,
-                label: l?.tr('profile_pin_current') ?? 'PIN actuel',
-                showPin: false,
-              ),
-              const SizedBox(height: 14),
-            ],
-            // Nouveau PIN
+          PrimaryButton(
+            l?.tr('common_close') ?? 'Fermer',
+            height: 52,
+            onTap: () => Navigator.pop(context),
+          ),
+        ] else ...[
+          // Ancien PIN (si déjà défini)
+          if (_hasPinSet) ...[
             _PinInputField(
-              controller: _newCtrl,
-              label: l?.tr('profile_pin_new') ?? 'Nouveau PIN (6 chiffres)',
-              showPin: _showNew,
-              suffixIcon: IconButton(
-                icon: Icon(_showNew
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                    size: 18, color: AppColors.secondary400),
-                onPressed: () => setState(() => _showNew = !_showNew),
-              ),
-            ),
-            const SizedBox(height: 14),
-            // Confirmer PIN
-            _PinInputField(
-              controller: _confirmCtrl,
-              label: l?.tr('profile_pin_confirm') ?? 'Confirmer le nouveau PIN',
+              controller: _currentCtrl,
+              label: l?.tr('profile_pin_current') ?? 'PIN actuel',
               showPin: false,
             ),
-            if (_errorText != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: Colors.red.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.red.shade200),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.error_outline, color: Colors.red.shade700, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _errorText!,
-                        style: TextStyle(color: Colors.red.shade700, fontSize: 13),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 24),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: _loading ? null : _save,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: _loading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2))
-                    : Text(
-                        _hasPinSet ? (l?.tr('profile_change_pin') ?? 'Changer le PIN de profil') : (l?.tr('profile_set_pin') ?? 'Définir un PIN de profil'),
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15)),
-              ),
+            const SizedBox(height: 14),
+          ],
+          // Nouveau PIN
+          _PinInputField(
+            controller: _newCtrl,
+            label: l?.tr('profile_pin_new') ?? 'Nouveau PIN (6 chiffres)',
+            showPin: _showNew,
+            suffixIcon: IconButton(
+              icon: Icon(_showNew
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+                  size: 18, color: AppColors.textMuted),
+              onPressed: () => setState(() => _showNew = !_showNew),
             ),
-            // Remove PIN button (only when a PIN is already set)
-            if (_hasPinSet) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: OutlinedButton(
-                  onPressed: _loading ? null : _removePin,
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Colors.red, width: 1.5),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: Text(
-                      l?.tr('profile_remove_pin') ?? 'Supprimer le PIN',
-                      style: const TextStyle(
-                          color: Colors.red,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15)),
-                ),
-              ),
-            ],
+          ),
+          const SizedBox(height: 14),
+          // Confirmer PIN
+          _PinInputField(
+            controller: _confirmCtrl,
+            label: l?.tr('profile_pin_confirm') ?? 'Confirmer le nouveau PIN',
+            showPin: false,
+          ),
+          if (_errorText != null) ...[
+            const SizedBox(height: 12),
+            InfoBox(
+              icon: Icons.error_outline,
+              bg: AppColors.redBg,
+              fg: AppColors.redFg,
+              text: _errorText!,
+            ),
+          ],
+          const SizedBox(height: 22),
+          _BusyPrimaryButton(
+            _hasPinSet ? (l?.tr('profile_change_pin') ?? 'Changer le PIN de profil') : (l?.tr('profile_set_pin') ?? 'Définir un PIN de profil'),
+            loading: _loading,
+            onTap: _save,
+          ),
+          // Remove PIN button (only when a PIN is already set)
+          if (_hasPinSet) ...[
+            const SizedBox(height: 10),
+            DangerButton(
+              l?.tr('profile_remove_pin') ?? 'Supprimer le PIN',
+              height: 50,
+              onTap: _loading ? null : _removePin,
+            ),
           ],
         ],
-      ),
+      ],
     );
   }
 }
@@ -2094,40 +1537,29 @@ class _PinInputField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      obscureText: !showPin,
-      keyboardType: TextInputType.number,
-      textAlign: TextAlign.center,
-      inputFormatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(6),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FieldLabel(label),
+        TextField(
+          controller: controller,
+          obscureText: !showPin,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(6),
+          ],
+          style: AppText.body(22, w: FontWeight.w700).copyWith(letterSpacing: 12),
+          decoration: InputDecoration(
+            suffixIcon: suffixIcon,
+            fillColor: AppColors.cream,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          ),
+        ),
       ],
-      style: const TextStyle(
-          fontSize: 22, letterSpacing: 12, color: AppColors.brand950),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle:
-            const TextStyle(fontSize: 13, color: AppColors.secondary400),
-        suffixIcon: suffixIcon,
-        filled: true,
-        fillColor: AppColors.secondary50,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide:
-              const BorderSide(color: AppColors.brand500, width: 1.5),
-        ),
-      ),
     );
   }
 }
@@ -2253,90 +1685,51 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bottom + 24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              margin: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: AppColors.secondary200,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          Text(
-            l?.tr('profile_edit_title') ?? 'Modifier mon profil',
-            style: GoogleFonts.dmSans(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: AppColors.brand950),
-          ),
-          const SizedBox(height: 20),
-          _InputField(controller: _name, label: l?.tr('profile_full_name') ?? 'Nom complet'),
-          const SizedBox(height: 12),
-          Text(
-            l?.tr('profile_whatsapp') ?? 'WhatsApp',
-            style: const TextStyle(fontSize: 13, color: AppColors.secondary400),
-          ),
-          const SizedBox(height: 6),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppField(
+          controller: _name,
+          label: l?.tr('profile_full_name') ?? 'Nom complet',
+          required: true,
+          fill: AppColors.cream,
+        ),
+        const SizedBox(height: 14),
+        FieldLabel(l?.tr('profile_whatsapp') ?? 'WhatsApp'),
+        CountryPhoneField(
+          initialE164: _whatsappInitial,
+          onChanged: (v) => _whatsappE164 = v,
+        ),
+        if (widget.user.userType == UserType.owner) ...[
+          const SizedBox(height: 14),
+          FieldLabel(l?.tr('profile_phone') ?? 'Téléphone (optionnel)'),
           CountryPhoneField(
-            initialE164: _whatsappInitial,
-            onChanged: (v) => _whatsappE164 = v,
-          ),
-          if (widget.user.userType == UserType.owner) ...[
-            const SizedBox(height: 12),
-            Text(
-              l?.tr('profile_phone') ?? 'Téléphone (optionnel)',
-              style: const TextStyle(fontSize: 13, color: AppColors.secondary400),
-            ),
-            const SizedBox(height: 6),
-            CountryPhoneField(
-              key: ValueKey(_phoneInitial),
-              initialE164: _phoneInitial,
-              onChanged: (v) => _phoneE164 = v,
-            ),
-          ],
-          const SizedBox(height: 12),
-          _InputField(controller: _city, label: l?.tr('profile_city') ?? 'Ville'),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            height: 48,
-            child: ElevatedButton(
-              onPressed: _loading ? null : _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brand600,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-              child: _loading
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                          color: Colors.white, strokeWidth: 2))
-                  : Text(l?.tr('common_save') ?? 'Enregistrer',
-                      style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15)),
-            ),
+            key: ValueKey(_phoneInitial),
+            initialE164: _phoneInitial,
+            onChanged: (v) => _phoneE164 = v,
           ),
         ],
-      ),
+        const SizedBox(height: 14),
+        AppField(
+          controller: _city,
+          label: l?.tr('profile_city') ?? 'Ville',
+          fill: AppColors.cream,
+        ),
+        const SizedBox(height: 22),
+        _BusyPrimaryButton(
+          l?.tr('common_save') ?? 'Enregistrer',
+          loading: _loading,
+          onTap: _save,
+        ),
+      ],
     );
   }
 }
 
 // ── Shared widgets ────────────────────────────────────────────────────────────
 
+/// White card with an uppercase section label and an optional action.
 class _Card extends StatelessWidget {
   const _Card({required this.title, required this.child, this.trailing});
   final String title;
@@ -2345,29 +1738,25 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
+          SizedBox(
+            height: 36,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(title.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.label()),
                 ),
-              ),
-              ?trailing,
-            ],
+                ?trailing,
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
           child,
         ],
       ),
@@ -2375,43 +1764,20 @@ class _Card extends StatelessWidget {
   }
 }
 
-class _InputField extends StatelessWidget {
-  const _InputField(
-      {required this.controller,
-      required this.label,
-      this.keyboardType});
-  final TextEditingController controller;
+class _CardAction extends StatelessWidget {
+  const _CardAction({required this.label, required this.onTap});
   final String label;
-  final TextInputType? keyboardType;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      keyboardType: keyboardType,
-      style: const TextStyle(fontSize: 14, color: AppColors.brand950),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle:
-            const TextStyle(fontSize: 13, color: AppColors.secondary400),
-        filled: true,
-        fillColor: AppColors.secondary50,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary200),
+  Widget build(BuildContext context) => TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: const Size(0, 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide:
-              const BorderSide(color: AppColors.brand400, width: 1.5),
-        ),
-      ),
-    );
-  }
+        child: Text(label,
+            style: AppText.body(13, w: FontWeight.w700, c: AppColors.green)),
+      );
 }

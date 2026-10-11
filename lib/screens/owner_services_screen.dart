@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../models/salon_model.dart';
 import '../models/team_member_model.dart';
 import '../providers/owner_providers.dart';
@@ -10,8 +10,15 @@ import '../services/app_localizations.dart';
 import '../utils/number_format.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../services/database_service.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
+import '../widgets/member_avatar.dart';
 import '../widgets/service_form_dialog.dart';
 import '../utils/currency_helper.dart';
+
+/// Strips the trailing " *" some legacy labels carry, so the required
+/// marker can be drawn by [FieldLabel] instead.
+String _stripStar(String s) => s.replaceAll(RegExp(r'\s*\*\s*$'), '');
 
 class OwnerServicesScreen extends ConsumerStatefulWidget {
   const OwnerServicesScreen({super.key, this.initialTab = 0});
@@ -106,17 +113,15 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
 
       if (mounted) {
         ref.invalidate(ownerSalonProvider);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context)?.tr('common_saved') ?? 'Sauvegardé'),
-            backgroundColor: AppColors.brand600,
-          ),
-        );
+        showToast(context, AppLocalizations.of(context)?.tr('common_saved') ?? 'Sauvegardé');
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'),
+            backgroundColor: AppColors.redFg,
+          ),
         );
       }
     } finally {
@@ -132,81 +137,93 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
 
     if (salon != null) _initFromSalon(salon);
 
+    final tab = _tabController.index;
+    final canPop = Navigator.of(context).canPop();
+
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: AppColors.brand950, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          l?.tr('services_title') ?? 'Services & Packs',
-          style: GoogleFonts.dmSans(fontWeight: FontWeight.bold, color: AppColors.brand950, fontSize: 20),
-        ),
-        actions: [
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.brand600)),
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.screen, 10, AppSpace.screen, 0),
+              child: ScreenTitle(
+                l?.tr('services_title') ?? 'Services & Packs',
+                onBack: canPop ? () => Navigator.pop(context) : null,
+                actions: [
+                  if (_loading)
+                    const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.green),
+                    ),
+                  if (tab < 2)
+                    RoundIconButton(
+                      icon: Icons.add_rounded,
+                      bg: AppColors.green,
+                      fg: Colors.white,
+                      onTap: () {
+                        if (_tabController.index == 0) {
+                          _showServiceDialog(null, salon);
+                        } else {
+                          _showPackDialog(null, salon);
+                        }
+                      },
+                    ),
+                ],
+              ),
             ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          labelColor: AppColors.brand600,
-          unselectedLabelColor: AppColors.secondary400,
-          indicatorColor: AppColors.brand600,
-          indicatorSize: TabBarIndicatorSize.label,
-          labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          tabs: [
-            Tab(text: '${l?.tr('services_tab') ?? 'Services'} (${_services.length})'),
-            Tab(text: '${l?.tr('packs_tab') ?? 'Packs'} (${_packs.length})'),
-            Tab(text: l?.tr('services_priority_tab') ?? 'Priorité'),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpace.screen),
+              child: MaxWidth(
+                width: 460,
+                child: Segmented(
+                  items: [
+                    '${l?.tr('services_tab') ?? 'Services'} (${_services.length})',
+                    '${l?.tr('packs_tab') ?? 'Packs'} (${_packs.length})',
+                    l?.tr('services_priority_tab') ?? 'Priorité',
+                  ],
+                  selected: tab,
+                  onSelect: (i) => _tabController.animateTo(i),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: salon == null
+                  ? const Center(child: CircularProgressIndicator(color: AppColors.green))
+                  : TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _buildServicesList(l, salon),
+                        _buildPacksList(l, salon),
+                        _buildPriorityTab(l, salon),
+                      ],
+                    ),
+            ),
           ],
         ),
       ),
-      floatingActionButton: _tabController.index < 2
-          ? FloatingActionButton(
-              onPressed: () {
-                if (_tabController.index == 0) {
-                  _showServiceDialog(null, salon);
-                } else {
-                  _showPackDialog(null, salon);
-                }
-              },
-              backgroundColor: AppColors.brand600,
-              child: const Icon(Icons.add, color: Colors.white),
-            )
-          : null,
-      body: salon == null
-          ? const Center(child: CircularProgressIndicator(color: AppColors.brand600))
-          : TabBarView(
-              controller: _tabController,
-              children: [
-                _buildServicesList(l, salon),
-                _buildPacksList(l, salon),
-                _buildPriorityTab(l, salon),
-              ],
-            ),
     );
   }
+
+  /// Number of grid columns on tablet, from the width actually available
+  /// (the screen is rendered next to the sidebar).
+  int _tabletCols(double width, {int max = 3}) => width >= 900 ? max : 2;
+
+  Widget _empty(IconData icon, String title) => ListView(
+        padding: const EdgeInsets.fromLTRB(AppSpace.screen, 12, AppSpace.screen, 32),
+        children: [MaxWidth(width: 520, child: EmptyState(icon: icon, title: title))],
+      );
 
   // ── Services tab ──────────────────────────────────────────────
 
   Widget _buildServicesList(AppLocalizations? l, SalonModel salon) {
     if (_services.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.content_cut, size: 48, color: AppColors.secondary300),
-            const SizedBox(height: 12),
-            Text(l?.tr('services_empty') ?? 'Aucun service', style: const TextStyle(color: AppColors.secondary400)),
-          ],
-        ),
-      );
+      return _empty(Icons.content_cut, l?.tr('services_empty') ?? 'Aucun service');
     }
 
     // Categories
@@ -227,140 +244,162 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
       return true;
     }).toList();
 
+    final team = ref.watch(ownerTeamProvider).value ?? const <TeamMemberModel>[];
+    final teamByName = {for (final m in team) m.name: m};
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Filter row
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [
-              _filterChip(l?.tr('common_all') ?? 'Tous', _categoryFilter == null && !_showPersonalized, () => setState(() { _categoryFilter = null; _showPersonalized = false; })),
-              ...categories.map((c) => _filterChip(c, _categoryFilter == c, () => setState(() { _categoryFilter = c; _showPersonalized = false; }))),
-              if (hasPersonalized)
-                _filterChip(l?.tr('services_personalized') ?? 'Personnalisé', _showPersonalized, () => setState(() { _showPersonalized = true; _categoryFilter = null; })),
-            ]),
-          ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(AppSpace.screen, 8, AppSpace.screen, 0),
+          child: Row(children: [
+            _filterChip(l?.tr('common_all') ?? 'Tous', _categoryFilter == null && !_showPersonalized, () => setState(() { _categoryFilter = null; _showPersonalized = false; })),
+            ...categories.map((c) => _filterChip(c, _categoryFilter == c, () => setState(() { _categoryFilter = c; _showPersonalized = false; }))),
+            if (hasPersonalized)
+              _filterChip(l?.tr('services_personalized') ?? 'Personnalisé', _showPersonalized, () => setState(() { _showPersonalized = true; _categoryFilter = null; })),
+          ]),
         ),
-        const SizedBox(height: 8),
         // List
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 80),
-            itemCount: filtered.length,
-            itemBuilder: (_, i) {
-              final realIndex = _services.indexOf(filtered[i]);
-              final svc = filtered[i];
-        final name = svc['name'] ?? 'Service';
-        final category = svc['category'] ?? '';
-        final duration = svc['duration'] ?? 30;
-        final price = (svc['price'] as num?)?.toDouble() ?? 0;
-        final isComplex = svc['isComplex'] == true;
-        final assignedMembers = List<String>.from(svc['assignedMembers'] ?? []);
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2)),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.brand950)),
-                            ),
-                            if (isComplex) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(color: AppColors.brand50, borderRadius: BorderRadius.circular(4)),
-                                child: const Text('Options', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.brand600)),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            if (category.isNotEmpty) ...[
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(color: AppColors.secondary50, borderRadius: BorderRadius.circular(6)),
-                                child: Text(category, style: const TextStyle(fontSize: 11, color: AppColors.secondary500)),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                            Text('$duration min', style: const TextStyle(fontSize: 12, color: AppColors.secondary400)),
-                            const SizedBox(width: 8),
-                            Text(CurrencyHelper.format(price, salon.currency), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.brand600)),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.secondary400),
-                    onPressed: () => _showServiceDialog(realIndex, salon),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
-                    onPressed: () => _deleteService(realIndex, l, salon),
-                  ),
-                ],
-              ),
-              if (assignedMembers.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: assignedMembers.map((name) => Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary50,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text('👤 $name', style: const TextStyle(fontSize: 11, color: AppColors.secondary600)),
-                  )).toList(),
+          child: LayoutBuilder(
+            builder: (context, constraints) => ListView(
+              padding: const EdgeInsets.fromLTRB(AppSpace.screen, 4, AppSpace.screen, 32),
+              children: [
+                ResponsiveGrid(
+                  tabletColumns: _tabletCols(constraints.maxWidth),
+                  gap: 12,
+                  children: [
+                    for (final svc in filtered)
+                      _serviceCard(
+                        svc,
+                        realIndex: _services.indexOf(svc),
+                        salon: salon,
+                        l: l,
+                        teamByName: teamByName,
+                      ),
+                  ],
                 ),
               ],
-            ],
-          ),
-        );
-            },
+            ),
           ),
         ),
       ],
     );
   }
 
+  Widget _serviceCard(
+    Map<String, dynamic> svc, {
+    required int realIndex,
+    required SalonModel salon,
+    required AppLocalizations? l,
+    required Map<String, TeamMemberModel> teamByName,
+  }) {
+    final name = svc['name'] ?? 'Service';
+    final category = svc['category'] ?? '';
+    final duration = svc['duration'] ?? 30;
+    final price = (svc['price'] as num?)?.toDouble() ?? 0;
+    final isComplex = svc['isComplex'] == true;
+    final assignedMembers = List<String>.from(svc['assignedMembers'] ?? []);
+    final shown = assignedMembers.take(4).toList();
+
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('$name', style: AppText.body(15.5, w: FontWeight.w700)),
+                        if (isComplex)
+                          Pill(l?.tr('services_options_badge') ?? 'Options',
+                              bg: AppColors.blueBg, fg: AppColors.blueFg, height: 22),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [if ('$category'.isNotEmpty) '$category', '$duration min'].join(' · '),
+                      style: AppText.muted(12.5),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(CurrencyHelper.format(price, salon.currency), style: AppText.display(18)),
+            ],
+          ),
+          const Divider(height: 22, color: AppColors.divider),
+          Row(
+            children: [
+              if (shown.isNotEmpty) ...[
+                SizedBox(
+                  width: 30.0 + 22.0 * (shown.length - 1),
+                  height: 30,
+                  child: Stack(children: [
+                    for (var i = 0; i < shown.length; i++)
+                      Positioned(
+                        left: 22.0 * i,
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                          child: MemberAvatar(
+                            name: shown[i],
+                            photoUrl: teamByName[shown[i]]?.photoUrl,
+                            radius: 13,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    assignedMembers.join(', '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.muted(12),
+                  ),
+                ),
+              ] else
+                const Spacer(),
+              const SizedBox(width: 8),
+              RoundIconButton(
+                icon: Icons.edit_outlined,
+                bg: AppColors.beige,
+                size: 40,
+                onTap: () => _showServiceDialog(realIndex, salon),
+              ),
+              const SizedBox(width: 6),
+              RoundIconButton(
+                icon: Icons.delete_outline,
+                bg: AppColors.redBg,
+                fg: AppColors.redFg,
+                size: 40,
+                onTap: () => _deleteService(realIndex, l, salon),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _filterChip(String label, bool selected, VoidCallback onTap) {
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.brand600 : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: selected ? AppColors.brand600 : AppColors.secondary200),
-          ),
-          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: selected ? Colors.white : AppColors.brand950)),
-        ),
-      ),
+      padding: const EdgeInsets.only(right: 8, bottom: 8),
+      child: AppChip(label, active: selected, onTap: onTap),
     );
   }
 
@@ -382,29 +421,28 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
       }
     }
 
-    Navigator.push(
+    // Full screen on phone, centered dialog (max 600 px) on tablet.
+    ServiceFormDialog.open(
       context,
-      MaterialPageRoute(
-        builder: (_) => ServiceFormDialog(
-          existing: existing,
-          assignedMembers: currentAssigned,
-          teamMembers: teamMembers,
-          salonId: salon.id,
-          salonType: salon.salonType,
-          isPremium: salon.isPremium,
-          galleryStorageUsed: salon.galleryStorageUsed,
-          currency: salon.currency,
-          onSave: (entry) {
-            setState(() {
-              if (isNew) {
-                _services.add(entry);
-              } else {
-                _services[index] = entry;
-              }
-            });
-            _save(salon);
-          },
-        ),
+      ServiceFormDialog(
+        existing: existing,
+        assignedMembers: currentAssigned,
+        teamMembers: teamMembers,
+        salonId: salon.id,
+        salonType: salon.salonType,
+        isPremium: salon.isPremium,
+        galleryStorageUsed: salon.galleryStorageUsed,
+        currency: salon.currency,
+        onSave: (entry) {
+          setState(() {
+            if (isNew) {
+              _services.add(entry);
+            } else {
+              _services[index] = entry;
+            }
+          });
+          _save(salon);
+        },
       ),
     );
   }
@@ -415,29 +453,15 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
     AppLocalizations? l, {
     required String title,
     required String message,
-  }) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: Text(title,
-            style: const TextStyle(fontWeight: FontWeight.w700)),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: TextButton.styleFrom(foregroundColor: const Color(0xFFDC2626)),
-            child: Text(l?.tr('common_delete') ?? 'Supprimer',
-                style: const TextStyle(fontWeight: FontWeight.w700)),
-          ),
-        ],
-      ),
+  }) {
+    return showConfirm(
+      context,
+      icon: Icons.delete_outline,
+      title: title,
+      text: message,
+      confirm: l?.tr('common_delete') ?? 'Supprimer',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
-    return ok == true;
   }
 
   Future<void> _deleteService(int index, AppLocalizations? l, [SalonModel? salon]) async {
@@ -452,12 +476,17 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(l?.tr('common_error_short') ?? 'Erreur'),
+          icon: const IconTile(Icons.layers_outlined, bg: AppColors.amberBg, fg: AppColors.amberFg, size: 52, radius: 26),
+          title: Text(l?.tr('common_error_short') ?? 'Erreur', textAlign: TextAlign.center),
           content: Text(
             (l?.tr('salon_service_delete_pack_error') ?? 'Ce service fait partie du pack "{pack}". Supprimez d\'abord le pack.')
                 .replaceAll('{pack}', packName),
+            textAlign: TextAlign.center,
+            style: AppText.body(14, h: 1.5),
           ),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l?.tr('common_ok') ?? 'OK'))],
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l?.tr('common_ok') ?? 'OK')),
+          ],
         ),
       );
       return;
@@ -501,101 +530,95 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
 
   Widget _buildPacksList(AppLocalizations? l, SalonModel salon) {
     if (_packs.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.inventory_2_outlined, size: 48, color: AppColors.secondary300),
-            const SizedBox(height: 12),
-            Text(l?.tr('packs_empty') ?? 'Aucun pack', style: const TextStyle(color: AppColors.secondary400)),
-          ],
-        ),
-      );
+      return _empty(Icons.layers_outlined, l?.tr('packs_empty') ?? 'Aucun pack');
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
-      itemCount: _packs.length,
-      itemBuilder: (_, i) {
-        final pack = _packs[i];
-        final name = pack['name'] ?? 'Pack';
-        final packServices = List<String>.from(pack['services'] ?? []);
-        final price = (pack['price'] as num?)?.toDouble() ?? 0;
-        final originalPrice = (pack['originalPrice'] as num?)?.toDouble() ?? 0;
-        final discount = originalPrice > 0 ? ((1 - price / originalPrice) * 100).round() : 0;
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.brand100),
-            boxShadow: [
-              BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2)),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: const EdgeInsets.fromLTRB(AppSpace.screen, 12, AppSpace.screen, 32),
+        children: [
+          ResponsiveGrid(
+            tabletColumns: _tabletCols(constraints.maxWidth, max: 2),
+            gap: 12,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: AppColors.brand600, borderRadius: BorderRadius.circular(4)),
-                    child: const Text('Pack', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.brand950)),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.secondary400),
-                    onPressed: () => _showPackDialog(i, salon),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFDC2626)),
-                    onPressed: () async {
-                      final confirmed = await _confirmDelete(
-                        l,
-                        title: l?.tr('salon_pack_delete_title') ?? 'Supprimer ce pack ?',
-                        message: (l?.tr('salon_pack_delete_message') ??
-                                'Vous êtes sur le point de supprimer « {name} ». Cette action est définitive.')
-                            .replaceAll('{name}', '$name'),
-                      );
-                      if (!confirmed || !mounted) return;
-                      setState(() => _packs.removeAt(i));
-                      _save(salon);
-                    },
-                  ),
-                ],
+              for (var i = 0; i < _packs.length; i++) _packCard(i, l, salon),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _packCard(int i, AppLocalizations? l, SalonModel salon) {
+    final pack = _packs[i];
+    final name = pack['name'] ?? 'Pack';
+    final packServices = List<String>.from(pack['services'] ?? []);
+    final price = (pack['price'] as num?)?.toDouble() ?? 0;
+    final originalPrice = (pack['originalPrice'] as num?)?.toDouble() ?? 0;
+    final discount = originalPrice > 0 ? ((1 - price / originalPrice) * 100).round() : 0;
+
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            const IconTile(Icons.layers_outlined, bg: AppColors.goldBg, fg: AppColors.goldFg, size: 40, radius: 13),
+            const SizedBox(width: 10),
+            Expanded(child: Text('$name', style: AppText.body(16, w: FontWeight.w700))),
+            if (discount > 0) Pill('-$discount %', bg: AppColors.greenLight, fg: AppColors.greenOk),
+          ]),
+          if (packServices.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 6, runSpacing: 6, children: [for (final s in packServices) Pill(s, height: 26)]),
+          ],
+          const Divider(height: 24, color: AppColors.divider),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  spacing: 8,
+                  children: [
+                    Text(CurrencyHelper.format(price, salon.currency), style: AppText.display(22)),
+                    if (discount > 0)
+                      Text(
+                        CurrencyHelper.format(originalPrice, salon.currency),
+                        style: AppText.body(14, w: FontWeight.w600, c: AppColors.textDisabled)
+                            .copyWith(decoration: TextDecoration.lineThrough),
+                      ),
+                  ],
+                ),
               ),
-              const SizedBox(height: 6),
-              Text(packServices.join(' · '), style: const TextStyle(fontSize: 12, color: AppColors.secondary400)),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  if (discount > 0) ...[
-                    Text(CurrencyHelper.format(originalPrice, salon.currency),
-                        style: const TextStyle(fontSize: 12, decoration: TextDecoration.lineThrough, color: AppColors.secondary400)),
-                    const SizedBox(width: 6),
-                  ],
-                  Text(CurrencyHelper.format(price, salon.currency),
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.brand600)),
-                  if (discount > 0) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: const Color(0xFFF0FDF4), borderRadius: BorderRadius.circular(4)),
-                      child: Text('-$discount%', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF16A34A))),
-                    ),
-                  ],
-                ],
+              RoundIconButton(
+                icon: Icons.edit_outlined,
+                bg: AppColors.beige,
+                size: 40,
+                onTap: () => _showPackDialog(i, salon),
+              ),
+              const SizedBox(width: 6),
+              RoundIconButton(
+                icon: Icons.delete_outline,
+                bg: AppColors.redBg,
+                fg: AppColors.redFg,
+                size: 40,
+                onTap: () async {
+                  final confirmed = await _confirmDelete(
+                    l,
+                    title: l?.tr('salon_pack_delete_title') ?? 'Supprimer ce pack ?',
+                    message: (l?.tr('salon_pack_delete_message') ??
+                            'Vous êtes sur le point de supprimer « {name} ». Cette action est définitive.')
+                        .replaceAll('{name}', '$name'),
+                  );
+                  if (!confirmed || !mounted) return;
+                  setState(() => _packs.removeAt(i));
+                  _save(salon);
+                },
               ),
             ],
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
@@ -605,9 +628,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
     final teamMembers = ref.watch(ownerTeamProvider).value ?? [];
 
     if (_services.isEmpty) {
-      return Center(
-        child: Text(l?.tr('services_empty') ?? 'Aucun service', style: const TextStyle(color: AppColors.secondary400)),
-      );
+      return _empty(Icons.content_cut, l?.tr('services_empty') ?? 'Aucun service');
     }
 
     final serviceWidgets = <Widget>[];
@@ -633,16 +654,10 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
         return 0;
       });
 
-      serviceWidgets.add(Container(
-        margin: const EdgeInsets.only(bottom: 12),
+      serviceWidgets.add(AppCard(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 8, offset: const Offset(0, 2))],
-        ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
@@ -650,66 +665,58 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(svcName, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.brand950)),
-                      Text('$category · $duration min', style: const TextStyle(fontSize: 12, color: AppColors.secondary400)),
+                      Text(svcName, style: AppText.body(15, w: FontWeight.w700)),
+                      const SizedBox(height: 2),
+                      Text(
+                        [if ('$category'.isNotEmpty) '$category', '$duration min'].join(' · '),
+                        style: AppText.muted(12.5),
+                      ),
                     ],
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(color: AppColors.brand50, borderRadius: BorderRadius.circular(6)),
-                  child: Text('${sortedMembers.length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.brand600)),
-                ),
+                CountBadge(sortedMembers.length, bg: AppColors.greenLight, fg: AppColors.greenOk),
               ],
             ),
             const SizedBox(height: 10),
-            const Divider(height: 1),
-            const SizedBox(height: 8),
             ...sortedMembers.asMap().entries.map((entry) {
               final idx = entry.key;
               final member = entry.value;
               final isFirst = idx == 0;
               final isLast = idx == sortedMembers.length - 1;
 
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                height: 52,
+                padding: const EdgeInsets.only(left: 12, right: 4),
+                decoration: BoxDecoration(
+                  color: isFirst ? AppColors.greenSoft : AppColors.cream,
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 24, height: 24,
-                      decoration: BoxDecoration(
-                        color: isFirst ? AppColors.brand600 : AppColors.secondary100,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Center(
-                        child: Text('${idx + 1}', style: TextStyle(
-                          fontSize: 11, fontWeight: FontWeight.bold,
-                          color: isFirst ? Colors.white : AppColors.secondary500,
-                        )),
-                      ),
+                    SizedBox(
+                      width: 22,
+                      child: Text('${idx + 1}',
+                          style: AppText.body(13, w: FontWeight.w800, c: isFirst ? AppColors.green : AppColors.textMuted)),
                     ),
+                    MemberAvatar(name: member.name, photoUrl: member.photoUrl, radius: 15, fontSize: 11),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(member.name, style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: isFirst ? FontWeight.w600 : FontWeight.normal,
-                        color: AppColors.brand950,
-                      )),
+                      child: Text(
+                        member.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(14, w: isFirst ? FontWeight.w700 : FontWeight.w600),
+                      ),
                     ),
-                    if (!isFirst)
-                      GestureDetector(
-                        onTap: () => _movePriority(svcName, sortedMembers, idx, -1, salon),
-                        child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.keyboard_arrow_up, size: 20, color: AppColors.secondary500)),
-                      )
-                    else
-                      const SizedBox(width: 28),
-                    if (!isLast)
-                      GestureDetector(
-                        onTap: () => _movePriority(svcName, sortedMembers, idx, 1, salon),
-                        child: const Padding(padding: EdgeInsets.all(4), child: Icon(Icons.keyboard_arrow_down, size: 20, color: AppColors.secondary500)),
-                      )
-                    else
-                      const SizedBox(width: 28),
+                    _arrowButton(
+                      Icons.keyboard_arrow_up_rounded,
+                      isFirst ? null : () => _movePriority(svcName, sortedMembers, idx, -1, salon),
+                    ),
+                    _arrowButton(
+                      Icons.keyboard_arrow_down_rounded,
+                      isLast ? null : () => _movePriority(svcName, sortedMembers, idx, 1, salon),
+                    ),
                   ],
                 ),
               );
@@ -720,21 +727,39 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
     }
 
     if (serviceWidgets.isEmpty) {
-      return Center(
-        child: Text(l?.tr('team_no_services') ?? 'Aucun service avec membres assignés', style: const TextStyle(color: AppColors.secondary400)),
-      );
+      return _empty(Icons.groups_outlined, l?.tr('team_no_services') ?? 'Aucun service avec membres assignés');
     }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      children: [
-        Text(
-          l?.tr('team_priority_hint') ?? 'Classez les employés par ordre de priorité pour l\'auto-assignation.',
-          style: const TextStyle(fontSize: 12, color: AppColors.secondary400),
-        ),
-        const SizedBox(height: 16),
-        ...serviceWidgets,
-      ],
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: const EdgeInsets.fromLTRB(AppSpace.screen, 12, AppSpace.screen, 32),
+        children: [
+          Text(
+            l?.tr('team_priority_hint') ?? 'Classez les employés par ordre de priorité pour l\'auto-assignation.',
+            style: AppText.muted(13),
+          ),
+          const SizedBox(height: 12),
+          ResponsiveGrid(
+            tabletColumns: _tabletCols(constraints.maxWidth, max: 2),
+            gap: 12,
+            children: serviceWidgets,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _arrowButton(IconData icon, VoidCallback? onTap) {
+    return SizedBox(
+      width: 40,
+      height: 44,
+      child: onTap == null
+          ? null
+          : InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onTap,
+              child: Icon(icon, size: 22, color: AppColors.greenDeep),
+            ),
     );
   }
 
@@ -758,8 +783,9 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
 
     setState(() {});
 
-    // Save silently
-    DatabaseService().updateSalonField(salon.id, 'services', _services);
+    // Save silently — transactional write of memberPriority onto a fresh
+    // read of the services array (never rewrites it from the local copy).
+    DatabaseService().updateServicePriorities(salon.id, {serviceName: newPriority});
   }
 
   void _showPackDialog(int? index, SalonModel? salon) {
@@ -781,7 +807,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
               _packs[index] = entry;
             }
           });
-          if (salon != null) _save(salon);
+          _save(salon);
         },
       ),
     );
@@ -871,28 +897,8 @@ class _PackFormDialogState extends State<_PackFormDialog> {
 
   Widget _categoryChip(String label, bool selected, VoidCallback onTap) {
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.brand600 : Colors.white,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: selected ? AppColors.brand600 : AppColors.secondary200,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: selected ? Colors.white : AppColors.brand950,
-            ),
-          ),
-        ),
-      ),
+      padding: const EdgeInsets.only(right: 8),
+      child: AppChip(label, active: selected, onTap: onTap),
     );
   }
 
@@ -902,42 +908,41 @@ class _PackFormDialogState extends State<_PackFormDialog> {
     final isEdit = widget.existing != null;
 
     return Dialog(
-      backgroundColor: Colors.white,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85, maxWidth: 500),
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85, maxWidth: 560),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              padding: const EdgeInsets.fromLTRB(22, 20, 18, 12),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       isEdit ? (l?.tr('pack_edit') ?? 'Modifier le pack') : (l?.tr('pack_new') ?? 'Nouveau pack'),
-                      style: GoogleFonts.dmSans(fontWeight: FontWeight.bold, color: AppColors.brand950, fontSize: 18),
+                      style: AppText.title(23),
                     ),
                   ),
-                  GestureDetector(onTap: () => Navigator.pop(context), child: const Icon(Icons.close, color: AppColors.secondary400, size: 22)),
+                  RoundIconButton(icon: Icons.close_rounded, bg: AppColors.beige, size: 40, onTap: () => Navigator.pop(context)),
                 ],
               ),
             ),
-            const Divider(height: 1),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _label(l?.tr('pack_name') ?? 'Nom du pack *'),
-                    const SizedBox(height: 6),
-                    _field(_nameCtrl, 'ex. Pack Mariée'),
-                    const SizedBox(height: 14),
-                    _label(l?.tr('pack_select_services') ?? 'Services inclus *'),
-                    const SizedBox(height: 8),
+                    AppField(
+                      label: _stripStar(l?.tr('pack_name') ?? 'Nom du pack *'),
+                      required: true,
+                      controller: _nameCtrl,
+                      hint: 'ex. Pack Mariée',
+                    ),
+                    const SizedBox(height: 16),
+                    FieldLabel(_stripStar(l?.tr('pack_select_services') ?? 'Services inclus *'), required: true),
                     Builder(builder: (context) {
                       final categories = widget.availableServices
                           .map((s) => (s['category'] as String? ?? '').trim())
@@ -976,13 +981,15 @@ class _PackFormDialogState extends State<_PackFormDialog> {
                           ],
                           Wrap(
                             spacing: 8,
-                            runSpacing: 6,
+                            runSpacing: 8,
                             children: visibleServices.map((svc) {
                               final name =
                                   (svc['name'] ?? svc['title'] ?? '') as String;
                               final isSelected =
                                   _selectedServices.contains(name);
-                              return GestureDetector(
+                              return _SelectChip(
+                                label: name,
+                                selected: isSelected,
                                 onTap: () => setState(() {
                                   if (isSelected) {
                                     _selectedServices.remove(name);
@@ -990,30 +997,6 @@ class _PackFormDialogState extends State<_PackFormDialog> {
                                     _selectedServices.add(name);
                                   }
                                 }),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: isSelected
-                                        ? AppColors.brand100
-                                        : Colors.white,
-                                    border: Border.all(
-                                        color: isSelected
-                                            ? AppColors.brand400
-                                            : AppColors.secondary200),
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                  child: Text(name,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: isSelected
-                                            ? FontWeight.w600
-                                            : FontWeight.normal,
-                                        color: isSelected
-                                            ? AppColors.brand700
-                                            : AppColors.secondary600,
-                                      )),
-                                ),
                               );
                             }).toList(),
                           ),
@@ -1021,44 +1004,49 @@ class _PackFormDialogState extends State<_PackFormDialog> {
                       );
                     }),
                     if (_selectedServices.isNotEmpty) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
                       Text(
                         '${l?.tr('pack_original_price') ?? 'Prix original'} : ${CurrencyHelper.format(_originalPrice, widget.currency)}',
-                        style: const TextStyle(fontSize: 12, color: AppColors.secondary400),
+                        style: AppText.muted(12.5),
                       ),
                     ],
-                    const SizedBox(height: 14),
-                    _label(l?.tr('pack_price') ?? 'Prix du pack (${CurrencyHelper.symbol(widget.currency)}) *'),
-                    const SizedBox(height: 6),
-                    _field(_priceCtrl, '0', keyboardType: const TextInputType.numberWithOptions(decimal: true)),
-                    const SizedBox(height: 14),
-                    _label(l?.tr('pack_description') ?? 'Description (optionnel)'),
-                    const SizedBox(height: 6),
-                    _field(_descCtrl, 'Description...', maxLines: 2),
+                    const SizedBox(height: 16),
+                    AppField(
+                      label: _stripStar(l?.tr('pack_price') ?? 'Prix du pack (${CurrencyHelper.symbol(widget.currency)}) *'),
+                      required: true,
+                      controller: _priceCtrl,
+                      hint: '0',
+                      keyboard: const TextInputType.numberWithOptions(decimal: true),
+                      suffix: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Text(CurrencyHelper.symbol(widget.currency), style: AppText.body(14, w: FontWeight.w700, c: AppColors.textMuted)),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    AppField(
+                      label: l?.tr('pack_description') ?? 'Description (optionnel)',
+                      controller: _descCtrl,
+                      hint: 'Description...',
+                      maxLines: 2,
+                    ),
                   ],
                 ),
               ),
             ),
-            const Divider(height: 1),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: Text(l?.tr('common_cancel') ?? 'Annuler', style: const TextStyle(color: AppColors.secondary400)),
+                  Expanded(
+                    child: SoftButton(l?.tr('common_cancel') ?? 'Annuler', height: 50, onTap: () => Navigator.pop(context)),
                   ),
-                  const SizedBox(width: 8),
-                  ElevatedButton(
-                    onPressed: _submit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.brand600,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: PrimaryButton(
+                      isEdit ? (l?.tr('common_save') ?? 'Enregistrer') : (l?.tr('common_add') ?? 'Ajouter'),
+                      height: 50,
+                      onTap: _submit,
                     ),
-                    child: Text(isEdit ? (l?.tr('common_save') ?? 'Enregistrer') : (l?.tr('common_add') ?? 'Ajouter')),
                   ),
                 ],
               ),
@@ -1068,22 +1056,33 @@ class _PackFormDialogState extends State<_PackFormDialog> {
       ),
     );
   }
+}
 
-  Widget _label(String text) => Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.secondary700));
+/// Selectable chip with a check mark (pack services selection).
+class _SelectChip extends StatelessWidget {
+  const _SelectChip({required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
-  Widget _field(TextEditingController ctrl, String hint, {int maxLines = 1, TextInputType? keyboardType}) {
-    return TextField(
-      controller: ctrl,
-      maxLines: maxLines,
-      keyboardType: keyboardType,
-      style: const TextStyle(fontSize: 14, color: AppColors.brand950),
-      decoration: InputDecoration(
-        hintText: hint,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.secondary300)),
-        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.secondary300)),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: AppColors.brand500)),
-      ),
-    );
-  }
+  @override
+  Widget build(BuildContext context) => Material(
+        color: selected ? AppColors.greenLight : Colors.white,
+        shape: StadiumBorder(side: BorderSide(color: selected ? AppColors.green : AppColors.border)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Container(
+            height: 38,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (selected) ...[
+                const Icon(Icons.check_rounded, size: 16, color: AppColors.greenOk),
+                const SizedBox(width: 6),
+              ],
+              Text(label, style: AppText.body(13, w: FontWeight.w700, c: selected ? AppColors.greenOk : AppColors.greenDeep)),
+            ]),
+          ),
+        ),
+      );
 }

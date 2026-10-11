@@ -1,14 +1,15 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/app_colors.dart';
-import '../widgets/custom_button.dart';
-import '../widgets/custom_text_field.dart';
+import '../theme/app_theme.dart';
 import '../providers/auth_providers.dart';
 import '../services/app_localizations.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
+import 'login_screen.dart' show AuthLoadingButton, AuthTextField;
 import 'owner_onboarding_step1_screen.dart';
 import 'terms_screen.dart';
 import 'privacy_policy_screen.dart';
@@ -182,188 +183,181 @@ class _BasicRegistrationScreenState
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.cream,
       body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopBar(),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 10, 24, 40),
+          child: MaxWidth(
+            width: 600,
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildStepHeader(l),
+                  const SizedBox(height: 18),
+                  _buildHeader(l),
+                  const SizedBox(height: 18),
+
+                  // ── Section : Informations personnelles
+                  SectionLabel(l?.tr('register_section_personal') ?? 'Informations personnelles'),
+                  const SizedBox(height: 8),
+
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SizedBox(height: 28),
-                      _buildHeader(l),
-                      const SizedBox(height: 32),
-
-                      // ── Section : Informations personnelles
-                      _buildSectionLabel(l?.tr('register_section_personal') ?? 'Informations personnelles'),
-                      const SizedBox(height: 14),
-
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: CustomTextField(
-                              label: l?.tr('register_first_name') ?? 'Pr\u00e9nom',
-                              hintText: l?.tr('register_first_name_hint') ?? 'Karim',
-                              controller: _firstNameController,
-                              validator: (v) => v == null || v.isEmpty
-                                  ? (l?.tr('register_first_name_required') ?? 'Pr\u00e9nom requis')
-                                  : null,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: CustomTextField(
-                              label: l?.tr('register_last_name') ?? 'Nom',
-                              hintText: l?.tr('register_last_name_hint') ?? 'Benali',
-                              controller: _lastNameController,
-                              validator: (v) => v == null || v.isEmpty
-                                  ? (l?.tr('register_last_name_required') ?? 'Nom requis')
-                                  : null,
-                            ),
-                          ),
-                        ],
+                      Expanded(
+                        child: AuthTextField(
+                          label: l?.tr('register_first_name') ?? 'Prénom',
+                          hint: l?.tr('register_first_name_hint') ?? 'Karim',
+                          icon: Icons.person_outline,
+                          controller: _firstNameController,
+                          validator: (v) => v == null || v.isEmpty
+                              ? (l?.tr('register_first_name_required') ?? 'Prénom requis')
+                              : null,
+                        ),
                       ),
-                      const SizedBox(height: 14),
-
-                      CustomTextField(
-                        label: l?.tr('register_email_label') ?? 'Adresse email',
-                        hintText: l?.tr('register_email_hint') ?? 'karim@exemple.com',
-                        icon: Icons.email_outlined,
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        validator: (v) {
-                          if (v == null || v.isEmpty) return l?.tr('register_email_required') ?? 'Email requis';
-                          if (!v.contains('@')) return l?.tr('register_email_invalid') ?? 'Email invalide';
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-
-                      const SizedBox(height: 28),
-
-                      // ── Section : Sécurité
-                      _buildSectionLabel(l?.tr('register_section_security') ?? 'S\u00e9curit\u00e9'),
-                      const SizedBox(height: 14),
-
-                      CustomTextField(
-                        label: l?.tr('register_password_label') ?? 'Mot de passe',
-                        hintText: l?.tr('register_password_hint') ?? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022',
-                        icon: Icons.lock_outline_rounded,
-                        isPassword: true,
-                        controller: _passwordController,
-                        validator: (v) {
-                          if (v == null || v.isEmpty) {
-                            return l?.tr('register_password_required') ?? 'Mot de passe requis';
-                          }
-                          if (v.length < 6) return l?.tr('register_password_min_length') ?? 'Min. 6 caract\u00e8res';
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      _buildPasswordStrength(l),
-                      const SizedBox(height: 14),
-
-                      CustomTextField(
-                        label: l?.tr('register_confirm_password_label') ?? 'Confirmer le mot de passe',
-                        hintText: l?.tr('register_password_hint') ?? '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022',
-                        icon: Icons.lock_outline_rounded,
-                        isPassword: true,
-                        controller: _confirmPasswordController,
-                        validator: (v) {
-                          if (v != _passwordController.text) {
-                            return l?.tr('register_confirm_password_mismatch') ?? 'Les mots de passe ne correspondent pas';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 24),
-
-                      // Terms
-                      _buildTermsRow(l),
-                      const SizedBox(height: 28),
-
-                      CustomButton(
-                        text: l?.tr('register_continue') ?? 'Continuer',
-                        onPressed: _handleRegistration,
-                        isLoading: _isLoading,
-                        icon: Icons.arrow_forward_rounded,
-                      ),
-                      const SizedBox(height: 24),
-
-                      Center(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              l?.tr('register_already_account') ?? 'D\u00e9j\u00e0 un compte ?',
-                              style: GoogleFonts.plusJakartaSans(
-                                color: AppColors.secondary500,
-                                fontSize: 14,
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () => Navigator.popUntil(
-                                context,
-                                (route) => route.isFirst,
-                              ),
-                              child: Text(
-                                l?.tr('register_login') ?? 'Se connecter',
-                                style: GoogleFonts.plusJakartaSans(
-                                  color: AppColors.brand700,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: AuthTextField(
+                          label: l?.tr('register_last_name') ?? 'Nom',
+                          hint: l?.tr('register_last_name_hint') ?? 'Benali',
+                          controller: _lastNameController,
+                          validator: (v) => v == null || v.isEmpty
+                              ? (l?.tr('register_last_name_required') ?? 'Nom requis')
+                              : null,
                         ),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 16),
+
+                  AuthTextField(
+                    label: l?.tr('register_email_label') ?? 'Adresse email',
+                    hint: l?.tr('register_email_hint') ?? 'karim@exemple.com',
+                    icon: Icons.mail_outline,
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    validator: (v) {
+                      if (v == null || v.isEmpty) return l?.tr('register_email_required') ?? 'Email requis';
+                      if (!v.contains('@')) return l?.tr('register_email_invalid') ?? 'Email invalide';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 22),
+
+                  // ── Section : Sécurité
+                  SectionLabel(l?.tr('register_section_security') ?? 'Sécurité'),
+                  const SizedBox(height: 8),
+
+                  AuthTextField(
+                    label: l?.tr('register_password_label') ?? 'Mot de passe',
+                    hint: l?.tr('register_password_hint') ?? '••••••••••••',
+                    icon: Icons.lock_outline,
+                    isPassword: true,
+                    controller: _passwordController,
+                    validator: (v) {
+                      if (v == null || v.isEmpty) {
+                        return l?.tr('register_password_required') ?? 'Mot de passe requis';
+                      }
+                      if (v.length < 6) return l?.tr('register_password_min_length') ?? 'Min. 6 caractères';
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  _buildPasswordStrength(l),
+                  const SizedBox(height: 16),
+
+                  AuthTextField(
+                    label: l?.tr('register_confirm_password_label') ?? 'Confirmer le mot de passe',
+                    hint: l?.tr('register_password_hint') ?? '••••••••••••',
+                    icon: Icons.lock_outline,
+                    isPassword: true,
+                    controller: _confirmPasswordController,
+                    validator: (v) {
+                      if (v != _passwordController.text) {
+                        return l?.tr('register_confirm_password_mismatch') ?? 'Les mots de passe ne correspondent pas';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Terms
+                  _buildTermsRow(l),
+                  const SizedBox(height: 16),
+
+                  AuthLoadingButton(
+                    label: l?.tr('register_continue') ?? 'Continuer',
+                    loading: _isLoading,
+                    onTap: _handleRegistration,
+                  ),
+                  const SizedBox(height: 8),
+
+                  Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: LinkText(
+                        l?.tr('register_login') ?? 'Se connecter',
+                        prefix: l?.tr('register_already_account') ?? 'Déjà un compte ?',
+                        onTap: () => Navigator.popUntil(
+                          context,
+                          (route) => route.isFirst,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildTopBar() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.arrow_back_rounded),
-            color: AppColors.secondary600,
+  /// Back button + "Étape x sur y" + segmented progress bar (mockup
+  /// onboarding header).
+  Widget _buildStepHeader(AppLocalizations? l) {
+    final step = widget.isClient ? 2 : 1;
+    final total = widget.isClient ? 3 : 6;
+    return Row(
+      children: [
+        RoundIconButton(
+          icon: Icons.chevron_left_rounded,
+          onTap: () => Navigator.pop(context),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.isClient
+                    ? (l?.tr('register_step_client') ?? 'Étape 2 sur 3')
+                    : (l?.tr('register_step_owner') ?? 'Étape 1 sur 6'),
+                style: AppText.body(12.5, w: FontWeight.w700, c: AppColors.green),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  for (var i = 1; i <= total; i++)
+                    Expanded(
+                      child: Container(
+                        height: 5,
+                        margin: EdgeInsetsDirectional.only(end: i < total ? 4 : 0),
+                        decoration: BoxDecoration(
+                          color: i <= step ? AppColors.green : AppColors.border,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ),
-          Row(
-            children: List.generate(3, (i) {
-              final active = i <= 1; // steps 1 and 2 done/active
-              final current = i == 1;
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: current ? 20 : 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: active ? AppColors.brand600 : AppColors.secondary200,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              );
-            }),
-          ),
-          const SizedBox(width: 48),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -371,65 +365,19 @@ class _BasicRegistrationScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: AppColors.brand50,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            widget.isClient
-                ? (l?.tr('register_step_client') ?? '\u00c9tape 2 sur 3')
-                : (l?.tr('register_step_owner') ?? '\u00c9tape 1 sur 6'),
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.brand600,
-              letterSpacing: 0.3,
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
         Text(
           widget.isClient
-              ? (l?.tr('register_title_client') ?? 'Cr\u00e9ez votre compte')
+              ? (l?.tr('register_title_client') ?? 'Créez votre compte')
               : (l?.tr('register_title_owner') ?? 'Votre profil'),
-          style: GoogleFonts.dmSans(
-            fontSize: 28,
-            fontWeight: FontWeight.bold,
-            color: AppColors.brand950,
-            height: 1.1,
-          ),
+          style: AppText.title(28),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
         Text(
           widget.isClient
               ? (l?.tr('register_subtitle_client') ?? 'Quelques informations et c\'est parti !')
-              : (l?.tr('register_subtitle_owner') ?? 'Ces informations serviront \u00e0 configurer votre salon.'),
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 14,
-            color: AppColors.secondary500,
-            height: 1.5,
-          ),
+              : (l?.tr('register_subtitle_owner') ?? 'Ces informations serviront à configurer votre salon.'),
+          style: AppText.muted(14.5),
         ),
-      ],
-    );
-  }
-
-  Widget _buildSectionLabel(String label) {
-    return Row(
-      children: [
-        Text(
-          label,
-          style: GoogleFonts.plusJakartaSans(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: AppColors.secondary400,
-            letterSpacing: 0.4,
-          ),
-        ),
-        const SizedBox(width: 10),
-        const Expanded(child: Divider(color: AppColors.secondary100)),
       ],
     );
   }
@@ -442,12 +390,12 @@ class _BasicRegistrationScreenState
       l?.tr('register_password_strong') ?? 'Fort',
       l?.tr('register_password_excellent') ?? 'Excellent',
     ];
-    final colors = [
-      AppColors.secondary200,
-      Colors.red.shade400,
-      Colors.orange.shade400,
-      AppColors.brand400,
-      Colors.green.shade500,
+    const colors = [
+      AppColors.border,
+      Color(0xFFC4553F),
+      Color(0xFFC98A2B),
+      Color(0xFF7FA65F),
+      AppColors.greenOk,
     ];
 
     return Column(
@@ -459,27 +407,21 @@ class _BasicRegistrationScreenState
             return Expanded(
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 250),
-                height: 4,
-                margin: EdgeInsets.only(right: i < 3 ? 5 : 0),
+                height: 5,
+                margin: EdgeInsetsDirectional.only(end: i < 3 ? 4 : 0),
                 decoration: BoxDecoration(
-                  color: filled
-                      ? colors[_passwordStrength]
-                      : AppColors.secondary200,
-                  borderRadius: BorderRadius.circular(2),
+                  color: filled ? colors[_passwordStrength] : AppColors.border,
+                  borderRadius: BorderRadius.circular(3),
                 ),
               ),
             );
           }),
         ),
         if (_passwordStrength > 0) ...[
-          const SizedBox(height: 5),
+          const SizedBox(height: 6),
           Text(
             labels[_passwordStrength],
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: colors[_passwordStrength],
-            ),
+            style: AppText.body(12.5, w: FontWeight.w700, c: colors[_passwordStrength]),
           ),
         ],
       ],
@@ -487,80 +429,45 @@ class _BasicRegistrationScreenState
   }
 
   Widget _buildTermsRow(AppLocalizations? l) {
-    return GestureDetector(
-      onTap: () => setState(() => _acceptTerms = !_acceptTerms),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(6),
-              color: _acceptTerms ? AppColors.brand600 : Colors.white,
-              border: Border.all(
-                color: _acceptTerms
-                    ? AppColors.brand600
-                    : AppColors.secondary300,
-                width: 2,
-              ),
-            ),
-            child: _acceptTerms
-                ? const Icon(Icons.check_rounded,
-                    color: Colors.white, size: 14)
-                : null,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: RichText(
-              text: TextSpan(
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  color: AppColors.secondary500,
-                  height: 1.5,
-                ),
-                children: [
-                  TextSpan(text: l?.tr('register_terms_prefix') ?? 'J\'accepte les '),
-                  TextSpan(
-                    text: l?.tr('register_terms_link') ?? 'Conditions d\'utilisation',
-                    style: const TextStyle(
-                      color: AppColors.brand700,
-                      fontWeight: FontWeight.w600,
+    final linkStyle = AppText.body(13.5, w: FontWeight.w700, c: AppColors.green);
+    return AppCheckbox(
+      value: _acceptTerms,
+      onChanged: (v) => setState(() => _acceptTerms = v),
+      label: Text.rich(
+        TextSpan(
+          style: AppText.body(13.5, h: 1.45),
+          children: [
+            TextSpan(text: l?.tr('register_terms_prefix') ?? 'J\'accepte les '),
+            TextSpan(
+              text: l?.tr('register_terms_link') ?? 'Conditions d\'utilisation',
+              style: linkStyle,
+              recognizer: TapGestureRecognizer()
+                ..onTap = () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const TermsScreen(),
                     ),
-                    recognizer: TapGestureRecognizer()
-                      ..onTap = () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const TermsScreen(),
-                          ),
-                        );
-                      },
-                  ),
-                  TextSpan(text: l?.tr('register_terms_separator') ?? ' et la '),
-                  TextSpan(
-                    text: l?.tr('register_privacy_link') ?? 'Politique de confidentialit\u00e9',
-                    style: const TextStyle(
-                      color: AppColors.brand700,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    recognizer: TapGestureRecognizer()
-                      ..onTap = () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const PrivacyPolicyScreen(),
-                          ),
-                        );
-                      },
-                  ),
-                  const TextSpan(text: '.'),
-                ],
-              ),
+                  );
+                },
             ),
-          ),
-        ],
+            TextSpan(text: l?.tr('register_terms_separator') ?? ' et la '),
+            TextSpan(
+              text: l?.tr('register_privacy_link') ?? 'Politique de confidentialité',
+              style: linkStyle,
+              recognizer: TapGestureRecognizer()
+                ..onTap = () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const PrivacyPolicyScreen(),
+                    ),
+                  );
+                },
+            ),
+            const TextSpan(text: '.'),
+          ],
+        ),
       ),
     );
   }

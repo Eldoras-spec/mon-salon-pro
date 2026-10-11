@@ -1,15 +1,21 @@
-import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
+import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue, Timestamp;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_map/flutter_map.dart'
+    show FlutterMap, MapOptions, InteractionOptions, InteractiveFlag, TileLayer, MarkerLayer, Marker;
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:intl/intl.dart';
 
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/ui.dart';
+import '../widgets/ds/responsive.dart';
 import '../models/salon_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
@@ -18,6 +24,28 @@ import '../utils/media_compressor.dart';
 import 'owner_onboarding_step1_screen.dart';
 import '../utils/currency_helper.dart';
 import '../utils/timezone_helper.dart';
+
+// ── Shared day constants ─────────────────────────────────────────────────────
+
+const _kDayKeys = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+const _kDayTrKeys = [
+  'day_monday', 'day_tuesday', 'day_wednesday', 'day_thursday',
+  'day_friday', 'day_saturday', 'day_sunday',
+];
+const _kDayFallbacks = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+
+String _langOf(BuildContext context) =>
+    AppLocalizations.of(context)?.locale.languageCode ?? 'fr';
+
+/// "2026-11-18" → "mer. 18 nov. 2026" (pure calendar date, no TZ math).
+String _prettyIsoDate(BuildContext context, String iso) {
+  try {
+    final d = DateTime.parse(iso);
+    return DateFormat('EEE d MMM y', _langOf(context)).format(d);
+  } catch (_) {
+    return iso;
+  }
+}
 
 // ── Screen ───────────────────────────────────────────────────────────────────
 
@@ -30,61 +58,45 @@ class OwnerSalonScreen extends ConsumerWidget {
     final salonAsync = ref.watch(ownerSalonProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
+      backgroundColor: AppColors.cream,
       body: salonAsync.when(
         loading: () => const Center(
-          child: CircularProgressIndicator(color: AppColors.brand600),
+          child: CircularProgressIndicator(color: AppColors.green),
         ),
         error: (e, _) => Center(child: Text('${l?.tr('common_error_short') ?? 'Erreur'} : $e')),
         data: (salon) {
           if (salon == null) {
             return Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.storefront_outlined,
-                      size: 56, color: AppColors.secondary300),
-                  const SizedBox(height: 16),
-                  Text(
-                    l?.tr('salon_not_configured') ?? 'Salon non configuré',
-                    style: GoogleFonts.dmSans(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.brand950,
-                    ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      EmptyState(
+                        icon: Icons.storefront_outlined,
+                        title: l?.tr('salon_not_configured') ?? 'Salon non configuré',
+                        text: l?.tr('salon_configure_hint') ?? 'Complétez la configuration de votre salon.',
+                        boxed: false,
+                      ),
+                      const SizedBox(height: 8),
+                      PrimaryButton(
+                        l?.tr('salon_configure_button') ?? 'Configurer mon salon',
+                        icon: Icons.settings_outlined,
+                        expand: false,
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const OwnerOnboardingStep1Screen(),
+                            ),
+                          ).then((_) => ref.invalidate(ownerSalonProvider));
+                        },
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    l?.tr('salon_configure_hint') ?? 'Complétez la configuration de votre salon.',
-                    style: const TextStyle(
-                        color: AppColors.secondary400, fontSize: 13),
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              const OwnerOnboardingStep1Screen(),
-                        ),
-                      ).then((_) => ref.invalidate(ownerSalonProvider));
-                    },
-                    icon: const Icon(Icons.settings_outlined, size: 18),
-                    label: Text(l?.tr('salon_configure_button') ?? 'Configurer mon salon'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.brand700,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 24, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      textStyle: const TextStyle(
-                          fontWeight: FontWeight.w600, fontSize: 14),
-                    ),
-                  ),
-                ],
+                ),
               ),
             );
           }
@@ -97,14 +109,23 @@ class OwnerSalonScreen extends ConsumerWidget {
 
 // ── Body ─────────────────────────────────────────────────────────────────────
 
-class _SalonBody extends StatelessWidget {
+class _SalonBody extends StatefulWidget {
   const _SalonBody({required this.salon, required this.ref});
   final SalonModel salon;
   final WidgetRef ref;
 
+  @override
+  State<_SalonBody> createState() => _SalonBodyState();
+}
+
+class _SalonBodyState extends State<_SalonBody> {
+  bool _coverOpen = true;
+
+  SalonModel get salon => widget.salon;
+
   void _invalidate() {
     try {
-      ref.invalidate(ownerSalonProvider);
+      widget.ref.invalidate(ownerSalonProvider);
     } catch (_) {
       // Widget rebuilt during async save — the Firestore StreamProvider
       // will pick up the change on its own.
@@ -114,128 +135,140 @@ class _SalonBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return CustomScrollView(
-      slivers: [
-        // ── App bar with cover ──────────────────────────────────────────────
-        SliverAppBar(
-          expandedHeight: 180,
-          pinned: true,
-          backgroundColor: AppColors.brand900,
-          elevation: 0,
-          centerTitle: false,
-          title: Text(
-            l?.tr('salon_title') ?? 'Mon Salon',
-            style: GoogleFonts.dmSans(
-              fontWeight: FontWeight.bold,
-              color: Colors.white,
-              fontSize: 20,
-            ),
-          ),
-          flexibleSpace: FlexibleSpaceBar(
-            background: Stack(
-              fit: StackFit.expand,
-              children: [
-                salon.images.isNotEmpty
-                    ? Image.network(
-                        salon.images.first,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => _coverPlaceholder(),
-                      )
-                    : _coverPlaceholder(),
-                Positioned(
-                  bottom: 12,
-                  right: 12,
-                  child: Material(
-                    color: Colors.black45,
-                    borderRadius: BorderRadius.circular(20),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: () => _pickCoverPhoto(context),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.camera_alt_outlined,
-                                size: 16, color: Colors.white),
-                            const SizedBox(width: 6),
-                            Text(
-                              salon.images.isNotEmpty
-                                  ? (l?.tr('salon_edit_cover') ?? 'Modifier')
-                                  : (l?.tr('salon_add_cover') ?? 'Ajouter une photo'),
-                              style: GoogleFonts.dmSans(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+    final tablet = isTablet(context);
+    return SafeArea(
+      bottom: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(AppSpace.screen, tablet ? 24 : 16, AppSpace.screen, 32),
+        child: MaxWidth(
+          width: tablet ? 1100 : 760,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(l?.tr('salon_title') ?? 'Mon Salon', style: AppText.title(28)),
+              const SizedBox(height: 16),
+              _buildCover(context),
+              const SizedBox(height: 16),
+              _IdentityCard(salon: salon),
+              const SizedBox(height: 16),
+              ResponsiveGrid(
+                tabletColumns: 2,
+                children: [
+                  // ── Identité & contact ─────────────────────────────────────
+                  _SectionCard(
+                    title: l?.tr('salon_section_identity') ?? 'Identité & contact',
+                    actionLabel: l?.tr('salon_edit') ?? 'Modifier',
+                    onAction: () => _showEditInfoSheet(context, salon),
+                    child: _InfoRows(salon: salon),
+                  ),
+                  // ── Adresse & carte ────────────────────────────────────────
+                  _SectionCard(
+                    title: l?.tr('salon_section_address') ?? 'Adresse & carte',
+                    actionLabel: l?.tr('salon_edit') ?? 'Modifier',
+                    onAction: () => _showEditInfoSheet(context, salon),
+                    child: _AddressBlock(salon: salon),
+                  ),
+                  // ── Horaires & fermetures ──────────────────────────────────
+                  _SectionCard(
+                    title: l?.tr('salon_section_hours_closures') ?? 'Horaires & fermetures',
+                    actionLabel: l?.tr('salon_edit') ?? 'Modifier',
+                    onAction: () => _showEditHoursSheet(context, salon),
+                    child: _HoursBlock(
+                      salon: salon,
+                      onManageClosures: () => _showEditHoursSheet(context, salon),
                     ),
                   ),
+                  // ── Galerie ────────────────────────────────────────────────
+                  _GallerySection(salon: salon),
+                  // ── Avant / Après ──────────────────────────────────────────
+                  _BeforeAfterSection(salonId: salon.id),
+                  // Services & Packs are managed exclusively from the dedicated
+                  // "Services & Packs" screen (OwnerServicesScreen) — the inline
+                  // sections here were a non-synced duplicate, removed to avoid
+                  // confusion.
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCover(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final hasCover = salon.images.isNotEmpty;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 200),
+      alignment: Alignment.topCenter,
+      child: SizedBox(
+        height: _coverOpen ? (isTablet(context) ? 220 : 170) : 56,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(22),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              hasCover
+                  ? Image.network(
+                      salon.images.first,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => _coverPlaceholder(),
+                    )
+                  : _coverPlaceholder(),
+              Positioned(
+                right: 10,
+                top: 10,
+                child: Row(
+                  children: [
+                    _overlayBtn(
+                      _coverOpen
+                          ? (l?.tr('salon_cover_collapse') ?? 'Replier')
+                          : (l?.tr('salon_cover_expand') ?? 'Déplier'),
+                      _coverOpen ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                      () => setState(() => _coverOpen = !_coverOpen),
+                    ),
+                    const SizedBox(width: 6),
+                    _overlayBtn(
+                      hasCover
+                          ? (l?.tr('salon_edit_cover') ?? 'Modifier')
+                          : (l?.tr('salon_add_cover') ?? 'Ajouter une photo'),
+                      Icons.photo_camera_outlined,
+                      () => _pickCoverPhoto(context),
+                    ),
+                  ],
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _overlayBtn(String label, IconData icon, VoidCallback onTap) => Material(
+        color: Colors.white.withValues(alpha: .94),
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14, color: AppColors.greenDeep),
+                const SizedBox(width: 5),
+                Text(label, style: AppText.body(12.5, w: FontWeight.w700)),
               ],
             ),
           ),
         ),
-
-        SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ── Identity card ─────────────────────────────────────────────
-              _IdentityCard(salon: salon),
-
-              const SizedBox(height: 8),
-
-              // ── Informations ──────────────────────────────────────────────
-              _SectionCard(
-                title: l?.tr('salon_section_info') ?? 'Informations',
-                actionLabel: l?.tr('salon_edit') ?? 'Modifier',
-                onAction: () => _showEditInfoSheet(context, salon),
-                child: _InfoRows(salon: salon),
-              ),
-
-              const SizedBox(height: 8),
-
-              // ── Horaires ──────────────────────────────────────────────────
-              _SectionCard(
-                title: l?.tr('salon_section_hours') ?? "Horaires d'ouverture",
-                actionLabel: l?.tr('salon_edit') ?? 'Modifier',
-                onAction: () => _showEditHoursSheet(context, salon),
-                child: _HoursRows(workingHours: salon.workingHours),
-              ),
-
-              const SizedBox(height: 8),
-
-              // ── Galerie ───────────────────────────────────────────────────
-              _GallerySection(salon: salon),
-
-              const SizedBox(height: 8),
-
-              // ── Avant / Après ──────────────────────────────────────────
-              _BeforeAfterSection(salonId: salon.id),
-
-              // Services & Packs are managed exclusively from the dedicated
-              // "Services & Packs" screen (OwnerServicesScreen) — the inline
-              // sections here were a non-synced duplicate, removed to avoid
-              // confusion.
-
-              const SizedBox(height: 32),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
+      );
 
   Widget _coverPlaceholder() => Container(
-        color: AppColors.brand900,
+        color: AppColors.beigeDark,
         child: const Center(
-          child: Icon(Icons.storefront_outlined,
-              size: 48, color: Colors.white38),
+          child: Icon(Icons.storefront_outlined, size: 40, color: AppColors.textDisabled),
         ),
       );
 
@@ -314,34 +347,25 @@ class _SalonBody extends StatelessWidget {
   // ── Edit info ─────────────────────────────────────────────────────────────
 
   void _showEditInfoSheet(BuildContext context, SalonModel salon) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
-        ),
-        child: _EditInfoSheet(salon: salon, onSaved: _invalidate),
-      ),
+    final l = AppLocalizations.of(context);
+    showAdaptiveSheet(
+      context,
+      title: l?.tr('salon_edit_info_title') ?? 'Modifier les informations',
+      heightFactor: .9,
+      builder: (_) => _EditInfoSheet(salon: salon, onSaved: _invalidate),
     );
   }
 
   // ── Edit hours ────────────────────────────────────────────────────────────
 
   void _showEditHoursSheet(BuildContext context, SalonModel salon) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    final l = AppLocalizations.of(context);
+    showAdaptiveSheet(
+      context,
+      title: l?.tr('salon_edit_hours_title') ?? "Horaires d'ouverture",
       builder: (_) => _EditHoursSheet(salon: salon, onSaved: _invalidate),
     );
   }
-
 }
 
 // ── Identity card (logo + name + stats) ─────────────────────────────────────
@@ -352,56 +376,55 @@ class _IdentityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+    final l = AppLocalizations.of(context);
+    final fallback = Avatar(
+      salon.name,
+      size: 60,
+      tone: (AppColors.greenDark, AppColors.cream),
+      serif: true,
+    );
+    final subtitle = [salon.city, salon.category].where((s) => s.trim().isNotEmpty).join(' · ');
+    return AppCard(
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Logo
-          ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: salon.logoUrl != null
-                ? Image.network(salon.logoUrl!,
-                    width: 64,
-                    height: 64,
+          salon.logoUrl != null
+              ? ClipOval(
+                  child: Image.network(
+                    salon.logoUrl!,
+                    width: 60,
+                    height: 60,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => _logoFallback())
-                : _logoFallback(),
-          ),
-          const SizedBox(width: 16),
+                    errorBuilder: (_, _, _) => fallback,
+                  ),
+                )
+              : fallback,
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  salon.name,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${salon.city} · ${salon.category}',
-                  style: const TextStyle(
-                      fontSize: 12, color: AppColors.secondary500),
-                ),
-                const SizedBox(height: 10),
-                Row(
+                Text(salon.name, style: AppText.title(21), maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (subtitle.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: AppText.muted(12.5)),
+                ],
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    _StatChip(
+                    Pill(
+                      (l?.tr('salon_rating_pill') ?? '{rating} · {count} avis')
+                          .replaceAll('{rating}', salon.rating.toStringAsFixed(1))
+                          .replaceAll('{count}', '${salon.reviewCount}'),
                       icon: Icons.star_rounded,
-                      color: const Color(0xFFD97706),
-                      label:
-                          '${salon.rating.toStringAsFixed(1)} (${salon.reviewCount})',
+                      bg: AppColors.goldBg,
+                      fg: const Color(0xFF6B4E12),
                     ),
-                    const SizedBox(width: 10),
-                    _StatChip(
+                    Pill(
+                      (l?.tr('salon_packs_services_count') ?? '{count} services')
+                          .replaceAll('{count}', '${salon.services.length}'),
                       icon: Icons.content_cut_rounded,
-                      color: AppColors.brand600,
-                      label: '${salon.services.length} services',
                     ),
                   ],
                 ),
@@ -410,36 +433,6 @@ class _IdentityCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  Widget _logoFallback() => Container(
-        width: 64,
-        height: 64,
-        color: AppColors.brand50,
-        child: const Icon(Icons.storefront_outlined,
-            color: AppColors.brand300, size: 30),
-      );
-}
-
-class _StatChip extends StatelessWidget {
-  const _StatChip(
-      {required this.icon, required this.color, required this.label});
-  final IconData icon;
-  final Color color;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 13, color: color),
-        const SizedBox(width: 3),
-        Text(label,
-            style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w600, color: color)),
-      ],
     );
   }
 }
@@ -452,52 +445,88 @@ class _SectionCard extends StatelessWidget {
     required this.child,
     this.actionLabel,
     this.onAction,
+    this.trailing,
+    this.count,
   });
   final String title;
   final Widget child;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final Widget? trailing;
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+    return AppCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
-              ),
-              if (actionLabel != null && onAction != null)
-                GestureDetector(
-                  onTap: onAction,
-                  child: Text(
-                    actionLabel!,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.brand600,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
+          SectionLabel(
+            title,
+            count: count,
+            trailing: trailing ??
+                (actionLabel != null && onAction != null ? LinkText(actionLabel!, onTap: onAction) : null),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           child,
         ],
       ),
     );
   }
+}
+
+/// Key/value row with optional value colour (KvRow lookalike).
+class _Kv extends StatelessWidget {
+  const _Kv(this.label, this.value, {this.valueColor, this.leading});
+  final String label;
+  final String value;
+  final Color? valueColor;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 42),
+        child: Row(
+          children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 10)],
+            Text(label, style: AppText.body(13.5, w: FontWeight.w600, c: AppColors.textMuted)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                value,
+                textAlign: TextAlign.right,
+                style: AppText.body(14, w: FontWeight.w700, c: valueColor ?? AppColors.greenDeep),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+/// Small boxed empty-state used inside section cards.
+class _EmptyBox extends StatelessWidget {
+  const _EmptyBox({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+        decoration: BoxDecoration(color: AppColors.beige, borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: const BoxDecoration(color: AppColors.greenSoft, shape: BoxShape.circle),
+              child: Icon(icon, size: 22, color: AppColors.green),
+            ),
+            const SizedBox(height: 8),
+            Text(text, textAlign: TextAlign.center, style: AppText.muted(13)),
+          ],
+        ),
+      );
 }
 
 // ── Info rows ────────────────────────────────────────────────────────────────
@@ -510,136 +539,234 @@ class _InfoRows extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _InfoRow(icon: Icons.storefront_outlined, label: l?.tr('salon_info_name') ?? 'Nom', value: salon.name),
-        _InfoRow(icon: Icons.location_city_outlined, label: l?.tr('salon_info_city') ?? 'Ville', value: salon.city),
-        _InfoRow(icon: Icons.map_outlined, label: l?.tr('salon_info_address') ?? 'Adresse', value: salon.address),
-        _InfoRow(
-          icon: Icons.attach_money,
-          label: l?.tr('salon_info_currency') ?? 'Devise',
-          value: CurrencyHelper.allCurrencies
+        _Kv(l?.tr('salon_info_name') ?? 'Nom', salon.name),
+        _Kv(l?.tr('salon_info_city') ?? 'Ville', salon.city),
+        _Kv(
+          l?.tr('salon_info_currency') ?? 'Devise',
+          CurrencyHelper.allCurrencies
               .firstWhere((c) => c.code == salon.currency,
                   orElse: () => const CurrencyOption('MAD', 'MAD — Dirham marocain'))
               .label,
         ),
-        _InfoRow(
-          icon: Icons.description_outlined,
-          label: l?.tr('salon_info_description') ?? 'Description',
-          value: salon.description.isNotEmpty ? salon.description : '—',
+        if (salon.phone.isNotEmpty) _Kv(l?.tr('salon_info_phone') ?? 'Téléphone', salon.phone),
+        const SizedBox(height: 6),
+        Text(l?.tr('salon_info_description') ?? 'Description',
+            style: AppText.body(13.5, w: FontWeight.w600, c: AppColors.textMuted)),
+        const SizedBox(height: 4),
+        Text(
+          salon.description.isNotEmpty ? salon.description : '—',
+          style: AppText.body(14, h: 1.45),
         ),
-        if (salon.phone.isNotEmpty)
-          _InfoRow(
-            icon: Icons.phone_outlined,
-            label: l?.tr('salon_info_phone') ?? 'Téléphone',
-            value: salon.phone,
-          ),
       ],
     );
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow(
-      {required this.icon, required this.label, required this.value});
-  final IconData icon;
-  final String label;
-  final String value;
+// ── Address block ────────────────────────────────────────────────────────────
+
+class _AddressBlock extends StatelessWidget {
+  const _AddressBlock({required this.salon});
+  final SalonModel salon;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 16, color: AppColors.secondary400),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label,
-                    style: const TextStyle(
-                        fontSize: 11, color: AppColors.secondary400)),
-                const SizedBox(height: 1),
-                Text(value,
-                    style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.brand950,
-                        fontWeight: FontWeight.w500)),
-              ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SalonMiniMap(lat: salon.latitude, lng: salon.longitude, height: 140),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 2),
+              child: Icon(Icons.location_on_outlined, size: 17, color: AppColors.green),
             ),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                salon.address.isNotEmpty ? salon.address : '—',
+                style: AppText.body(14, w: FontWeight.w600, h: 1.45),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Read-only map preview (same tiles as the set-location screen). Shows a
+/// neutral placeholder while the salon has no coordinates yet.
+class _SalonMiniMap extends StatelessWidget {
+  const _SalonMiniMap({required this.lat, required this.lng, this.height = 130});
+  final double? lat;
+  final double? lng;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final has = lat != null && lng != null;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        height: height,
+        child: has
+            ? IgnorePointer(
+                child: FlutterMap(
+                  key: ValueKey('$lat,$lng'),
+                  options: MapOptions(
+                    initialCenter: LatLng(lat!, lng!),
+                    initialZoom: 15,
+                    interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      userAgentPackageName: 'com.blagence.monsalon',
+                    ),
+                    MarkerLayer(markers: [
+                      Marker(
+                        point: LatLng(lat!, lng!),
+                        width: 32,
+                        height: 32,
+                        child: const Icon(Icons.location_on, color: Color(0xFFC4553F), size: 32),
+                      ),
+                    ]),
+                  ],
+                ),
+              )
+            : Container(
+                color: AppColors.beige,
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: CustomPaint(painter: _GridPainter())),
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.location_off_outlined, color: AppColors.textMuted, size: 26),
+                          const SizedBox(height: 6),
+                          Text(l?.tr('salon_map_no_position') ?? 'Position non définie',
+                              style: AppText.body(12.5, w: FontWeight.w600, c: AppColors.textMuted)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
       ),
     );
   }
 }
 
-// ── Hours rows ───────────────────────────────────────────────────────────────
+class _GridPainter extends CustomPainter {
+  @override
+  void paint(Canvas c, Size s) {
+    final p = Paint()..color = AppColors.beigeDark;
+    for (double x = 0; x < s.width; x += 22) {
+      c.drawLine(Offset(x, 0), Offset(x, s.height), p);
+    }
+    for (double y = 0; y < s.height; y += 22) {
+      c.drawLine(Offset(0, y), Offset(s.width, y), p);
+    }
+  }
 
-class _HoursRows extends StatelessWidget {
-  const _HoursRows({required this.workingHours});
-  final Map<String, dynamic> workingHours;
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
 
-  static const _dayKeys = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
-  static const _dayTrKeys = [
-    'day_monday', 'day_tuesday', 'day_wednesday', 'day_thursday',
-    'day_friday', 'day_saturday', 'day_sunday',
-  ];
-  static const _dayFallbacks = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+// ── Hours block ──────────────────────────────────────────────────────────────
+
+class _HoursBlock extends StatelessWidget {
+  const _HoursBlock({required this.salon, required this.onManageClosures});
+  final SalonModel salon;
+  final VoidCallback onManageClosures;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    // Upcoming closures only (salon TZ) — same filter as the edit sheet.
+    final tzNow = TimezoneHelper.salonNow(salon.timezone);
+    final todayIso = '${tzNow.year}-${tzNow.month.toString().padLeft(2, '0')}'
+        '-${tzNow.day.toString().padLeft(2, '0')}';
+    final upcoming = salon.closedDates.where((d) => d.compareTo(todayIso) >= 0).toList()..sort();
+
     return Column(
-      children: List.generate(_dayKeys.length, (i) {
-        final dayKey = _dayKeys[i];
-        final dayLabel = l?.tr(_dayTrKeys[i]) ?? _dayFallbacks[i];
-        final data =
-            workingHours[dayKey] as Map<String, dynamic>?;
-        final isOpen = data?['isOpen'] == true;
-        final hours = isOpen
-            ? '${data!['open']} – ${data['close']}'
-            : (l?.tr('salon_hours_closed') ?? 'Fermé');
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isOpen
-                      ? const Color(0xFF16A34A)
-                      : AppColors.secondary300,
-                ),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...List.generate(_kDayKeys.length, (i) {
+          final dayLabel = l?.tr(_kDayTrKeys[i]) ?? _kDayFallbacks[i];
+          final data = salon.workingHours[_kDayKeys[i]] as Map<String, dynamic>?;
+          final isOpen = data?['isOpen'] == true;
+          final hours = isOpen
+              ? '${data!['open']} – ${data['close']}'
+              : (l?.tr('salon_hours_closed') ?? 'Fermé');
+          return _Kv(
+            dayLabel,
+            hours,
+            valueColor: isOpen ? null : AppColors.textDisabled,
+            leading: Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isOpen ? AppColors.greenBar : AppColors.secondary300,
               ),
-              const SizedBox(width: 10),
-              SizedBox(
-                width: 90,
-                child: Text(
-                  dayLabel,
-                  style: const TextStyle(
-                      fontSize: 13, color: AppColors.brand950),
-                ),
+            ),
+          );
+        }),
+        const Divider(color: AppColors.divider, height: 16),
+        Row(
+          children: [
+            const Icon(Icons.public, size: 15, color: AppColors.textMuted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                (l?.tr('salon_timezone_line') ?? 'Fuseau : {tz}')
+                    .replaceAll('{tz}', TimezoneHelper.labelFor(salon.timezone)),
+                style: AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted),
               ),
-              Text(
-                hours,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: isOpen
-                      ? AppColors.secondary600
-                      : AppColors.secondary400,
-                  fontWeight:
-                      isOpen ? FontWeight.w500 : FontWeight.normal,
-                ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text(l?.tr('salon_closed_days_title') ?? 'Jours de fermeture',
+            style: AppText.body(13.5, w: FontWeight.w700)),
+        if (upcoming.isEmpty) ...[
+          const SizedBox(height: 6),
+          Text(l?.tr('salon_closed_days_none') ?? 'Aucune fermeture exceptionnelle prévue.',
+              style: AppText.muted(12.5)),
+        ] else
+          for (final iso in upcoming)
+            Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(color: AppColors.redBg, borderRadius: BorderRadius.circular(14)),
+              child: Row(
+                children: [
+                  const Icon(Icons.event_busy_outlined, size: 16, color: AppColors.redFg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _prettyIsoDate(context, iso),
+                      style: AppText.body(13.5, w: FontWeight.w700, c: const Color(0xFF7A2F22)),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        );
-      }),
+            ),
+        const SizedBox(height: 12),
+        OutlineButton(
+          l?.tr('salon_closed_days_add') ?? 'Ajouter un jour',
+          icon: Icons.add_rounded,
+          height: 44,
+          onTap: onManageClosures,
+        ),
+      ],
     );
   }
 }
@@ -766,8 +893,8 @@ class _EditInfoSheetState extends State<_EditInfoSheet> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Erreur : ${e.toString()}'),
-            backgroundColor: Colors.redAccent,
+            content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : ${e.toString()}'),
+            backgroundColor: AppColors.redFg,
           ),
         );
       }
@@ -831,8 +958,8 @@ class _EditInfoSheetState extends State<_EditInfoSheet> {
               content: Text(
                 l?.tr('salon_edit_info_geocode_error') ?? 'Impossible de localiser cette adresse. Veuillez utiliser le bouton GPS.',
               ),
-              backgroundColor: Colors.redAccent,
-              duration: Duration(seconds: 4),
+              backgroundColor: AppColors.redFg,
+              duration: const Duration(seconds: 4),
             ),
           );
           setState(() => _loading = false);
@@ -855,7 +982,7 @@ class _EditInfoSheetState extends State<_EditInfoSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e'), backgroundColor: AppColors.redFg),
         );
       }
     } finally {
@@ -866,146 +993,111 @@ class _EditInfoSheetState extends State<_EditInfoSheet> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, bottom + 20),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final captured = _latitude != null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Salon name
+        AppField(controller: _name, label: l?.tr('salon_edit_info_name') ?? 'Nom du salon', fill: AppColors.cream),
+        const SizedBox(height: 18),
+
+        // Address header
+        Text(
+          l?.tr('salon_edit_info_address_title') ?? 'Adresse',
+          style: AppText.body(15, w: FontWeight.w700),
+        ),
+        const SizedBox(height: 10),
+
+        // GPS button
+        SoftButton(
+          _isGettingLocation
+              ? (l?.tr('salon_edit_info_gps_loading') ?? 'Localisation...')
+              : (captured
+                  ? (l?.tr('salon_edit_info_gps_captured') ?? 'Position capturée')
+                  : (l?.tr('salon_edit_info_gps_use') ?? 'Utiliser ma position')),
+          icon: captured ? Icons.check_circle : Icons.my_location,
+          bg: AppColors.greenSoft,
+          fg: AppColors.greenOk,
+          height: 46,
+          onTap: _isGettingLocation ? null : _getCurrentLocation,
+        ),
+        const SizedBox(height: 14),
+
+        // Country
+        AppField(controller: _country, label: l?.tr('salon_edit_info_country') ?? 'Pays', fill: AppColors.cream),
+        const SizedBox(height: 14),
+
+        // Street
+        AppField(controller: _street, label: l?.tr('salon_edit_info_street') ?? 'Adresse (rue et numéro)', fill: AppColors.cream),
+        const SizedBox(height: 14),
+
+        // City + Postal code side by side
+        Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _SheetHandle(),
-            Text(
-              l?.tr('salon_edit_info_title') ?? 'Modifier les informations',
-              style: GoogleFonts.dmSans(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950),
+            Expanded(
+              flex: 3,
+              child: AppField(controller: _city, label: l?.tr('salon_edit_info_city') ?? 'Ville *', fill: AppColors.cream),
             ),
-            const SizedBox(height: 20),
-
-            // Salon name
-            _Field(controller: _name, label: l?.tr('salon_edit_info_name') ?? 'Nom du salon'),
-            const SizedBox(height: 16),
-
-            // Address header + GPS button
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  l?.tr('salon_edit_info_address_title') ?? 'Adresse',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.secondary700,
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed:
-                      _isGettingLocation ? null : _getCurrentLocation,
-                  icon: _isGettingLocation
-                      ? const SizedBox(
-                          width: 12,
-                          height: 12,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.brand500,
-                          ),
-                        )
-                      : Icon(
-                          _latitude != null
-                              ? Icons.check_circle
-                              : Icons.my_location,
-                          size: 14,
-                          color: _latitude != null
-                              ? Colors.green
-                              : AppColors.brand600,
-                        ),
-                  label: Text(
-                    _isGettingLocation
-                        ? (l?.tr('salon_edit_info_gps_loading') ?? 'Localisation...')
-                        : (_latitude != null
-                            ? (l?.tr('salon_edit_info_gps_captured') ?? 'Position capturée')
-                            : (l?.tr('salon_edit_info_gps_use') ?? 'Utiliser ma position')),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: _latitude != null
-                          ? Colors.green
-                          : AppColors.brand600,
-                    ),
-                  ),
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Country
-            _Field(controller: _country, label: l?.tr('salon_edit_info_country') ?? 'Pays'),
-            const SizedBox(height: 10),
-
-            // Street
-            _Field(controller: _street, label: l?.tr('salon_edit_info_street') ?? 'Adresse (rue et numéro)'),
-            const SizedBox(height: 10),
-
-            // City + Postal code side by side
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: _Field(controller: _city, label: l?.tr('salon_edit_info_city') ?? 'Ville *'),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: _Field(
-                    controller: _postalCode,
-                    label: l?.tr('salon_edit_info_postal') ?? 'Code postal',
-                    keyboardType: TextInputType.number,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-
-            // Description
-            _Field(
-              controller: _description,
-              label: l?.tr('salon_edit_info_description') ?? 'Description',
-              maxLines: 3,
-            ),
-            const SizedBox(height: 24),
-
-            // Save button
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
-                onPressed: _loading ? null : _save,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brand600,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                child: _loading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2))
-                    : Text(l?.tr('common_save') ?? 'Enregistrer',
-                        style: const TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: AppField(
+                controller: _postalCode,
+                label: l?.tr('salon_edit_info_postal') ?? 'Code postal',
+                keyboard: TextInputType.number,
+                fill: AppColors.cream,
               ),
             ),
           ],
         ),
+        const SizedBox(height: 14),
+
+        // Map preview of the current pin
+        _SalonMiniMap(lat: _latitude, lng: _longitude, height: 110),
+        const SizedBox(height: 18),
+
+        // Description
+        AppField(
+          controller: _description,
+          label: l?.tr('salon_edit_info_description') ?? 'Description',
+          maxLines: 3,
+          fill: AppColors.cream,
+        ),
+        const SizedBox(height: 22),
+
+        // Save button
+        _SaveButton(
+          label: l?.tr('common_save') ?? 'Enregistrer',
+          loading: _loading,
+          onTap: _save,
+        ),
+      ],
+    );
+  }
+}
+
+class _SaveButton extends StatelessWidget {
+  const _SaveButton({required this.label, required this.loading, required this.onTap});
+  final String label;
+  final bool loading;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!loading) return PrimaryButton(label, onTap: onTap);
+    return Container(
+      height: 54,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.green.withValues(alpha: .7),
+        borderRadius: BorderRadius.circular(27),
+      ),
+      child: const SizedBox(
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
       ),
     );
   }
@@ -1023,13 +1115,6 @@ class _EditHoursSheet extends StatefulWidget {
 }
 
 class _EditHoursSheetState extends State<_EditHoursSheet> {
-  static const _dayKeys = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
-  static const _dayTrKeys = [
-    'day_monday', 'day_tuesday', 'day_wednesday', 'day_thursday',
-    'day_friday', 'day_saturday', 'day_sunday',
-  ];
-  static const _dayFallbacks = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
-
   late Map<String, Map<String, dynamic>> _hours;
   late String _timezone;
   late Set<String> _closedDates; // ISO "YYYY-MM-DD" salon-wide closures
@@ -1040,7 +1125,7 @@ class _EditHoursSheetState extends State<_EditHoursSheet> {
   void initState() {
     super.initState();
     _hours = {};
-    for (final key in _dayKeys) {
+    for (final key in _kDayKeys) {
       final data = widget.salon.workingHours[key] as Map<String, dynamic>?;
       _hours[key] = {
         'isOpen': data?['isOpen'] ?? false,
@@ -1127,7 +1212,7 @@ class _EditHoursSheetState extends State<_EditHoursSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e'), backgroundColor: AppColors.redFg),
         );
       }
     } finally {
@@ -1137,228 +1222,108 @@ class _EditHoursSheetState extends State<_EditHoursSheet> {
 
   Widget _buildClosedDatesSection(AppLocalizations? l) {
     final sorted = _closedDates.toList()..sort();
-    return Padding(
-      padding: const EdgeInsets.only(top: 4, bottom: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            l?.tr('salon_closed_days_title') ?? 'Jours de fermeture',
-            style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.brand950),
-          ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          l?.tr('salon_closed_days_title') ?? 'Jours de fermeture',
+          style: AppText.body(15, w: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          l?.tr('salon_closed_days_hint') ??
+              'Jours fériés ou fermetures exceptionnelles. Le salon sera fermé ces jours-là, en plus des horaires hebdomadaires.',
+          style: AppText.muted(12.5),
+        ),
+        if (sorted.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Text(
-            l?.tr('salon_closed_days_hint') ??
-                'Jours fériés ou fermetures exceptionnelles. Le salon sera fermé ces jours-là, en plus des horaires hebdomadaires.',
-            style: const TextStyle(
-                fontSize: 11, color: AppColors.secondary400),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _addClosedDate,
-            icon: const Icon(Icons.event_busy_outlined, size: 18),
-            label: Text(l?.tr('salon_closed_days_add') ?? 'Ajouter un jour'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.brand600,
-              side: const BorderSide(color: AppColors.brand200),
-              shape:
-                  RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          for (final iso in sorted)
+            Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.only(left: 12, top: 4, bottom: 4),
+              decoration: BoxDecoration(color: AppColors.redBg, borderRadius: BorderRadius.circular(14)),
+              child: Row(
+                children: [
+                  const Icon(Icons.event_busy_outlined, size: 16, color: AppColors.redFg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _prettyIsoDate(context, iso),
+                      style: AppText.body(13.5, w: FontWeight.w700, c: const Color(0xFF7A2F22)),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() => _closedDates.remove(iso)),
+                    icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.redFg),
+                    tooltip: l?.tr('common_delete') ?? 'Supprimer',
+                  ),
+                ],
+              ),
             ),
-          ),
-          if (_closedDateError != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.error_outline,
-                    size: 15, color: Color(0xFFDC2626)),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(_closedDateError!,
-                      style: const TextStyle(
-                          fontSize: 12, color: Color(0xFFDC2626))),
-                ),
-              ],
-            ),
-          ],
-          if (sorted.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: sorted
-                  .map((iso) => Chip(
-                        label: Text(_formatClosedDate(iso),
-                            style: const TextStyle(fontSize: 12)),
-                        backgroundColor: AppColors.brand50,
-                        side: const BorderSide(color: AppColors.brand200),
-                        deleteIcon: const Icon(Icons.close, size: 15),
-                        onDeleted: () =>
-                            setState(() => _closedDates.remove(iso)),
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ))
-                  .toList(),
-            ),
-          ],
         ],
-      ),
+        if (_closedDateError != null) ...[
+          const SizedBox(height: 10),
+          InfoBox(
+            text: _closedDateError!,
+            icon: Icons.error_outline,
+            bg: AppColors.redBg,
+            fg: AppColors.redFg,
+          ),
+        ],
+        const SizedBox(height: 10),
+        OutlineButton(
+          l?.tr('salon_closed_days_add') ?? 'Ajouter un jour',
+          icon: Icons.add_rounded,
+          height: 44,
+          onTap: _addClosedDate,
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.85,
-      minChildSize: 0.5,
-      maxChildSize: 0.95,
-      builder: (_, controller) {
-        final l = AppLocalizations.of(context);
-        return Column(
-        children: [
-          _SheetHandle(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l?.tr('salon_edit_hours_title') ?? "Horaires d'ouverture",
-                    style: GoogleFonts.dmSans(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.brand950),
-                  ),
-                ),
-                TextButton(
-                  onPressed: _loading ? null : _save,
-                  child: _loading
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                              color: AppColors.brand600, strokeWidth: 2))
-                      : Text(l?.tr('common_save') ?? 'Enregistrer',
-                          style: const TextStyle(
-                              color: AppColors.brand600,
-                              fontWeight: FontWeight.bold)),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView(
-              controller: controller,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              children: [
-                // ── Closure days (holidays / exceptional) ──
-                _buildClosedDatesSection(l),
-                const SizedBox(height: 12),
-                const Divider(height: 1),
-                const SizedBox(height: 8),
-                // Timezone picker — drives how working hours are interpreted
-                // by Zayna's availability and the reminders. Same field is
-                // captured at onboarding step1; this is the in-app override.
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l?.tr('salon_edit_hours_timezone') ?? 'Fuseau horaire',
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.brand950),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        l?.tr('salon_edit_hours_timezone_hint') ??
-                            'Vos horaires ci-dessous sont enregistrés dans ce fuseau.',
-                        style: const TextStyle(
-                            fontSize: 11, color: AppColors.secondary400),
-                      ),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        value: _timezone,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.public,
-                              size: 18, color: AppColors.secondary400),
-                          filled: true,
-                          fillColor: Colors.white,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(
-                                color: AppColors.secondary200),
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(
-                                color: AppColors.secondary200),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            borderSide: const BorderSide(
-                                color: AppColors.brand400, width: 2),
-                          ),
-                        ),
-                        style: const TextStyle(
-                            fontSize: 13, color: AppColors.secondary800),
-                        dropdownColor: Colors.white,
-                        items: TimezoneHelper.optionsIncluding(_timezone)
-                            .map((t) => DropdownMenuItem<String>(
-                                  value: t.iana,
-                                  child: Text(
-                                    t.label,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                ))
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => _timezone = val);
-                        },
-                      ),
-                      const SizedBox(height: 4),
-                    ],
-                  ),
-                ),
-                const Divider(height: 16),
-                ...List.generate(_dayKeys.length, (i) {
-                final dayKey = _dayKeys[i];
-                final dayLabel = l?.tr(_dayTrKeys[i]) ?? _dayFallbacks[i];
-                final data = _hours[dayKey]!;
-                final isOpen = data['isOpen'] as bool;
-                return Column(
-                  children: [
-                    Row(
+    final l = AppLocalizations.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ── Weekly hours ──
+        AppCard(
+          color: AppColors.cream,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Column(
+            children: List.generate(_kDayKeys.length, (i) {
+              final dayKey = _kDayKeys[i];
+              final dayLabel = l?.tr(_kDayTrKeys[i]) ?? _kDayFallbacks[i];
+              final data = _hours[dayKey]!;
+              final isOpen = data['isOpen'] as bool;
+              return Column(
+                children: [
+                  if (i > 0) const Divider(height: 1, color: AppColors.border),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    child: Row(
                       children: [
                         Expanded(
-                          child: Text(dayLabel,
-                              style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.brand950)),
+                          child: Text(dayLabel, style: AppText.body(14.5, w: FontWeight.w700)),
                         ),
-                        Switch(
+                        if (!isOpen)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 10),
+                            child: Text(l?.tr('salon_hours_closed') ?? 'Fermé', style: AppText.muted(13)),
+                          ),
+                        AppToggle(
                           value: isOpen,
-                          activeThumbColor: AppColors.brand600,
-                          activeTrackColor: AppColors.brand100,
-                          onChanged: (v) =>
-                              setState(() => _hours[dayKey]!['isOpen'] = v),
+                          onChanged: (v) => setState(() => _hours[dayKey]!['isOpen'] = v),
                         ),
                       ],
                     ),
-                    if (isOpen) ...[
-                      const SizedBox(height: 4),
-                      Row(
+                  ),
+                  if (isOpen)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
                         children: [
                           Expanded(
                             child: _TimeButton(
@@ -1367,7 +1332,7 @@ class _EditHoursSheetState extends State<_EditHoursSheet> {
                               onTap: () => _pickTime(dayKey, 'open'),
                             ),
                           ),
-                          const SizedBox(width: 12),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: _TimeButton(
                               label: l?.tr('salon_edit_hours_closing') ?? 'Fermeture',
@@ -1377,18 +1342,67 @@ class _EditHoursSheetState extends State<_EditHoursSheet> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                    ],
-                    const Divider(height: 16),
-                  ],
-                );
-              }),
-              ],
-            ),
+                    ),
+                ],
+              );
+            }),
           ),
-        ],
-      );
-      },
+        ),
+        const SizedBox(height: 20),
+
+        // Timezone picker — drives how working hours are interpreted
+        // by Zayna's availability and the reminders. Same field is
+        // captured at onboarding step1; this is the in-app override.
+        Text(
+          l?.tr('salon_edit_hours_timezone') ?? 'Fuseau horaire',
+          style: AppText.body(15, w: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          l?.tr('salon_edit_hours_timezone_hint') ??
+              'Vos horaires ci-dessous sont enregistrés dans ce fuseau.',
+          style: AppText.muted(12.5),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          initialValue: _timezone,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.public, size: 18, color: AppColors.green),
+            fillColor: AppColors.cream,
+            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          ),
+          style: AppText.body(14, w: FontWeight.w600),
+          dropdownColor: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          items: TimezoneHelper.optionsIncluding(_timezone)
+              .map((t) => DropdownMenuItem<String>(
+                    value: t.iana,
+                    child: Text(
+                      t.label,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(13.5, w: FontWeight.w600),
+                    ),
+                  ))
+              .toList(),
+          onChanged: (val) {
+            if (val != null) setState(() => _timezone = val);
+          },
+        ),
+        const SizedBox(height: 20),
+        const Divider(height: 1, color: AppColors.divider),
+        const SizedBox(height: 16),
+
+        // ── Closure days (holidays / exceptional) ──
+        _buildClosedDatesSection(l),
+        const SizedBox(height: 22),
+
+        _SaveButton(
+          label: l?.tr('common_save') ?? 'Enregistrer',
+          loading: _loading,
+          onTap: _save,
+        ),
+      ],
     );
   }
 }
@@ -1402,26 +1416,27 @@ class _TimeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: AppColors.secondary100,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(label,
-                style: const TextStyle(
-                    fontSize: 12, color: AppColors.secondary500)),
-            Text(time,
-                style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand700)),
-          ],
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(label, overflow: TextOverflow.ellipsis, style: AppText.muted(12)),
+              ),
+              Text(time, style: AppText.body(14, w: FontWeight.w800, c: AppColors.greenOk)),
+            ],
+          ),
         ),
       ),
     );
@@ -1429,69 +1444,6 @@ class _TimeButton extends StatelessWidget {
 }
 
 // Service form dialog moved to widgets/service_form_dialog.dart (ServiceFormDialog)
-
-
-// ── Shared helpers ────────────────────────────────────────────────────────────
-
-class _SheetHandle extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => Center(
-        child: Container(
-          width: 36,
-          height: 4,
-          margin: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            color: AppColors.secondary200,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-      );
-}
-
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.controller,
-    required this.label,
-    this.maxLines = 1,
-    this.keyboardType,
-  });
-  final TextEditingController controller;
-  final String label;
-  final int maxLines;
-  final TextInputType? keyboardType;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      maxLines: maxLines,
-      keyboardType: keyboardType,
-      style: const TextStyle(fontSize: 14, color: AppColors.brand950),
-      decoration: InputDecoration(
-        labelText: label,
-        labelStyle:
-            const TextStyle(fontSize: 13, color: AppColors.secondary400),
-        filled: true,
-        fillColor: AppColors.secondary50,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: AppColors.secondary200),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
-          borderSide:
-              const BorderSide(color: AppColors.brand400, width: 1.5),
-        ),
-      ),
-    );
-  }
-}
 
 // ── Gallery section ─────────────────────────────────────────────────────────
 
@@ -1532,6 +1484,13 @@ class _GallerySectionState extends State<_GallerySection> {
     return lower.contains('.mp4') || lower.contains('.mov') || lower.contains('.avi') || lower.contains('.webm') || lower.contains('video%2F');
   }
 
+  static String _formatBytes(int bytes) {
+    const mb = 1024 * 1024;
+    const gb = 1024 * mb;
+    if (bytes >= gb) return '${(bytes / gb).toStringAsFixed(1)} GB';
+    return '${(bytes / mb).toStringAsFixed(bytes < 10 * mb ? 1 : 0)} MB';
+  }
+
   Future<void> _addMedia({bool video = false}) async {
     final l = AppLocalizations.of(context);
 
@@ -1549,11 +1508,13 @@ class _GallerySectionState extends State<_GallerySection> {
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
-            icon: const Icon(Icons.cloud_off_rounded, color: Colors.orange, size: 48),
-            title: const Text('Stockage plein'),
-            content: Text('Vous avez atteint la limite de ${widget.salon.isPremium ? "5" : "3"} GB. Supprimez des fichiers pour en ajouter.'),
+            icon: const Icon(Icons.cloud_off_rounded, color: AppColors.orangeFg, size: 48),
+            title: Text(l?.tr('salon_gallery_storage_full_title') ?? 'Stockage plein'),
+            content: Text((l?.tr('salon_gallery_storage_full_message') ??
+                    'Vous avez atteint la limite de {limit} GB. Supprimez des fichiers pour en ajouter.')
+                .replaceAll('{limit}', widget.salon.isPremium ? '5' : '3')),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(l?.tr('common_ok') ?? 'OK')),
             ],
           ),
         );
@@ -1641,23 +1602,13 @@ class _GallerySectionState extends State<_GallerySection> {
 
   Future<void> _deleteImage(int index) async {
     final l = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(l?.tr('salon_gallery_delete_title') ?? 'Supprimer cette photo ?'),
-        content: Text(l?.tr('salon_gallery_delete_message') ?? 'Cette action est irréversible.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l?.tr('common_delete') ?? 'Supprimer',
-                style: const TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirm(
+      context,
+      icon: Icons.delete_outline,
+      title: l?.tr('salon_gallery_delete_title') ?? 'Supprimer cette photo ?',
+      text: l?.tr('salon_gallery_delete_message') ?? 'Cette action est irréversible.',
+      confirm: l?.tr('common_delete') ?? 'Supprimer',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
     if (confirmed != true) return;
 
@@ -1690,171 +1641,158 @@ class _GallerySectionState extends State<_GallerySection> {
     }
   }
 
+  Widget _videoButton(AppLocalizations? l) {
+    return Material(
+      color: _isPremium ? AppColors.beige : const Color(0xFFEFECE6),
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: _uploading ? null : () => _addMedia(video: true),
+        child: Container(
+          height: 38,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.videocam_outlined, size: 16,
+                  color: _isPremium ? AppColors.greenDeep : AppColors.textMuted),
+              const SizedBox(width: 6),
+              Text(
+                l?.tr('gallery_add_video') ?? 'Vidéo',
+                style: AppText.body(13.5, w: FontWeight.w700,
+                    c: _isPremium ? AppColors.greenDeep : AppColors.textMuted),
+              ),
+              if (!_isPremium) ...[
+                const SizedBox(width: 6),
+                const Pill('Business', bg: AppColors.greenDark, fg: AppColors.cream, height: 20),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tile(int i) {
+    final l = AppLocalizations.of(context);
+    final isVid = _isVideo(_images[i]);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: isVid
+              ? Container(
+                  color: AppColors.greenDark,
+                  child: const Center(
+                    child: Icon(Icons.play_circle_outline, size: 34, color: Colors.white70),
+                  ),
+                )
+              : Image.network(
+                  _images[i],
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => Container(
+                    color: AppColors.beige,
+                    child: const Icon(Icons.broken_image_outlined, color: AppColors.textDisabled),
+                  ),
+                ),
+        ),
+        if (isVid)
+          Positioned(
+            bottom: 5,
+            left: 5,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
+              child: Text(l?.tr('salon_gallery_video_badge') ?? 'VIDÉO',
+                  style: AppText.body(9, w: FontWeight.w800, c: Colors.white)),
+            ),
+          ),
+        Positioned(
+          top: 2,
+          right: 2,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _uploading ? null : () => _deleteImage(i),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: Container(
+                width: 26,
+                height: 26,
+                decoration: const BoxDecoration(color: Color(0x991F241C), shape: BoxShape.circle),
+                child: const Icon(Icons.delete_outline, size: 14, color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+    final used = widget.salon.galleryStorageUsed;
+    final ratio = _maxStorageBytes == 0 ? 0.0 : used / _maxStorageBytes;
+    return _SectionCard(
+      title: l?.tr('salon_gallery_label') ?? 'Galerie',
+      count: _images.length,
+      trailing: _uploading
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_uploadProgress > 0)
+                  Text('${(_uploadProgress * 100).toInt()}%',
+                      style: AppText.body(12, w: FontWeight.w700, c: AppColors.green)),
+                const SizedBox(width: 6),
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.green),
+                ),
+              ],
+            )
+          : null,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  (l?.tr('salon_gallery_title') ?? 'Galerie ({count})').replaceAll('{count}', '${_images.length}'),
-                  style: GoogleFonts.dmSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
+              SoftButton(
+                l?.tr('gallery_add_photo') ?? 'Photo',
+                icon: Icons.image_outlined,
+                height: 38,
+                expand: false,
+                onTap: _uploading ? null : () => _addMedia(video: false),
               ),
-              if (_uploading)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_uploadProgress > 0)
-                      Text('${(_uploadProgress * 100).toInt()}%',
-                          style: const TextStyle(fontSize: 11, color: AppColors.brand600, fontWeight: FontWeight.w600)),
-                    const SizedBox(width: 6),
-                    const SizedBox(
-                      width: 18, height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.brand600),
-                    ),
-                  ],
-                )
-              else
-                PopupMenuButton<String>(
-                  onSelected: (value) {
-                    if (value == 'image') _addMedia(video: false);
-                    if (value == 'video') _addMedia(video: true);
-                  },
-                  icon: const Icon(Icons.add_circle_outline, color: AppColors.brand600, size: 22),
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'image',
-                      child: Row(
-                        children: [
-                          const Icon(Icons.photo_outlined, size: 18, color: AppColors.brand600),
-                          const SizedBox(width: 10),
-                          Text(l?.tr('gallery_add_photo') ?? 'Photo'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'video',
-                      enabled: _isPremium,
-                      child: Row(
-                        children: [
-                          Icon(Icons.videocam_outlined, size: 18,
-                              color: _isPremium ? AppColors.brand600 : AppColors.secondary300),
-                          const SizedBox(width: 10),
-                          Text(
-                            l?.tr('gallery_add_video') ?? 'Vidéo',
-                            style: TextStyle(color: _isPremium ? null : AppColors.secondary300),
-                          ),
-                          if (!_isPremium) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(4)),
-                              child: const Text('Business', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: Color(0xFFD97706))),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              const SizedBox(width: 8),
+              _videoButton(l),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           if (_images.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 28),
-              decoration: BoxDecoration(
-                color: AppColors.secondary50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: AppColors.secondary200,
-                  style: BorderStyle.solid,
-                ),
-              ),
-              child: Column(
-                children: [
-                  const Icon(Icons.photo_library_outlined,
-                      size: 32, color: AppColors.secondary300),
-                  const SizedBox(height: 8),
-                  Text(
-                    l?.tr('salon_gallery_empty') ?? 'Aucune photo',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.secondary400,
-                    ),
-                  ),
-                ],
-              ),
+            _EmptyBox(
+              icon: Icons.photo_library_outlined,
+              text: l?.tr('salon_gallery_empty') ?? 'Aucune photo',
             )
           else
-            SizedBox(
-              height: 100,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _images.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (_, i) {
-                  final isVid = _isVideo(_images[i]);
-                  return Stack(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: isVid
-                            ? Container(
-                                width: 100, height: 100,
-                                color: AppColors.brand950,
-                                child: const Center(
-                                  child: Icon(Icons.play_circle_outline, size: 36, color: Colors.white70),
-                                ),
-                              )
-                            : Image.network(
-                                _images[i],
-                                width: 100, height: 100,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
-                                  width: 100, height: 100,
-                                  color: AppColors.secondary100,
-                                  child: const Icon(Icons.broken_image_outlined, color: AppColors.secondary300),
-                                ),
-                              ),
-                      ),
-                      if (isVid)
-                        Positioned(
-                          bottom: 4, left: 4,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
-                            child: const Text('VIDEO', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: Colors.white)),
-                          ),
-                        ),
-                      Positioned(
-                        top: 4, right: 4,
-                        child: GestureDetector(
-                          onTap: () => _deleteImage(i),
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                            child: const Icon(Icons.close, size: 14, color: Colors.white),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
+            GridView.count(
+              crossAxisCount: isTablet(context) ? 4 : 3,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              children: [for (var i = 0; i < _images.length; i++) _tile(i)],
             ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: Text(l?.tr('salon_gallery_storage') ?? 'Stockage', style: AppText.muted(12))),
+              Text('${_formatBytes(used)} / ${_formatBytes(_maxStorageBytes)}', style: AppText.muted(12)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ProgressBar(ratio, height: 7, color: ratio >= .9 ? AppColors.redFg : AppColors.green),
         ],
       ),
     );
@@ -1873,6 +1811,9 @@ class _BeforeAfterSection extends StatefulWidget {
 
 class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
   bool _uploading = false;
+  // Created once so parent rebuilds don't resubscribe the Firestore listener.
+  late final Stream<List<Map<String, dynamic>>> _stream =
+      DatabaseService().getBeforeAfterStream(widget.salonId);
 
   Future<void> _addBeforeAfter() async {
     try {
@@ -1923,6 +1864,7 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
           title: Text(l2?.tr('salon_before_after_label_title') ?? 'Nom du soin'),
           content: TextField(
             controller: labelCtrl,
+            autofocus: true,
             decoration: InputDecoration(
               hintText: l2?.tr('salon_before_after_label_hint') ?? 'Ex: Coloration, Lissage…',
             ),
@@ -1985,23 +1927,13 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
 
   Future<void> _deleteItem(String docId, String beforeUrl, String afterUrl) async {
     final l = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(l?.tr('salon_before_after_delete_title') ?? 'Supprimer cet avant/après ?'),
-        content: Text(l?.tr('salon_before_after_delete_message') ?? 'Les deux photos seront supprimées.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l?.tr('common_cancel') ?? 'Annuler'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l?.tr('common_delete') ?? 'Supprimer',
-                style: const TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
+    final confirmed = await showConfirm(
+      context,
+      icon: Icons.delete_outline,
+      title: l?.tr('salon_before_after_delete_title') ?? 'Supprimer cet avant/après ?',
+      text: l?.tr('salon_before_after_delete_message') ?? 'Les deux photos seront supprimées.',
+      confirm: l?.tr('common_delete') ?? 'Supprimer',
+      cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
     if (confirmed != true) return;
 
@@ -2018,216 +1950,109 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
     }
   }
 
+  Widget _thumb(String url, String caption) => SizedBox(
+        width: 54,
+        height: 54,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(color: AppColors.beige),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  color: Colors.black.withValues(alpha: .38),
+                  padding: const EdgeInsets.symmetric(vertical: 1),
+                  child: Text(caption,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(8.5, w: FontWeight.w700, c: Colors.white)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  String? _dateOf(BuildContext context, dynamic raw) {
+    DateTime? d;
+    if (raw is Timestamp) d = raw.toDate();
+    if (raw is DateTime) d = raw;
+    if (d == null) return null;
+    return DateFormat.yMMMd(_langOf(context)).format(d);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  l?.tr('salon_before_after_title') ?? 'Avant / Après',
-                  style: GoogleFonts.dmSans(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.brand950,
-                  ),
-                ),
+    return _SectionCard(
+      title: l?.tr('salon_before_after_title') ?? 'Avant / Après',
+      trailing: _uploading
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.green),
+            )
+          : LinkText(l?.tr('salon_gallery_add') ?? '+ Ajouter', onTap: _addBeforeAfter),
+      child: StreamBuilder<List<Map<String, dynamic>>>(
+        stream: _stream,
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(16),
+                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.green),
               ),
-              if (_uploading)
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.brand600,
-                  ),
-                )
-              else
-                GestureDetector(
-                  onTap: _addBeforeAfter,
-                  child: Text(
-                    l?.tr('salon_gallery_add') ?? '+ Ajouter',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.brand600,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          StreamBuilder<List<Map<String, dynamic>>>(
-            stream: DatabaseService().getBeforeAfterStream(widget.salonId),
-            builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.brand600,
-                    ),
-                  ),
-                );
-              }
-              final items = snap.data ?? [];
-              if (items.isEmpty) {
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 28),
-                  decoration: BoxDecoration(
-                    color: AppColors.secondary50,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.secondary200),
-                  ),
-                  child: Column(
+            );
+          }
+          final items = snap.data ?? [];
+          if (items.isEmpty) {
+            return _EmptyBox(
+              icon: Icons.compare_outlined,
+              text: l?.tr('salon_before_after_empty') ?? 'Aucun avant/après',
+            );
+          }
+          final before = l?.tr('salon_before_after_before') ?? 'Avant';
+          final after = l?.tr('salon_before_after_after') ?? 'Après';
+          return Column(
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0) const Divider(height: 1, color: AppColors.divider),
+                ListRow(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  leading: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.compare_outlined,
-                          size: 32, color: AppColors.secondary300),
-                      const SizedBox(height: 8),
-                      Text(
-                        l?.tr('salon_before_after_empty') ?? 'Aucun avant/après',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.secondary400,
-                        ),
-                      ),
+                      _thumb(items[i]['beforeUrl'] ?? '', before),
+                      const SizedBox(width: 4),
+                      _thumb(items[i]['afterUrl'] ?? '', after),
                     ],
                   ),
-                );
-              }
-              return SizedBox(
-                height: 130,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 12),
-                  itemBuilder: (_, i) {
-                    final item = items[i];
-                    return Stack(
-                      children: [
-                        Container(
-                          width: 200,
-                          clipBehavior: Clip.hardEdge,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.secondary200),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: ClipRRect(
-                                        borderRadius: const BorderRadius.only(
-                                          topLeft: Radius.circular(9),
-                                        ),
-                                        child: Image.network(
-                                          item['beforeUrl'] ?? '',
-                                          fit: BoxFit.cover,
-                                          height: double.infinity,
-                                          errorBuilder: (_, __, ___) =>
-                                              Container(color: AppColors.secondary100),
-                                        ),
-                                      ),
-                                    ),
-                                    Container(
-                                      width: 1,
-                                      color: AppColors.secondary200,
-                                    ),
-                                    Expanded(
-                                      child: ClipRRect(
-                                        borderRadius: const BorderRadius.only(
-                                          topRight: Radius.circular(9),
-                                        ),
-                                        child: Image.network(
-                                          item['afterUrl'] ?? '',
-                                          fit: BoxFit.cover,
-                                          height: double.infinity,
-                                          errorBuilder: (_, __, ___) =>
-                                              Container(color: AppColors.secondary100),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 6),
-                                decoration: const BoxDecoration(
-                                  borderRadius: BorderRadius.only(
-                                    bottomLeft: Radius.circular(9),
-                                    bottomRight: Radius.circular(9),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Text(l?.tr('salon_before_after_before') ?? 'Avant',
-                                        style: const TextStyle(
-                                            fontSize: 10,
-                                            color: AppColors.secondary400)),
-                                    const Spacer(),
-                                    Text(
-                                      item['label'] ?? '',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.brand950,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const Spacer(),
-                                    Text(l?.tr('salon_before_after_after') ?? 'Après',
-                                        style: const TextStyle(
-                                            fontSize: 10,
-                                            color: AppColors.secondary400)),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Positioned(
-                          top: 4,
-                          right: 4,
-                          child: GestureDetector(
-                            onTap: () => _deleteItem(
-                              item['id'] ?? '',
-                              item['beforeUrl'] ?? '',
-                              item['afterUrl'] ?? '',
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: const BoxDecoration(
-                                color: Colors.black54,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.close,
-                                  size: 14, color: Colors.white),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                  title: (items[i]['label'] ?? '').toString(),
+                  subtitle: _dateOf(context, items[i]['createdAt']),
+                  trailing: IconButton(
+                    onPressed: () => _deleteItem(
+                      items[i]['id'] ?? '',
+                      items[i]['beforeUrl'] ?? '',
+                      items[i]['afterUrl'] ?? '',
+                    ),
+                    icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.redFg),
+                    tooltip: l?.tr('common_delete') ?? 'Supprimer',
+                  ),
                 ),
-              );
-            },
-          ),
-        ],
+              ],
+            ],
+          );
+        },
       ),
     );
   }
 }
-

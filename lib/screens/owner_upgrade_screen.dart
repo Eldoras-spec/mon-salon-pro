@@ -5,7 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
 
 import '../providers/owner_providers.dart';
@@ -13,6 +12,9 @@ import '../services/app_localizations.dart';
 import '../services/plan_config.dart';
 import '../services/revenue_cat_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/responsive.dart';
+import '../widgets/ds/ui.dart';
 import 'privacy_policy_screen.dart';
 import 'terms_screen.dart';
 
@@ -322,12 +324,14 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final salon = ref.watch(ownerSalonProvider).value;
-    final planLabel = widget.targetPlan == PlanConfig.planBusiness
+    final isBusinessTarget = widget.targetPlan == PlanConfig.planBusiness;
+    final planLabel = isBusinessTarget
         ? (l?.tr('plan.business') ?? 'Business')
         : (l?.tr('plan.essential') ?? 'Essentiel');
-    final accentColor = widget.targetPlan == PlanConfig.planBusiness
-        ? Colors.purple
-        : AppColors.brand600;
+    final planDesc = isBusinessTarget
+        ? (l?.tr('plan.businessDesc') ??
+            'Tout l\'Essentiel + outils avancés pro.')
+        : (l?.tr('plan.essentialDesc') ?? 'Tout le Free + équipe illimitée.');
     // Trial banner shows only when the salon would actually get a trial
     // on this upgrade — mirrors the server-side guard in onSalonPlanChange.
     final isEssentielWithTrial =
@@ -354,350 +358,268 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
         _package?.storeProduct.priceString ?? '—';
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded,
-              color: AppColors.brand950, size: 18),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: Text(
-          isDowngrade
-              ? (l?.tr('upgrade.title_downgrade') ?? 'Changer de plan')
-              : (l?.tr('upgrade.title') ?? 'Finaliser l\'upgrade'),
-          style: GoogleFonts.dmSans(
-              fontWeight: FontWeight.bold,
-              color: AppColors.brand950,
-              fontSize: 18),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // ── Plan summary ────────────────────────────────────
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [accentColor, accentColor.withValues(alpha: 0.8)],
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          child: MaxWidth(
+            width: 600,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ScreenTitle(
+                  isDowngrade
+                      ? (l?.tr('upgrade.title_downgrade') ?? 'Changer de plan')
+                      : (l?.tr('upgrade.title') ?? 'Finaliser l\'upgrade'),
+                  onBack: () => Navigator.pop(context),
                 ),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l?.tr('upgrade.plan_summary_label') ?? 'Plan choisi',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.85),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    planLabel,
-                    style: GoogleFonts.playfairDisplay(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                const SizedBox(height: 16),
+
+                // ── Plan summary ────────────────────────────────────
+                HeroCard(
+                  padding: const EdgeInsets.all(22),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        localizedPrice,
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text(
-                          l?.tr('plan.perMonth') ?? '/mois',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.white.withValues(alpha: 0.85),
+                      Row(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: AppColors.cream.withValues(alpha: .1),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              isBusinessTarget
+                                  ? Icons.auto_awesome
+                                  : Icons.groups_outlined,
+                              color: AppColors.greenMint,
+                            ),
                           ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              (l?.tr('upgrade.plan_summary_label') ??
+                                      'Plan choisi')
+                                  .toUpperCase(),
+                              style: AppText.label(c: AppColors.greenMint),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(planLabel,
+                          style: AppText.display(30, c: AppColors.cream)),
+                      const SizedBox(height: 6),
+                      Text(
+                        planDesc,
+                        style: AppText.body(14,
+                            c: AppColors.cream.withValues(alpha: .8)),
+                      ),
+                      const SizedBox(height: 12),
+                      Text.rich(
+                        TextSpan(
+                          text: localizedPrice,
+                          style: AppText.display(26, c: AppColors.cream),
+                          children: [
+                            TextSpan(
+                              text: ' ${l?.tr('plan.perMonth') ?? '/mois'}',
+                              style: AppText.body(14,
+                                  w: FontWeight.w600,
+                                  c: AppColors.cream.withValues(alpha: .75)),
+                            ),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                  if (isEssentielWithTrial) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        (l?.tr('upgrade.trial_banner') ??
-                                '3 mois offerts — aucun prélèvement avant {date}')
-                            .replaceAll(
-                          '{date}',
-                          _formatDate(DateTime.now().add(
-                              Duration(days: _storeTrialDays ?? 0))),
-                        ),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // ── Secure-checkout note ────────────────────────────
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.blue.shade100),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.lock_rounded,
-                      size: 16, color: Colors.blue.shade700),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      Platform.isIOS
-                          ? (l?.tr('upgrade.secure_note_ios') ??
-                              'Paiement sécurisé géré par Apple. Vous confirmerez avec Face ID / Touch ID.')
-                          : (l?.tr('upgrade.secure_note_android') ??
-                              'Paiement sécurisé géré par Google Play. Vous confirmerez avec votre méthode de paiement Google.'),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.blue.shade900,
-                        height: 1.4,
-                      ),
+                ),
+                if (isEssentielWithTrial) ...[
+                  const SizedBox(height: 12),
+                  InfoBox(
+                    icon: Icons.card_giftcard,
+                    bg: AppColors.goldBg,
+                    fg: AppColors.goldFg,
+                    text: (l?.tr('upgrade.trial_banner') ??
+                            '1 mois offert — aucun prélèvement avant {date}')
+                        .replaceAll(
+                      '{date}',
+                      _formatDate(DateTime.now()
+                          .add(Duration(days: _storeTrialDays ?? 0))),
                     ),
                   ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 20),
+                const SizedBox(height: 14),
 
-            // ── Primary action ──────────────────────────────────
-            if (_loadingOffering)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Center(
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            else if (_loadError != null || _package == null)
-              _ErrorState(
-                message: l?.tr('upgrade.offering_load_failed') ??
-                    'Impossible de charger l\'offre. Vérifiez votre connexion.',
-                onRetry: () {
-                  setState(() {
-                    _loadingOffering = true;
-                    _loadError = null;
-                  });
-                  _loadPackage();
-                },
-              )
-            else
-              ElevatedButton(
-                onPressed: _purchasing ? null : _purchase,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: accentColor,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor: AppColors.secondary200,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
-                child: _purchasing
-                    ? const SizedBox(
-                        width: 20, height: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : Text(
-                        isEssentielWithTrial
-                            ? (l?.tr('upgrade.start_trial') ??
-                                'Démarrer le trial gratuit')
-                            : isDowngrade
-                                ? (l?.tr('upgrade.confirm_downgrade') ??
-                                    'Confirmer le changement de plan')
-                                : (l?.tr('upgrade.confirm') ??
-                                    'Confirmer l\'upgrade'),
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-              ),
-            const SizedBox(height: 8),
-            Center(
-              child: Text(
-                l?.tr('upgrade.cancel_anytime') ??
-                    'Résiliable à tout moment depuis Mon abonnement.',
-                style: const TextStyle(
-                    fontSize: 11, color: AppColors.secondary400),
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // ── DEV BYPASS — flips `salons/{uid}.plan` directly via Firestore.
-            //   Removed automatically when `_kAllowDevBypass = false` (set to
-            //   false once RevenueCat is live so this can NEVER ship to prod).
-            //   See memory `project_revenuecat_integration.md`.
-            if (_kAllowDevBypass) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.amber.shade50,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.amber.shade300),
-                ),
-                child: Column(
+                // ── Secure-checkout note ────────────────────────────
+                Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    const Icon(Icons.shield_outlined,
+                        color: AppColors.green, size: 17),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        Platform.isIOS
+                            ? (l?.tr('upgrade.secure_note_ios') ??
+                                'Paiement sécurisé géré par Apple. Vous confirmerez avec Face ID / Touch ID.')
+                            : (l?.tr('upgrade.secure_note_android') ??
+                                'Paiement sécurisé géré par Google Play. Vous confirmerez avec votre méthode de paiement Google.'),
+                        style: AppText.muted(12.5),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+
+                // ── Primary action ──────────────────────────────────
+                if (_loadingOffering)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Center(
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2, color: AppColors.green),
+                    ),
+                  )
+                else if (_loadError != null || _package == null)
+                  _ErrorState(
+                    message: l?.tr('upgrade.offering_load_failed') ??
+                        'Impossible de charger l\'offre. Vérifiez votre connexion.',
+                    onRetry: () {
+                      setState(() {
+                        _loadingOffering = true;
+                        _loadError = null;
+                      });
+                      _loadPackage();
+                    },
+                  )
+                else if (_purchasing)
+                  const _BusyButton()
+                else
+                  PrimaryButton(
+                    isEssentielWithTrial
+                        ? (l?.tr('upgrade.start_trial') ??
+                            'Démarrer le trial gratuit')
+                        : isDowngrade
+                            ? (l?.tr('upgrade.confirm_downgrade') ??
+                                'Confirmer le changement de plan')
+                            : (l?.tr('upgrade.confirm') ??
+                                'Confirmer l\'upgrade'),
+                    onTap: _purchase,
+                  ),
+                const SizedBox(height: 8),
+                Center(
+                  child: Text(
+                    l?.tr('upgrade.cancel_anytime') ??
+                        'Résiliable à tout moment depuis Mon abonnement.',
+                    textAlign: TextAlign.center,
+                    style: AppText.body(12.5,
+                        w: FontWeight.w600, c: AppColors.textMuted),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // ── DEV BYPASS — flips `salons/{uid}.plan` directly via Firestore.
+                //   Removed automatically when `_kAllowDevBypass = false` (set to
+                //   false once RevenueCat is live so this can NEVER ship to prod).
+                //   See memory `project_revenuecat_integration.md`.
+                if (_kAllowDevBypass) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.amberBg,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(Icons.science_rounded,
-                            size: 16, color: Color(0xFFB45309)),
-                        const SizedBox(width: 6),
+                        Row(
+                          children: [
+                            const Icon(Icons.science_rounded,
+                                size: 16, color: AppColors.amberFg),
+                            const SizedBox(width: 6),
+                            Text(
+                              'DEV — Test bypass',
+                              style: AppText.body(12,
+                                  w: FontWeight.w800, c: AppColors.amberFg),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
                         Text(
-                          'DEV — Test bypass',
-                          style: GoogleFonts.dmSans(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: const Color(0xFFB45309),
-                          ),
+                          'Active le plan instantanément via Firestore (sans paiement). À supprimer dès que RevenueCat est en prod.',
+                          style: AppText.body(11,
+                              c: AppColors.amberFg, h: 1.4),
+                        ),
+                        const SizedBox(height: 10),
+                        SoftButton(
+                          'Activer ${widget.targetPlan} sans payer',
+                          icon: Icons.bolt_rounded,
+                          bg: Colors.white,
+                          fg: AppColors.amberFg,
+                          height: 44,
+                          onTap: _purchasing ? null : _devBypassSubmit,
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Active le plan instantanément via Firestore (sans paiement). À supprimer dès que RevenueCat est en prod.',
-                      style: TextStyle(fontSize: 11, color: Color(0xFF78350F), height: 1.4),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
+                // ── Restore purchases (Apple requirement) ───────────
+                Center(
+                  child: _restoring
+                      ? const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 13),
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: AppColors.green),
+                          ),
+                        )
+                      : LinkText(
+                          l?.tr('upgrade.restore') ?? 'Restaurer mes achats',
+                          onTap: _restorePurchases,
+                        ),
+                ),
+
+                // ── Legal links — required in the subscription purchase flow
+                //    by Apple Guideline 3.1.2(c): functional links to the
+                //    Privacy Policy and Terms of Use (EULA). ──────────────
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    LinkText(
+                      l?.tr('upgrade.privacy') ??
+                          'Politique de confidentialité',
+                      color: AppColors.textMuted,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const PrivacyPolicyScreen(),
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: _purchasing ? null : _devBypassSubmit,
-                        icon: const Icon(Icons.bolt_rounded, size: 16),
-                        label: Text('Activer ${widget.targetPlan} sans payer'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFFB45309),
-                          side: const BorderSide(color: Color(0xFFB45309)),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
+                    Text('  ·  ', style: AppText.muted()),
+                    LinkText(
+                      l?.tr('upgrade.terms') ?? 'Conditions d\'utilisation',
+                      color: AppColors.textMuted,
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const TermsScreen(),
                         ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 16),
-            ],
-
-            // ── Restore purchases (Apple requirement) ───────────
-            Center(
-              child: TextButton.icon(
-                onPressed: _restoring ? null : _restorePurchases,
-                icon: _restoring
-                    ? const SizedBox(
-                        width: 14, height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.restore_rounded,
-                        size: 16, color: AppColors.secondary500),
-                label: Text(
-                  l?.tr('upgrade.restore') ?? 'Restaurer mes achats',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.secondary500,
-                  ),
-                ),
-              ),
+              ],
             ),
-
-            // ── Legal links — required in the subscription purchase flow
-            //    by Apple Guideline 3.1.2(c): functional links to the
-            //    Privacy Policy and Terms of Use (EULA). ──────────────
-            Center(
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const PrivacyPolicyScreen(),
-                      ),
-                    ),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      minimumSize: const Size(0, 32),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      l?.tr('upgrade.privacy') ??
-                          'Politique de confidentialité',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.secondary500,
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ),
-                  const Text(
-                    '·',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.secondary500,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const TermsScreen(),
-                      ),
-                    ),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      minimumSize: const Size(0, 32),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      l?.tr('upgrade.terms') ?? 'Conditions d\'utilisation',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.secondary500,
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -705,6 +627,26 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
 
   String _formatDate(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+}
+
+/// Disabled primary CTA with a spinner while the store sheet is open.
+class _BusyButton extends StatelessWidget {
+  const _BusyButton();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 54,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: AppColors.green.withValues(alpha: .55),
+          borderRadius: BorderRadius.circular(27),
+        ),
+        child: const SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+        ),
+      );
 }
 
 class _ErrorState extends StatelessWidget {
@@ -717,31 +659,33 @@ class _ErrorState extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.red.shade100),
+        color: AppColors.redBg,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         children: [
+          const Icon(Icons.error_outline_rounded, color: AppColors.redFg),
+          const SizedBox(height: 8),
           Text(
             message,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: Colors.red.shade900,
-              height: 1.4,
-            ),
+            style: AppText.body(13.5, c: AppColors.redFg, h: 1.4),
           ),
           const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: onRetry,
-            child: Text(AppLocalizations.of(context)?.tr('main_retry') ?? 'Réessayer'),
+          SoftButton(
+            AppLocalizations.of(context)?.tr('main_retry') ?? 'Réessayer',
+            icon: Icons.refresh_rounded,
+            bg: Colors.white,
+            fg: AppColors.redFg,
+            height: 44,
+            onTap: onRetry,
           ),
         ],
       ),
     );
   }
 }
+
 
 int _periodDays(PeriodUnit unit, int value) => switch (unit) {
       PeriodUnit.day => value,

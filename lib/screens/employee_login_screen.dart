@@ -10,6 +10,9 @@ import 'package:google_fonts/google_fonts.dart';
 import '../providers/auth_providers.dart';
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/ds/ui.dart';
+import 'login_screen.dart' show AuthScaffold, AuthIconBadge, AuthLoadingButton;
 
 /// Screen where an employee pastes the 8-char code ("XK3F-9B2M") the owner
 /// gave them, and gets authenticated as that team member.
@@ -141,127 +144,98 @@ class _EmployeeLoginScreenState extends ConsumerState<EmployeeLoginScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: AppColors.brand950),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SizedBox(height: 24),
-              Container(
-                width: 80,
-                height: 80,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.brand50,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.badge_outlined, size: 40, color: AppColors.brand600),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                l?.tr('emp_login_title') ?? 'Connexion employé',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.dmSans(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.brand950,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                l?.tr('emp_login_subtitle') ?? 'Entrez le code à 8 caractères que votre propriétaire vous a donné.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 14,
-                  color: AppColors.secondary500,
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 32),
-              TextField(
-                controller: _ctrl,
-                autofocus: true,
-                textCapitalization: TextCapitalization.characters,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.robotoMono(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.brand950,
-                  letterSpacing: 4,
-                ),
-                inputFormatters: [
-                  LengthLimitingTextInputFormatter(9), // 8 chars + dash
-                  _CodeFormatter(),
-                ],
-                decoration: InputDecoration(
-                  hintText: 'XXXX-0000',
-                  hintStyle: GoogleFonts.robotoMono(
-                    color: AppColors.secondary300,
-                    letterSpacing: 4,
-                  ),
-                  filled: true,
-                  fillColor: AppColors.brand50,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: const BorderSide(color: AppColors.brand600, width: 2),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 20),
-                  errorText: _error,
-                ),
-                onSubmitted: (_) => _submit(),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: _loading ? null : _submit,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.brand600,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: _loading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white),
-                        )
-                      : Text(
-                          l?.tr('emp_login_submit') ?? 'Se connecter',
-                          style: GoogleFonts.plusJakartaSans(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                l?.tr('emp_login_help') ?? 'Vous n\'avez pas de code ? Demandez-le à votre propriétaire depuis son interface.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.plusJakartaSans(
-                  fontSize: 13,
-                  color: AppColors.secondary400,
-                ),
-              ),
-            ],
+    final borderColor = _error != null ? AppColors.redFg : AppColors.green;
+    final codeBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(18),
+      borderSide: BorderSide(color: borderColor, width: 2),
+    );
+    return AuthScaffold(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: RoundIconButton(
+              icon: Icons.chevron_left_rounded,
+              onTap: () => Navigator.maybePop(context),
+            ),
           ),
-        ),
+          const SizedBox(height: 12),
+          const AuthIconBadge(icon: Icons.badge_outlined),
+          const SizedBox(height: 12),
+          Text(
+            l?.tr('emp_login_title') ?? 'Connexion employé',
+            textAlign: TextAlign.center,
+            style: AppText.title(28),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            l?.tr('emp_login_subtitle') ?? 'Entrez le code à 8 caractères que votre propriétaire vous a donné.',
+            textAlign: TextAlign.center,
+            style: AppText.body(14.5, c: AppColors.textMuted, h: 1.5),
+          ),
+          const SizedBox(height: 22),
+          FieldLabel(l?.tr('emp_login_code_label') ?? "Code d'accès"),
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.robotoMono(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: AppColors.greenDeep,
+              letterSpacing: 4,
+            ),
+            inputFormatters: [
+              LengthLimitingTextInputFormatter(9), // 8 chars + dash
+              _CodeFormatter(),
+            ],
+            decoration: InputDecoration(
+              hintText: 'XXXX-0000',
+              hintStyle: GoogleFonts.robotoMono(
+                color: AppColors.textDisabled,
+                letterSpacing: 4,
+              ),
+              filled: true,
+              fillColor: AppColors.white,
+              border: codeBorder,
+              enabledBorder: codeBorder,
+              focusedBorder: codeBorder,
+              contentPadding: const EdgeInsets.symmetric(vertical: 18),
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.warning_amber_rounded, size: 15, color: AppColors.redFg),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _error!,
+                      style: AppText.body(13, w: FontWeight.w600, c: AppColors.redFg),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 18),
+          AuthLoadingButton(
+            label: l?.tr('emp_login_submit') ?? 'Se connecter',
+            loading: _loading,
+            onTap: _submit,
+          ),
+          const SizedBox(height: 14),
+          Text(
+            l?.tr('emp_login_help') ?? 'Vous n\'avez pas de code ? Demandez-le à votre propriétaire depuis son interface.',
+            textAlign: TextAlign.center,
+            style: AppText.muted(13.5),
+          ),
+        ],
       ),
     );
   }

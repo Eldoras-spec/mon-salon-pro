@@ -1,8 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -11,12 +12,16 @@ import '../models/salon_model.dart';
 import '../models/team_member_model.dart';
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
 import '../utils/timezone_helper.dart';
+import 'ds/responsive.dart';
+import 'ds/ui.dart';
 import 'member_avatar.dart';
 
-/// Show the team-member detail bottom sheet. Reuses the same caching +
-/// parallel-load pattern as `client_detail_sheet.dart`.
+/// Show the team-member detail bottom sheet (centered dialog, max 600 px,
+/// on tablet). Reuses the same caching + parallel-load pattern as
+/// `client_detail_sheet.dart`.
 ///
 /// [onEdit] / [onDelete] are invoked AFTER the sheet has been dismissed,
 /// so the parent screen can open its own edit form or confirmation dialog
@@ -29,6 +34,28 @@ Future<void> showTeamMemberDetailSheet(
   VoidCallback? onDelete,
   VoidCallback? onManageUnavailability,
 }) {
+  final sheet = TeamMemberDetailSheet(
+    member: member,
+    salon: salon,
+    onEdit: onEdit,
+    onDelete: onDelete,
+    onManageUnavailability: onManageUnavailability,
+  );
+  if (isTablet(context)) {
+    final h = MediaQuery.sizeOf(context).height;
+    return showDialog<void>(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: AppColors.cream,
+        insetPadding: const EdgeInsets.all(24),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: SizedBox(height: math.min(820, h * 0.9), child: sheet),
+        ),
+      ),
+    );
+  }
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -37,13 +64,7 @@ Future<void> showTeamMemberDetailSheet(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.of(context).size.height * 0.92,
       ),
-      child: TeamMemberDetailSheet(
-        member: member,
-        salon: salon,
-        onEdit: onEdit,
-        onDelete: onDelete,
-        onManageUnavailability: onManageUnavailability,
-      ),
+      child: sheet,
     ),
   );
 }
@@ -478,48 +499,68 @@ class _TeamMemberDetailSheetState
     final m = widget.member;
     final currency = widget.salon.currency;
     final tier = _PerfTier.of(_data?.monthBookedCount ?? 0);
+    final tablet = isTablet(context);
 
     return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      decoration: BoxDecoration(
+        color: AppColors.cream,
+        borderRadius: tablet
+            ? null
+            : const BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
       ),
       child: Column(
         children: [
-          Container(
-            margin: const EdgeInsets.only(top: 10, bottom: 6),
-            width: 44, height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.secondary200,
-              borderRadius: BorderRadius.circular(2),
+          // Grab handle (phone) + close button
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Stack(
+              alignment: Alignment.topCenter,
+              children: [
+                if (!tablet)
+                  Container(
+                    width: 44,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDDD6CA),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                Align(
+                  alignment: AlignmentDirectional.topEnd,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: RoundIconButton(
+                      icon: Icons.close_rounded,
+                      bg: AppColors.beige,
+                      size: 40,
+                      onTap: () => Navigator.pop(context),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 32),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeader(l, m, tier),
-                  const SizedBox(height: 20),
-                  _buildActionButtons(l),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 12),
                   if (_data == null && _loading) ...[
                     const Center(child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 32),
-                      child: CircularProgressIndicator(color: AppColors.brand600),
+                      child: CircularProgressIndicator(color: AppColors.green),
                     )),
                   ] else if (_error != null) ...[
                     _buildErrorBlock(l),
                   ] else if (_data != null) ...[
-                    _buildKeyStats(l, currency),
-                    const SizedBox(height: 14),
-                    _buildHistoryStats(l),
-                    const SizedBox(height: 14),
+                    _buildStatsGrid(l, currency),
+                    const SizedBox(height: 12),
                     _buildDetailsRows(l, m),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     _buildUnavailabilitySection(l, m),
-                    const SizedBox(height: 14),
                     _buildAppointmentSection(
                       l,
                       title: l?.tr('team_detail_upcoming_rdv') ?? 'Prochains RDV',
@@ -531,7 +572,7 @@ class _TeamMemberDetailSheetState
                       emptyLabel: l?.tr('team_detail_no_upcoming') ??
                           'Aucun RDV à venir.',
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     _buildAppointmentSection(
                       l,
                       title: l?.tr('team_detail_past_rdv') ?? 'Historique',
@@ -543,9 +584,20 @@ class _TeamMemberDetailSheetState
                       emptyLabel: l?.tr('team_detail_no_past') ??
                           'Aucun RDV passé.',
                     ),
-                    const SizedBox(height: 18),
-                    _buildOwnerActions(l),
                   ],
+                  const SizedBox(height: 16),
+                  if (widget.onManageUnavailability != null) ...[
+                    OutlineButton(
+                      l?.tr('team_detail_manage_unavail') ?? 'Indisponibilités',
+                      icon: Icons.event_busy_outlined,
+                      onTap: () {
+                        Navigator.pop(context);
+                        widget.onManageUnavailability!();
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  if (_data != null && _error == null) _buildOwnerActions(l),
                 ],
               ),
             ),
@@ -560,62 +612,55 @@ class _TeamMemberDetailSheetState
         ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
         : (l?.tr('team_role_member') ?? 'Employé(e)');
     final availabilityBadge = _availabilityBadge(l, m);
+    final hasPhone = m.phone != null && m.phone!.isNotEmpty;
+    final (tierBg, tierFg) = switch (tier.key) {
+      'top' || 'gold' => (AppColors.goldBg, AppColors.goldFg),
+      'silver' => (AppColors.beige, AppColors.textMuted),
+      _ => (AppColors.greenLight, AppColors.greenOk),
+    };
 
-    return Column(
-      children: [
-        MemberAvatar(
-          name: m.name,
-          photoUrl: m.photoUrl,
-          radius: 42,
-          backgroundColor: AppColors.brand50,
-        ),
-        const SizedBox(height: 14),
-        Text(
-          m.name,
-          style: GoogleFonts.dmSans(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            color: AppColors.brand950,
+    return AppCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        children: [
+          MemberAvatar(
+            name: m.name,
+            photoUrl: m.photoUrl,
+            radius: 38,
+            backgroundColor: AppColors.toneFor(m.name).$1,
           ),
-          textAlign: TextAlign.center,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          roleLabel,
-          style: const TextStyle(
-            color: AppColors.secondary500,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
+          const SizedBox(height: 10),
+          Text(
+            m.name,
+            style: AppText.title(24),
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
           ),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                color: tier.bg,
-                borderRadius: BorderRadius.circular(99),
-                border: Border.all(color: tier.fg.withValues(alpha: 0.15)),
-              ),
-              child: Text(
-                '${tier.emoji} ${tier.label(l)}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: tier.fg,
-                  letterSpacing: 0.3,
-                ),
-              ),
-            ),
-            ?availabilityBadge,
-          ],
-        ),
-      ],
+          const SizedBox(height: 4),
+          Text(
+            roleLabel,
+            style: AppText.body(14, w: FontWeight.w600, c: AppColors.textMuted),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              Pill('${tier.emoji} ${tier.label(l)}',
+                  bg: tierBg, fg: tierFg, height: 26),
+              ?availabilityBadge,
+            ],
+          ),
+          const SizedBox(height: 14),
+          SoftButton(
+            l?.tr('team_detail_message') ?? 'Message',
+            icon: FontAwesomeIcons.whatsapp,
+            iconColor: AppColors.whatsapp,
+            onTap: hasPhone ? _openWhatsApp : null,
+          ),
+        ],
+      ),
     );
   }
 
@@ -623,139 +668,58 @@ class _TeamMemberDetailSheetState
     final now = TimezoneHelper.salonWallClockNow(widget.salon.timezone);
     final today = DateTime.utc(now.year, now.month, now.day);
     if (m.isUnavailableOnDate(today)) {
-      return _pillBadge(
+      return Pill(
         l?.tr('team_detail_off_today') ?? 'Indispo aujourd\'hui',
-        bg: const Color(0xFFFEE2E2),
-        fg: const Color(0xFFB91C1C),
+        dot: true,
+        bg: AppColors.redBg,
+        fg: AppColors.redFg,
+        height: 26,
       );
     }
-    return _pillBadge(
+    return Pill(
       l?.tr('team_detail_available_today') ?? 'Dispo aujourd\'hui',
-      bg: const Color(0xFFD1FAE5),
-      fg: const Color(0xFF065F46),
+      dot: true,
+      bg: AppColors.greenLight,
+      fg: AppColors.greenOk,
+      height: 26,
     );
   }
 
-  Widget _pillBadge(String label, {required Color bg, required Color fg}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(99),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: FontWeight.w700,
-          color: fg,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActionButtons(AppLocalizations? l) {
-    final hasPhone =
-        widget.member.phone != null && widget.member.phone!.isNotEmpty;
-    return Row(
-      children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: hasPhone ? _openWhatsApp : null,
-            icon: const Icon(FontAwesomeIcons.whatsapp,
-                size: 16, color: Color(0xFF25D366)),
-            label: Text(
-              l?.tr('team_detail_message') ?? 'Message',
-              style: const TextStyle(
-                color: AppColors.brand950,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              side: const BorderSide(color: AppColors.secondary200),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(99)),
-            ),
-          ),
-        ),
-        if (widget.onManageUnavailability != null) ...[
-          const SizedBox(width: 12),
-          Expanded(
-            child: ElevatedButton.icon(
-              onPressed: () {
-                Navigator.pop(context);
-                widget.onManageUnavailability!();
-              },
-              icon: const Icon(Icons.event_busy_rounded, size: 18),
-              label: Text(l?.tr('team_detail_manage_unavail') ??
-                  'Indisponibilités'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.brand950,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(99)),
-                elevation: 0,
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildKeyStats(AppLocalizations? l, String currency) {
-    return Row(
-      children: [
-        Expanded(
-          child: _StatCard(
-            icon: Icons.event_available_rounded,
-            label: l?.tr('team_detail_rdv_month') ?? 'RDV ce mois',
-            value: '${_data!.monthBookedCount}',
-            iconColor: const Color(0xFF0EA5E9),
-            iconBg: const Color(0xFFE0F2FE),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatCard(
-            icon: Icons.payments_outlined,
-            label: l?.tr('team_detail_revenue_month') ?? 'Revenu ce mois',
-            value: CurrencyHelper.format(_data!.monthRevenue, currency),
-            iconColor: const Color(0xFF059669),
-            iconBg: const Color(0xFFD1FAE5),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildHistoryStats(AppLocalizations? l) {
+  Widget _buildStatsGrid(AppLocalizations? l, String currency) {
     final occupancy = _data!.occupancyRate.round();
     final noShowRate = _data!.noShowRate.round();
     final noShowEnough = _data!.totalAssignedLast90 >= 3;
-    return Row(
+    final tiles = [
+      StatTile(
+        value: '${_data!.monthBookedCount}',
+        label: l?.tr('team_detail_rdv_month') ?? 'RDV ce mois',
+      ),
+      StatTile(
+        value: CurrencyHelper.format(_data!.monthRevenue, currency),
+        label: l?.tr('team_detail_revenue_month') ?? 'Revenu ce mois',
+      ),
+      StatTile(
+        value: '$occupancy%',
+        label: l?.tr('team_detail_occupancy') ?? 'Taux d\'occupation',
+      ),
+      StatTile(
+        value: noShowEnough ? '$noShowRate%' : '—',
+        label: l?.tr('team_detail_no_show_rate') ?? 'No-show 90j',
+      ),
+    ];
+    return Column(
       children: [
-        Expanded(
-          child: _StatCard(
-            icon: Icons.speed_rounded,
-            label: l?.tr('team_detail_occupancy') ?? 'Taux d\'occupation',
-            value: '$occupancy%',
-            iconColor: const Color(0xFF7C3AED),
-            iconBg: const Color(0xFFEDE9FE),
+        for (var i = 0; i < tiles.length; i += 2) ...[
+          if (i > 0) const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: tiles[i]),
+              const SizedBox(width: 8),
+              Expanded(child: tiles[i + 1]),
+            ],
           ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _StatCard(
-            icon: Icons.event_busy_rounded,
-            label: l?.tr('team_detail_no_show_rate') ?? 'No-show 90j',
-            value: noShowEnough ? '$noShowRate%' : '—',
-            iconColor: const Color(0xFFDB2777),
-            iconBg: const Color(0xFFFCE7F3),
-          ),
-        ),
+        ],
       ],
     );
   }
@@ -779,14 +743,12 @@ class _TeamMemberDetailSheetState
       }
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.secondary50,
-        borderRadius: BorderRadius.circular(14),
-      ),
+    const divider = Divider(height: 1, color: AppColors.divider);
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
       child: Column(
         children: [
+          SectionLabel(l?.tr('team_detail_details') ?? 'Détails'),
           _detailRow(
             Icons.content_cut,
             l?.tr('team_detail_services') ?? 'Services',
@@ -794,39 +756,39 @@ class _TeamMemberDetailSheetState
                 ? (l?.tr('team_detail_no_services') ?? 'Aucun')
                 : services.join(', '),
           ),
-          const Divider(height: 1, color: AppColors.secondary200),
+          divider,
           _detailRow(
             Icons.people_outline,
             l?.tr('team_detail_unique_clients') ?? 'Clients servis (90j)',
             '${_data!.uniqueClientsCount}',
           ),
-          const Divider(height: 1, color: AppColors.secondary200),
+          divider,
           _detailRow(
             Icons.star_outline_rounded,
             l?.tr('team_detail_top_service') ?? 'Service le + booké',
             _data!.topServiceName ?? '—',
           ),
-          const Divider(height: 1, color: AppColors.secondary200),
+          divider,
           _detailRow(
             Icons.cake_outlined,
             l?.tr('team_detail_member_since') ?? 'Membre depuis',
             memberSince,
           ),
-          const Divider(height: 1, color: AppColors.secondary200),
+          divider,
           _detailRow(
             Icons.history_rounded,
             l?.tr('team_detail_last_visit') ?? 'Dernière visite',
             lastVisitLabel,
           ),
           if (m.phone != null && m.phone!.isNotEmpty) ...[
-            const Divider(height: 1, color: AppColors.secondary200),
+            divider,
             InkWell(
               onTap: _openWhatsApp,
               child: _detailRow(
                 FontAwesomeIcons.whatsapp,
                 l?.tr('team_detail_whatsapp') ?? 'WhatsApp',
                 m.phone!,
-                trailingColor: const Color(0xFF25D366),
+                trailingColor: AppColors.greenOk,
               ),
             ),
           ],
@@ -837,32 +799,32 @@ class _TeamMemberDetailSheetState
 
   Widget _detailRow(IconData icon, String label, String value,
       {Color? trailingColor}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          Icon(icon, size: 16, color: AppColors.secondary500),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(label,
-                style: const TextStyle(
-                    fontSize: 13, color: AppColors.secondary600)),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: trailingColor ?? AppColors.brand950,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 46),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 16, color: AppColors.textMuted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(label,
+                  style: AppText.body(13.5,
+                      w: FontWeight.w600, c: AppColors.textMuted)),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.right,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(14,
+                    w: FontWeight.w700, c: trailingColor ?? AppColors.greenDeep),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -875,10 +837,7 @@ class _TeamMemberDetailSheetState
       (i) => DateTime.utc(now.year, now.month, now.day)
           .add(Duration(days: i)),
     );
-    final offThisWeek = weekDays
-        .where((d) => m.isUnavailableOnDate(d))
-        .map((d) => DateFormat('EEE dd').format(d))
-        .toList();
+    final offThisWeek = weekDays.where((d) => m.isUnavailableOnDate(d)).toList();
 
     final todayIso = _iso(weekDays.first);
     final todaySlots = m.unavailableSlots[todayIso] ?? const <String>[];
@@ -887,56 +846,46 @@ class _TeamMemberDetailSheetState
       return const SizedBox.shrink();
     }
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFBEB),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFDE68A)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+    Widget row(String day, String detail) => Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppColors.redBg,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
             children: [
-              const Icon(Icons.event_busy_rounded,
-                  size: 16, color: Color(0xFFB45309)),
+              Expanded(
+                child: Text(day,
+                    style: AppText.body(13.5,
+                        w: FontWeight.w700, c: const Color(0xFF7A2F22))),
+              ),
               const SizedBox(width: 8),
-              Text(
-                l?.tr('team_detail_unavail_title') ?? 'Indisponibilités',
-                style: GoogleFonts.dmSans(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: const Color(0xFF78350F),
-                ),
+              Flexible(
+                child: Text(detail,
+                    textAlign: TextAlign.right,
+                    style: AppText.body(13,
+                        w: FontWeight.w600, c: AppColors.redFg)),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          if (offThisWeek.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                (l?.tr('team_detail_off_this_week') ??
-                        'Jours OFF cette semaine : {days}')
-                    .replaceAll('{days}', offThisWeek.join(', ')),
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: Color(0xFF78350F),
-                ),
-              ),
-            ),
-          if (todaySlots.isNotEmpty)
-            Text(
-              (l?.tr('team_detail_slots_today') ??
-                      'Créneaux bloqués aujourd\'hui : {slots}')
-                  .replaceAll('{slots}', todaySlots.join(', ')),
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: Color(0xFF78350F),
-              ),
-            ),
-        ],
+        );
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SectionLabel(l?.tr('team_detail_week_unavail_title') ??
+                'Indispos de la semaine'),
+            if (todaySlots.isNotEmpty)
+              row(l?.tr('clients_today') ?? "Aujourd'hui", todaySlots.join(', ')),
+            for (final d in offThisWeek)
+              row(DateFormat('EEE dd').format(d),
+                  l?.tr('team_detail_full_day') ?? 'Journée entière'),
+          ],
+        ),
       ),
     );
   }
@@ -951,69 +900,26 @@ class _TeamMemberDetailSheetState
     required String emptyLabel,
   }) {
     final visible = showAll ? items : items.take(3).toList();
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.secondary100),
-      ),
+    return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.dmSans(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.brand950,
-                  ),
-                ),
-              ),
-              if (items.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: AppColors.brand50,
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Text(
-                    '${items.length}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.brand700,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
+          SectionLabel(title, count: items.isNotEmpty ? items.length : null),
           if (items.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                emptyLabel,
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: AppColors.secondary500,
-                ),
-              ),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(emptyLabel, style: AppText.muted(13)),
             ),
           ...visible.map((a) => _appointmentRow(a, currency)),
           if (items.length > 3)
             Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: onToggleShowAll,
-                child: Text(showAll
+              alignment: AlignmentDirectional.centerStart,
+              child: LinkText(
+                showAll
                     ? (l?.tr('common_show_less') ?? 'Voir moins')
                     : (l?.tr('common_show_more') ?? 'Voir tout ({count})')
-                        .replaceAll('{count}', '${items.length}')),
+                        .replaceAll('{count}', '${items.length}'),
+                onTap: onToggleShowAll,
               ),
             ),
         ],
@@ -1022,59 +928,37 @@ class _TeamMemberDetailSheetState
   }
 
   Widget _appointmentRow(AppointmentModel a, String currency) {
-    final date = DateFormat('dd MMM yyyy · HH:mm').format(a.dateTime);
+    // `dateTime` is salon wall-clock stored as UTC — formatted as-is.
     final statusColor = switch (a.status) {
-      'completed' => const Color(0xFF15803D),
-      'cancelled' => const Color(0xFFB91C1C),
-      'no_show' => const Color(0xFFB91C1C),
-      _ => AppColors.brand700,
+      'completed' => AppColors.greenOk,
+      'cancelled' => AppColors.redFg,
+      'no_show' => AppColors.redFg,
+      _ => AppColors.green,
     };
     final clientLabel = (a.clientName?.isNotEmpty ?? false)
         ? a.clientName!
         : (a.clientPhone ?? '');
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
+    final time = DateFormat('HH:mm').format(a.dateTime);
+    return ListRow(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      leading: DateBox(
+        DateFormat('dd').format(a.dateTime),
+        DateFormat('MMM').format(a.dateTime),
+      ),
+      title: a.serviceName,
+      subtitle: '$time${clientLabel.isNotEmpty ? ' · $clientLabel' : ''}',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 6, height: 6,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: statusColor,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  a.serviceName,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.brand950,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  '$date${clientLabel.isNotEmpty ? '  ·  $clientLabel' : ''}',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.secondary500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
           Text(
             CurrencyHelper.format(a.price, currency),
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: AppColors.brand950,
-            ),
+            style: AppText.body(14, w: FontWeight.w700),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: statusColor),
           ),
         ],
       ),
@@ -1086,52 +970,26 @@ class _TeamMemberDetailSheetState
       children: [
         if (widget.onEdit != null)
           Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () {
+            child: SoftButton(
+              l?.tr('common_edit') ?? 'Modifier',
+              icon: Icons.edit_outlined,
+              onTap: () {
                 Navigator.pop(context);
                 widget.onEdit!();
               },
-              icon: const Icon(Icons.edit_outlined,
-                  size: 16, color: AppColors.brand950),
-              label: Text(
-                l?.tr('common_edit') ?? 'Modifier',
-                style: const TextStyle(
-                  color: AppColors.brand950,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                side: const BorderSide(color: AppColors.secondary200),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
             ),
           ),
         if (widget.onEdit != null && widget.onDelete != null)
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
         if (widget.onDelete != null)
           Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () {
+            child: DangerButton(
+              l?.tr('common_delete') ?? 'Supprimer',
+              icon: Icons.delete_outline_rounded,
+              onTap: () {
                 Navigator.pop(context);
                 widget.onDelete!();
               },
-              icon: const Icon(Icons.delete_outline_rounded,
-                  size: 16, color: Color(0xFFB91C1C)),
-              label: Text(
-                l?.tr('common_delete') ?? 'Supprimer',
-                style: const TextStyle(
-                  color: Color(0xFFB91C1C),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                side: const BorderSide(color: Color(0xFFFCA5A5)),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
             ),
           ),
       ],
@@ -1142,79 +1000,24 @@ class _TeamMemberDetailSheetState
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFFCA5A5)),
+        color: AppColors.redBg,
+        borderRadius: BorderRadius.circular(AppRadius.card),
       ),
       child: Column(
         children: [
-          const Icon(Icons.error_outline, color: Color(0xFFB91C1C)),
+          const Icon(Icons.error_outline, color: AppColors.redFg),
           const SizedBox(height: 8),
           Text(
             (l?.tr('team_detail_load_error') ??
                     'Erreur de chargement : {error}')
                 .replaceAll('{error}', _error ?? ''),
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: Color(0xFFB91C1C)),
+            style: AppText.body(12.5, c: AppColors.redFg),
           ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => _refresh(bypassCache: true),
-            child: Text(l?.tr('common_retry') ?? 'Réessayer'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.icon,
-    required this.label,
-    required this.value,
-    required this.iconColor,
-    required this.iconBg,
-  });
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color iconColor;
-  final Color iconBg;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.secondary100),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 32, height: 32,
-            decoration: BoxDecoration(
-                color: iconBg, borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, size: 18, color: iconColor),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: GoogleFonts.dmSans(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: AppColors.brand950,
-            ),
-          ),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11.5,
-              color: AppColors.secondary500,
-            ),
+          LinkText(
+            l?.tr('common_retry') ?? 'Réessayer',
+            color: AppColors.redFg,
+            onTap: () => _refresh(bypassCache: true),
           ),
         ],
       ),
