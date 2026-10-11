@@ -1647,5 +1647,7 @@
   "statistics_cancelled_no_show": "ملغاة + غياب",
   "menu_new_appointment": "موعد جديد",
   "menu_new_appointment_desc": "حجز لعميل",
-  "subscription.restore_desc": "اشتراك مدفوع مسبقاً على حساب Apple / Google هذا"
+  "subscription.restore_desc": "اشتراك مدفوع مسبقاً على حساب Apple / Google هذا",
+  "menu_services": "الخدمات",
+  "menu_stock": "المخزون"
 }

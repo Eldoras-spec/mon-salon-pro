@@ -4,14 +4,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 import '../models/user_model.dart';
 import '../providers/auth_providers.dart';
 import '../providers/owner_providers.dart';
 import '../providers/team_providers.dart';
 import '../utils/page_transitions.dart';
+import '../widgets/ds/ui.dart';
+import '../widgets/member_avatar.dart';
 import 'client_profile_screen.dart';
 import 'conversations_screen.dart';
 import 'gerant_conges_screen.dart';
+import 'notifications_screen.dart';
 import 'owner_appointments_screen.dart';
 import 'owner_finances_screen.dart';
 import 'owner_home_screen.dart';
@@ -33,6 +37,20 @@ class MainAppScaffold extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<MainAppScaffold> createState() => _MainAppScaffoldState();
+}
+
+/// One navigation destination, shared by the "+" quick actions (phone) and
+/// the sidebar (tablet) so both always expose the same screens per role.
+class _NavEntry {
+  final String key;
+  final IconData icon;
+  final String label;
+  final String? sub;
+  final Color bg;
+  final Color fg;
+  final Widget Function() screen;
+  const _NavEntry(this.key, this.icon, this.label, this.screen,
+      {this.sub, this.bg = AppColors.beige, this.fg = AppColors.greenDeep});
 }
 
 class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
@@ -58,72 +76,207 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   }
 
   // ═══════════════════════════════════════════════════════════════
-  // TABLET LAYOUT — Sidebar + Content
+  // DESTINATIONS
   // ═══════════════════════════════════════════════════════════════
 
-  List<_TabletNavItem> _tabletNavItems(bool isGerant) {
+  /// Secondary screens (phone "+" sheet). Gérant logged in with their own
+  /// code: conversations, inventory and shop orders are owner-only in the
+  /// rules (screens rendered empty / PERMISSION_DENIED), so they're hidden.
+  List<_NavEntry> _secondaryEntries(bool isGerant) {
     final l = AppLocalizations.of(context);
     final isCodeSession = ref.read(employeeSessionProvider).value != null;
     final currency = ref.read(ownerSalonProvider).value?.currency ?? 'MAD';
+    final uid = widget.userModel.id;
     return [
-      _TabletNavItem(Icons.grid_view_rounded, l?.tr('nav_home') ?? 'Accueil', const OwnerHomeScreen()),
-      _TabletNavItem(Icons.calendar_month_rounded, l?.tr('nav_appointments') ?? 'RDV', const OwnerAppointmentsScreen()),
-      _TabletNavItem(Icons.calendar_view_day_outlined, l?.tr('menu_agenda') ?? 'Agenda',
-          OwnerAgendaScreen(salonId: widget.userModel.id, currency: currency)),
-      if (!isGerant)
-        _TabletNavItem(Icons.store_rounded, l?.tr('nav_salon') ?? 'Salon', const OwnerSalonScreen()),
-      _TabletNavItem(Icons.content_cut_outlined, l?.tr('menu_manage_services') ?? 'Services', const OwnerServicesScreen()),
+      _NavEntry('agenda', Icons.calendar_month_outlined, l?.tr('menu_agenda') ?? 'Agenda',
+          () => OwnerAgendaScreen(salonId: uid, currency: currency),
+          sub: l?.tr('menu_team_planning') ?? 'Planning de l\'équipe',
+          bg: AppColors.greenLight, fg: AppColors.greenOk),
+      _NavEntry('services', Icons.content_cut, l?.tr('menu_manage_services') ?? 'Gérer les services',
+          () => const OwnerServicesScreen(),
+          sub: l?.tr('menu_manage_services_desc') ?? 'Ajouter ou modifier vos services',
+          bg: AppColors.goldBg, fg: AppColors.goldFg),
       if (!isCodeSession)
-      _TabletNavItem(Icons.chat_outlined, l?.tr('menu_messages') ?? 'Messages',
-          ConversationsScreen(currentUserId: widget.userModel.id, isClient: false, salonId: widget.userModel.id)),
-      _TabletNavItem(Icons.account_balance_wallet_outlined, l?.tr('menu_finances') ?? 'Finances', const OwnerFinancesScreen()),
-      _TabletNavItem(Icons.local_offer_outlined, l?.tr('menu_promotions') ?? 'Promotions', const OwnerPromotionsScreen()),
+        _NavEntry('messages', Icons.chat_bubble_outline, l?.tr('menu_messages') ?? 'Messages',
+            () => ConversationsScreen(currentUserId: uid, isClient: false, salonId: uid),
+            sub: l?.tr('menu_messages_desc') ?? 'Conversations avec les clients',
+            bg: AppColors.blueBg, fg: AppColors.blueFg),
       if (!isCodeSession)
-      _TabletNavItem(Icons.storefront_outlined, l?.tr('menu_boutique') ?? 'Boutique', const OwnerBoutiqueScreen()),
+        _NavEntry('stock', Icons.inventory_2_outlined, l?.tr('menu_inventory') ?? 'Stock & Produits',
+            () => const OwnerInventoryScreen(),
+            sub: l?.tr('menu_inventory_desc') ?? 'Gérez vos produits et consommables'),
+      _NavEntry('finances', Icons.payments_outlined, l?.tr('menu_finances') ?? 'Finances',
+          () => const OwnerFinancesScreen(),
+          sub: l?.tr('menu_finances_desc') ?? 'Charges, revenus et bénéfice net',
+          bg: AppColors.greenLight, fg: AppColors.greenOk),
+      // Promotions — visible to owner AND gérant (gérant needs it to
+      // validate Google review rewards).
+      _NavEntry('promos', Icons.sell_outlined, l?.tr('menu_promotions') ?? 'Offres & Promotions',
+          () => const OwnerPromotionsScreen(),
+          sub: l?.tr('menu_promotions_desc') ?? 'Réductions, codes promo et offres spéciales',
+          bg: AppColors.orangeBg, fg: AppColors.orangeFg),
       if (!isCodeSession)
-      _TabletNavItem(Icons.inventory_2_outlined, l?.tr('menu_inventory') ?? 'Stock', const OwnerInventoryScreen()),
+        _NavEntry('boutique', Icons.shopping_bag_outlined, l?.tr('menu_boutique') ?? 'Boutique',
+            () => const OwnerBoutiqueScreen(),
+            sub: l?.tr('menu_boutique_desc') ?? 'Produits, commandes et livraisons',
+            bg: AppColors.goldBg, fg: AppColors.goldFg),
       if (!isGerant)
-        _TabletNavItem(Icons.groups_outlined, l?.tr('menu_team') ?? 'Équipe', const OwnerTeamScreen()),
-      _TabletNavItem(Icons.people_outline, l?.tr('menu_clients') ?? 'Clients', const OwnerClientsScreen()),
-      _TabletNavItem(Icons.bar_chart_rounded, l?.tr('menu_statistics') ?? 'Stats', const OwnerStatisticsScreen()),
-      // "Mon abonnement" — owner only (gérant can't manage the salon's
-      // plan from the drawer either, so we mirror that gate here).
+        _NavEntry('team', Icons.groups_outlined, l?.tr('menu_team') ?? 'Mon Équipe',
+            () => const OwnerTeamScreen(),
+            sub: l?.tr('menu_team_desc') ?? 'Membres, rôles et disponibilités',
+            bg: AppColors.blueBg, fg: AppColors.blueFg),
+      _NavEntry('clients', Icons.favorite_outline, l?.tr('menu_clients') ?? 'Mes clients',
+          () => const OwnerClientsScreen(),
+          sub: l?.tr('menu_clients_desc') ?? 'Historique, contacts et fidélité',
+          bg: AppColors.redBg, fg: AppColors.redFg),
+      _NavEntry('stats', Icons.bar_chart_rounded, l?.tr('menu_statistics') ?? 'Statistiques',
+          () => const OwnerStatisticsScreen(),
+          sub: l?.tr('menu_statistics_desc') ?? 'Analyses détaillées et performances',
+          bg: AppColors.greenLight, fg: AppColors.greenOk),
+      // Subscription + card payments — owner only: a gérant can't change
+      // the salon's plan or payout account.
       if (!isGerant)
-        _TabletNavItem(Icons.credit_card_rounded, l?.tr('menu_subscription') ?? 'Abonnement', const OwnerSubscriptionScreen()),
-      if (isGerant)
-        _TabletNavItem(Icons.event_busy_rounded, l?.tr('nav_unavailability') ?? 'Indispo', const GerantCongesScreen()),
-      _TabletNavItem(Icons.person_rounded, l?.tr('nav_profile') ?? 'Profil', const ClientProfileScreen()),
+        _NavEntry('subscription', Icons.workspace_premium_outlined,
+            l?.tr('menu_subscription') ?? 'Mon abonnement',
+            () => const OwnerSubscriptionScreen(),
+            sub: l?.tr('menu_subscription_desc') ?? 'Plan et essai',
+            bg: AppColors.goldBg, fg: AppColors.goldFg),
+      if (!isGerant)
+        _NavEntry('cards', Icons.credit_card, l?.tr('menu_card_payments') ?? 'Paiements par carte',
+            () => const OwnerStripeConnectScreen(),
+            sub: l?.tr('menu_card_payments_desc') ?? 'Configurer les paiements par carte',
+            bg: AppColors.blueBg, fg: AppColors.blueFg),
     ];
   }
 
+  /// Tablet sidebar: the phone tabs + every secondary screen, in the
+  /// mockup's order.
+  List<_NavEntry> _sidebarEntries(bool isGerant) {
+    final l = AppLocalizations.of(context);
+    final byKey = {for (final e in _secondaryEntries(isGerant)) e.key: e};
+    _NavEntry? s(String key, String label) {
+      final e = byKey[key];
+      return e == null ? null : _NavEntry(e.key, e.icon, label, e.screen);
+    }
+
+    return [
+      _NavEntry('home', Icons.home_outlined, l?.tr('nav_home') ?? 'Accueil', () => const OwnerHomeScreen()),
+      _NavEntry('rdv', Icons.schedule, l?.tr('nav_appointments') ?? 'Rendez-vous', () => const OwnerAppointmentsScreen()),
+      s('agenda', l?.tr('menu_agenda') ?? 'Agenda'),
+      if (!isGerant)
+        _NavEntry('salon', Icons.storefront_outlined, l?.tr('nav_salon') ?? 'Salon', () => const OwnerSalonScreen()),
+      s('services', l?.tr('menu_services') ?? 'Services'),
+      s('messages', l?.tr('menu_messages') ?? 'Messages'),
+      s('finances', l?.tr('menu_finances') ?? 'Finances'),
+      s('promos', l?.tr('menu_promotions') ?? 'Promotions'),
+      s('boutique', l?.tr('menu_boutique') ?? 'Boutique'),
+      s('stock', l?.tr('menu_stock') ?? 'Stock'),
+      s('team', l?.tr('menu_team') ?? 'Équipe'),
+      if (isGerant)
+        _NavEntry('indispo', Icons.event_busy_outlined, l?.tr('nav_unavailability') ?? 'Indisponibilités',
+            () => const GerantCongesScreen()),
+      s('clients', l?.tr('menu_clients') ?? 'Clients'),
+      s('stats', l?.tr('menu_statistics') ?? 'Statistiques'),
+      s('cards', l?.tr('menu_card_payments') ?? 'Paiements par carte'),
+      s('subscription', l?.tr('menu_subscription') ?? 'Abonnement'),
+      _NavEntry('profile', Icons.person_outline, l?.tr('nav_profile') ?? 'Profil', () => const ClientProfileScreen()),
+    ].whereType<_NavEntry>().toList();
+  }
+
+  void _openNewAppointment(NavigatorState navigator) {
+    final salon = ref.read(ownerSalonProvider).value;
+    if (salon == null) return;
+    final team = ref.read(ownerTeamProvider).value ?? [];
+    showModalBottomSheet(
+      context: navigator.context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (sheetCtx) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(sheetCtx).size.height * 0.9,
+        ),
+        child: OwnerAddAppointmentSheet(
+          salon: salon,
+          teamMembers: team,
+          onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
+        ),
+      ),
+    );
+  }
+
+  /// Avatar tap = profile switcher (shared device). A code-logged
+  /// employee has no other profile.
+  VoidCallback? _switchProfileAction() {
+    if (ref.watch(employeeSessionProvider).value != null) return null;
+    return () {
+      ref.read(activeTeamMemberProvider.notifier).state = null;
+      ref.read(profileSelectedProvider.notifier).state = false;
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  // TABLET LAYOUT — Sidebar + Content
+  // ═══════════════════════════════════════════════════════════════
+
   Widget _buildTabletLayout(bool isGerant) {
-    final items = _tabletNavItems(isGerant);
+    final l = AppLocalizations.of(context);
+    final items = _sidebarEntries(isGerant);
     if (_currentIndex >= items.length) _currentIndex = 0;
+    final activeMember = ref.watch(activeTeamMemberProvider);
+    final name = activeMember?.name ?? widget.userModel.fullName;
+    final roleLabel = activeMember == null
+        ? (l?.tr('selector_owner') ?? 'Propriétaire')
+        : activeMember.role == 'gerant'
+            ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
+            : (l?.tr('team_role_member') ?? 'Employé(e)');
+    final unread = ref.watch(unreadNotificationsCountProvider).value ?? 0;
+    final switchProfile = _switchProfileAction();
+    const sideBorder = BorderSide(color: Color(0xFFECE7DE));
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
+      backgroundColor: AppColors.cream,
       body: Row(
         children: [
           // ── Sidebar ──
           Container(
             width: 220,
-            decoration: BoxDecoration(
+            decoration: const BoxDecoration(
               color: Colors.white,
-              border: Border(right: BorderSide(color: AppColors.secondary100)),
+              border: Border(right: sideBorder),
             ),
             child: SafeArea(
+              right: false,
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
-                    child: Text('Mon Salon',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.brand950),
-                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+                    child: Column(children: [
+                      Row(children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppColors.greenDark,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text('M', style: AppText.display(17, c: AppColors.cream)),
+                        ),
+                        const SizedBox(width: 10),
+                        Text('Mon Salon', style: AppText.display(19)),
+                      ]),
+                      const SizedBox(height: 14),
+                      PrimaryButton(
+                        l?.tr('menu_new_appointment') ?? 'Nouveau rendez-vous',
+                        icon: Icons.add_rounded,
+                        height: 46,
+                        onTap: () => _openNewAppointment(Navigator.of(context)),
+                      ),
+                    ]),
                   ),
-                  // Nav items
                   Expanded(
                     child: ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       itemCount: items.length,
                       itemBuilder: (_, i) {
                         final item = items[i];
@@ -131,30 +284,28 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 2),
                           child: Material(
-                            color: selected ? AppColors.brand50 : Colors.transparent,
-                            borderRadius: BorderRadius.circular(10),
+                            color: selected ? AppColors.greenLight : Colors.transparent,
+                            borderRadius: BorderRadius.circular(14),
                             child: InkWell(
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(14),
                               onTap: () => setState(() => _currentIndex = i),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                                child: Row(
-                                  children: [
-                                    Icon(item.icon, size: 20,
-                                      color: selected ? AppColors.brand600 : AppColors.secondary400),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(item.label,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                                          color: selected ? AppColors.brand600 : AppColors.secondary600,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
+                              child: SizedBox(
+                                height: 44,
+                                child: Row(children: [
+                                  const SizedBox(width: 12),
+                                  Icon(item.icon, size: 19,
+                                      color: selected ? AppColors.greenOk : AppColors.textMuted),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      item.label,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppText.body(13.5,
+                                          w: selected ? FontWeight.w800 : FontWeight.w600,
+                                          c: selected ? AppColors.greenDark : AppColors.greenDeep),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ]),
                               ),
                             ),
                           ),
@@ -162,19 +313,62 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
                       },
                     ),
                   ),
+                  // ── Active profile + notifications ──
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                    decoration: const BoxDecoration(border: Border(top: sideBorder)),
+                    child: Row(children: [
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: switchProfile,
+                          child: Row(children: [
+                            MemberAvatar(
+                              name: name,
+                              photoUrl: activeMember?.photoUrl ?? widget.userModel.profileImageUrl,
+                              radius: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppText.body(13.5, w: FontWeight.w700)),
+                                  Text(roleLabel, style: AppText.muted(11.5)),
+                                ],
+                              ),
+                            ),
+                          ]),
+                        ),
+                      ),
+                      RoundIconButton(
+                        icon: Icons.notifications_none_rounded,
+                        bg: AppColors.cream,
+                        size: 44,
+                        badge: unread,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => const NotificationsScreen()),
+                        ),
+                      ),
+                    ]),
+                  ),
                 ],
               ),
             ),
           ),
           // ── Content ──
-          Expanded(child: items[_currentIndex].screen),
+          Expanded(child: items[_currentIndex].screen()),
         ],
       ),
     );
   }
 
   // ═══════════════════════════════════════════════════════════════
-  // MOBILE LAYOUT — Bottom bar + FAB (unchanged)
+  // MOBILE LAYOUT — Bottom bar + "+" quick actions
   // ═══════════════════════════════════════════════════════════════
 
   static const List<Widget> _ownerScreens = [
@@ -196,7 +390,7 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     final mobileIndex = _currentIndex < screens.length ? _currentIndex : 0;
 
     return Scaffold(
-      backgroundColor: AppColors.secondary50,
+      backgroundColor: AppColors.cream,
       body: screens[mobileIndex],
       bottomNavigationBar: _buildBottomNav(isGerant),
       floatingActionButton: _buildOwnerFAB(),
@@ -204,24 +398,23 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     );
   }
 
-  void _onTabTapped(int index) {
-    setState(() => _currentIndex = index);
-  }
-
   Widget _buildOwnerFAB() {
-    return FloatingActionButton(
-      onPressed: _showOwnerMenu,
-      backgroundColor: AppColors.brand900,
-      shape: const CircleBorder(
-        side: BorderSide(color: Colors.white, width: 4),
+    return Container(
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [BoxShadow(color: Color(0x522E3A28), blurRadius: 20, offset: Offset(0, 8))],
       ),
-      child: const Icon(Icons.add, color: Colors.white),
+      child: FloatingActionButton(
+        onPressed: _showOwnerMenu,
+        elevation: 0,
+        backgroundColor: AppColors.greenDark,
+        shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 4)),
+        child: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
+      ),
     );
   }
 
   void _showOwnerMenu() {
-    final activeMember = ref.read(activeTeamMemberProvider);
-    final isGerant = activeMember?.role == 'gerant';
     final l = AppLocalizations.of(context);
     // Capture the NavigatorState once. The onTap closures below run after
     // the user lands back here from another screen (e.g. Mon Abonnement
@@ -230,279 +423,121 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     // throws "widget unmounted". `navigator` doesn't depend on the State
     // staying mounted — the NavigatorState lives at the MaterialApp root.
     final navigator = Navigator.of(context);
-    // Gérant logged in with their own code: conversations, inventory and
-    // shop orders are owner-only in the rules (screens rendered empty /
-    // PERMISSION_DENIED), so hide them instead of showing dead ends.
-    final isCodeSession = ref.read(employeeSessionProvider).value != null;
+    final isGerant = ref.read(activeTeamMemberProvider)?.role == 'gerant';
+    final items = _secondaryEntries(isGerant);
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.75,
-        minChildSize: 0.4,
-        maxChildSize: 0.9,
-        expand: false,
-        builder: (_, scrollController) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36, height: 4,
-                margin: const EdgeInsets.symmetric(vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.secondary200,
-                  borderRadius: BorderRadius.circular(2),
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (ctx) => FractionallySizedBox(
+        heightFactor: .88,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Column(children: [
+              Row(children: [
+                Expanded(
+                  child: Text(l?.tr('menu_quick_actions') ?? 'Actions rapides',
+                      style: AppText.title(24)),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    l?.tr('menu_quick_actions') ?? 'Actions rapides',
-                    style: TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold,
-                      color: AppColors.brand950, fontFamily: 'DmSans',
-                    ),
-                  ),
+                RoundIconButton(
+                  icon: Icons.close_rounded,
+                  bg: AppColors.beige,
+                  size: 40,
+                  onTap: () => navigator.pop(),
                 ),
+              ]),
+              const SizedBox(height: 12),
+              // "+" = create first: the most frequent action.
+              PrimaryButton(
+                l?.tr('menu_new_appointment') ?? 'Nouveau rendez-vous',
+                icon: Icons.add_rounded,
+                onTap: () {
+                  navigator.pop();
+                  _openNewAppointment(navigator);
+                },
               ),
-              const Divider(height: 1),
-              Expanded(
-                child: ListView(
-                  controller: scrollController,
-                  padding: EdgeInsets.zero,
-                  children: [
-                    // "+" = create first: the most frequent action. The old
-                    // "Rendez-vous" entry only duplicated the RDV tab.
-                    _buildMenuTile(
-                      icon: Icons.add_circle_outline_rounded,
-                      iconBg: AppColors.brand600, iconColor: Colors.white,
-                      label: l?.tr('menu_new_appointment') ?? 'Nouveau rendez-vous',
-                      sub: l?.tr('menu_new_appointment_desc') ?? 'Réserver pour un client',
-                      onTap: () {
-                        navigator.pop();
-                        final salon = ref.read(ownerSalonProvider).value;
-                        if (salon == null) return;
-                        final team = ref.read(ownerTeamProvider).value ?? [];
-                        showModalBottomSheet(
-                          context: navigator.context,
-                          isScrollControlled: true,
-                          backgroundColor: Colors.white,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                          ),
-                          builder: (sheetCtx) => ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: MediaQuery.of(sheetCtx).size.height * 0.9,
-                            ),
-                            child: OwnerAddAppointmentSheet(
-                              salon: salon,
-                              teamMembers: team,
-                              onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    _buildMenuTile(
-                      icon: Icons.calendar_view_day_outlined,
-                      iconBg: AppColors.brand50, iconColor: AppColors.brand600,
-                      label: l?.tr('menu_agenda') ?? 'Agenda',
-                      sub: l?.tr('menu_team_planning') ?? 'Planning de l\'équipe',
-                      onTap: () {
-                        navigator.pop();
-                        navigator.pushSlide(
-                          OwnerAgendaScreen(salonId: widget.userModel.id, currency: ref.read(ownerSalonProvider).value?.currency ?? 'MAD'),
-                        );
-                      },
-                    ),
-                    _buildMenuTile(
-                      icon: Icons.content_cut_outlined,
-                      iconBg: const Color(0xFFF0FDF4), iconColor: const Color(0xFF16A34A),
-                      label: l?.tr('menu_manage_services') ?? 'Gérer les services',
-                      sub: l?.tr('menu_manage_services_desc') ?? 'Ajouter ou modifier vos services',
-                      onTap: () {
-                        navigator.pop();
-                        navigator.push(MaterialPageRoute(builder: (_) => const OwnerServicesScreen()));
-                      },
-                    ),
-                    Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Divider(height: 1, color: AppColors.secondary100)),
-                    if (!isCodeSession)
-                    _buildMenuTile(
-                      icon: Icons.chat_outlined,
-                      iconBg: AppColors.brand50, iconColor: AppColors.brand600,
-                      label: l?.tr('menu_messages') ?? 'Messages',
-                      sub: l?.tr('menu_messages_desc') ?? 'Conversations avec les clients',
-                      onTap: () {
-                        navigator.pop();
-                        navigator.push(MaterialPageRoute(builder: (_) => ConversationsScreen(currentUserId: widget.userModel.id, isClient: false, salonId: widget.userModel.id)));
-                      },
-                    ),
-                    if (!isCodeSession)
-                    _buildMenuTile(
-                      icon: Icons.inventory_2_outlined,
-                      iconBg: const Color(0xFFFFF7ED), iconColor: const Color(0xFFEA580C),
-                      label: l?.tr('menu_inventory') ?? 'Stock & Produits',
-                      sub: l?.tr('menu_inventory_desc') ?? 'Gérez vos produits et consommables',
-                      onTap: () { navigator.pop(); navigator.pushSlide(const OwnerInventoryScreen()); },
-                    ),
-                    _buildMenuTile(
-                      icon: Icons.account_balance_wallet_outlined,
-                      iconBg: const Color(0xFFF0FDF4), iconColor: const Color(0xFF059669),
-                      label: l?.tr('menu_finances') ?? 'Finances',
-                      sub: l?.tr('menu_finances_desc') ?? 'Charges, revenus et bénéfice net',
-                      onTap: () { navigator.pop(); navigator.pushSlide(const OwnerFinancesScreen()); },
-                    ),
-                    // Promotions — visible to owner AND gerant (gerant needs
-                    // it to validate Google review rewards).
-                    _buildMenuTile(
-                      icon: Icons.local_offer_outlined,
-                      iconBg: const Color(0xFFFDF4FF), iconColor: const Color(0xFF9333EA),
-                      label: l?.tr('menu_promotions') ?? 'Offres & Promotions',
-                      sub: l?.tr('menu_promotions_desc') ?? 'Réductions, codes promo et offres spéciales',
-                      onTap: () { navigator.pop(); navigator.pushSlide(const OwnerPromotionsScreen()); },
-                    ),
-                    if (!isCodeSession)
-                    _buildMenuTile(
-                      icon: Icons.storefront_outlined,
-                      iconBg: const Color(0xFFFFF7ED), iconColor: const Color(0xFFEA580C),
-                      label: l?.tr('menu_boutique') ?? 'Boutique',
-                      sub: l?.tr('menu_boutique_desc') ?? 'Produits, commandes et livraisons',
-                      onTap: () { navigator.pop(); navigator.pushSlide(const OwnerBoutiqueScreen()); },
-                    ),
-                    if (!isGerant)
-                      _buildMenuTile(
-                        icon: Icons.groups_outlined,
-                        iconBg: const Color(0xFFEFF6FF), iconColor: const Color(0xFF2563EB),
-                        label: l?.tr('menu_team') ?? 'Mon Équipe',
-                        sub: l?.tr('menu_team_desc') ?? 'Membres, rôles et disponibilités',
-                        onTap: () { navigator.pop(); navigator.pushSlide(const OwnerTeamScreen()); },
-                      ),
-                    _buildMenuTile(
-                      icon: Icons.people_outline,
-                      iconBg: const Color(0xFFFFF1F2), iconColor: const Color(0xFFE11D48),
-                      label: l?.tr('menu_clients') ?? 'Mes clients',
-                      sub: l?.tr('menu_clients_desc') ?? 'Historique, contacts et fidélité',
-                      onTap: () { navigator.pop(); navigator.pushSlide(const OwnerClientsScreen()); },
-                    ),
-                    _buildMenuTile(
-                      icon: Icons.bar_chart_rounded,
-                      iconBg: const Color(0xFFF0F9FF), iconColor: const Color(0xFF0284C7),
-                      label: l?.tr('menu_statistics') ?? 'Statistiques',
-                      sub: l?.tr('menu_statistics_desc') ?? 'Analyses détaillées et performances',
-                      onTap: () { navigator.pop(); navigator.pushSlide(const OwnerStatisticsScreen()); },
-                    ),
-                    // Subscription management — owner only (not gérant);
-                    // gérant shouldn't be able to change the salon's plan.
-                    if (!isGerant)
-                      _buildMenuTile(
-                        icon: Icons.credit_card_rounded,
-                        iconBg: const Color(0xFFEDE9FE),
-                        iconColor: const Color(0xFF7C3AED),
-                        label: l?.tr('menu_subscription') ?? 'Mon abonnement',
-                        sub: l?.tr('menu_subscription_desc') ??
-                            'Plan et essai',
-                        onTap: () {
-                          navigator.pop();
-                          navigator.pushSlide(
-                              const OwnerSubscriptionScreen());
-                        },
-                      ),
-                    if (!isGerant)
-                      _buildMenuTile(
-                        icon: Icons.point_of_sale_outlined,
-                        iconBg: const Color(0xFFF0FDF4),
-                        iconColor: const Color(0xFF16A34A),
-                        label: l?.tr('menu_card_payments') ?? 'Paiements par carte',
-                        sub: l?.tr('menu_card_payments_desc') ?? 'Configurer les paiements par carte',
-                        onTap: () {
-                          navigator.pop();
-                          navigator.pushSlide(const OwnerStripeConnectScreen());
-                        },
-                      ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ),
-            ],
+            ]),
           ),
-        ),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 40),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.divider),
+              itemBuilder: (_, i) {
+                final it = items[i];
+                return ListRow(
+                  leading: IconTile(it.icon, bg: it.bg, fg: it.fg, size: 40, radius: 13),
+                  title: it.label,
+                  subtitle: it.sub,
+                  chevron: true,
+                  onTap: () {
+                    navigator.pop();
+                    navigator.pushSlide(it.screen());
+                  },
+                );
+              },
+            ),
+          ),
+        ]),
       ),
-    );
-  }
-
-  Widget _buildMenuTile({
-    required IconData icon, required Color iconBg, required Color iconColor,
-    required String label, required String sub, required VoidCallback onTap,
-  }) {
-    return ListTile(
-      onTap: onTap,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-      leading: Container(
-        width: 42, height: 42,
-        decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(12)),
-        child: Icon(icon, color: iconColor, size: 20),
-      ),
-      title: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: AppColors.brand950)),
-      subtitle: Text(sub, style: const TextStyle(fontSize: 12, color: AppColors.secondary400)),
-      trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.secondary300, size: 20),
     );
   }
 
   Widget _buildBottomNav(bool isGerant) {
     final l = AppLocalizations.of(context);
     return BottomAppBar(
-      color: Colors.white, elevation: 20, shadowColor: Colors.black12,
-      shape: const CircularNotchedRectangle(), notchMargin: 8.0,
-      child: SizedBox(
-        height: 60,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            _buildNavItem(Icons.grid_view_rounded, l?.tr('nav_home') ?? 'Accueil', 0),
-            _buildNavItem(Icons.calendar_month_rounded, l?.tr('nav_appointments') ?? 'RDV', 1),
-            const SizedBox(width: 48),
-            isGerant
-                ? _buildNavItem(Icons.event_busy_rounded, l?.tr('nav_unavailability') ?? 'Indispo', 2)
-                : _buildNavItem(Icons.store_rounded, l?.tr('nav_salon') ?? 'Salon', 2),
-            _buildNavItem(Icons.person_rounded, l?.tr('nav_profile') ?? 'Profil', 3),
-          ],
-        ),
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 12,
+      shadowColor: const Color(0x332E3A28),
+      shape: const CircularNotchedRectangle(),
+      notchMargin: 8.0,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      height: 68,
+      child: Row(
+        children: [
+          _buildNavItem(Icons.home_outlined, l?.tr('nav_home') ?? 'Accueil', 0),
+          _buildNavItem(Icons.calendar_today_outlined, l?.tr('nav_appointments') ?? 'RDV', 1),
+          const SizedBox(width: 84),
+          isGerant
+              ? _buildNavItem(Icons.event_busy_outlined, l?.tr('nav_unavailability') ?? 'Indispo', 2)
+              : _buildNavItem(Icons.storefront_outlined, l?.tr('nav_salon') ?? 'Salon', 2),
+          _buildNavItem(Icons.person_outline, l?.tr('nav_profile') ?? 'Profil', 3),
+        ],
       ),
     );
   }
 
   Widget _buildNavItem(IconData icon, String label, int index) {
-    final isSelected = _currentIndex == index;
-    final color = isSelected ? AppColors.brand600 : AppColors.secondary400;
-    return InkWell(
-      onTap: () => _onTabTapped(index),
-      child: Column(
-        mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: isSelected ? AppColors.brand50 : Colors.transparent, shape: BoxShape.circle,
+    final selected = _currentIndex == index;
+    final color = selected ? AppColors.green : AppColors.textMuted;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _currentIndex = index),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: 56,
+              height: 32,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.green.withValues(alpha: .14) : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(icon, size: 22, color: color),
             ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          Text(label, style: TextStyle(fontSize: 10, fontWeight: isSelected ? FontWeight.bold : FontWeight.normal, color: color)),
-        ],
+            const SizedBox(height: 4),
+            Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(11, w: selected ? FontWeight.w700 : FontWeight.w600, c: color)),
+          ],
+        ),
       ),
     );
   }
-}
-
-class _TabletNavItem {
-  final IconData icon;
-  final String label;
-  final Widget screen;
-  const _TabletNavItem(this.icon, this.label, this.screen);
 }

@@ -1647,5 +1647,7 @@
   "statistics_cancelled_no_show": "Cancelled + no-shows",
   "menu_new_appointment": "New appointment",
   "menu_new_appointment_desc": "Book for a client",
-  "subscription.restore_desc": "Subscription already paid on this Apple / Google account"
+  "subscription.restore_desc": "Subscription already paid on this Apple / Google account",
+  "menu_services": "Services",
+  "menu_stock": "Stock"
 }

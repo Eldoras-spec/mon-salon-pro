@@ -1647,5 +1647,7 @@
   "statistics_cancelled_no_show": "Canceladas + ausentes",
   "menu_new_appointment": "Nueva cita",
   "menu_new_appointment_desc": "Reservar para un cliente",
-  "subscription.restore_desc": "Suscripción ya pagada en esta cuenta Apple / Google"
+  "subscription.restore_desc": "Suscripción ya pagada en esta cuenta Apple / Google",
+  "menu_services": "Servicios",
+  "menu_stock": "Inventario"
 }
