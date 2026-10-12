@@ -1822,5 +1822,6 @@
   "zayna_share": "Partager",
   "zayna_rdv_by_zayna_one": "1 RDV pris par Zayna",
   "zayna_rdv_by_zayna_many": "{n} RDV pris par Zayna",
-  "zayna_renewal_on": "Renouvellement le {date}"
+  "zayna_renewal_on": "Renouvellement le {date}",
+  "finances_trend_title": "Revenus vs charges"
 }

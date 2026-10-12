@@ -1822,5 +1822,6 @@
   "zayna_share": "Compartir",
   "zayna_rdv_by_zayna_one": "1 cita reservada por Zayna",
   "zayna_rdv_by_zayna_many": "{n} citas reservadas por Zayna",
-  "zayna_renewal_on": "Se renueva el {date}"
+  "zayna_renewal_on": "Se renueva el {date}",
+  "finances_trend_title": "Ingresos vs gastos"
 }

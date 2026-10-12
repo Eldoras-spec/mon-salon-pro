@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -464,8 +465,8 @@ class _HomeHeader extends ConsumerWidget {
             ),
             if (!tablet) ...[
               // Notifications bell with unread badge
-              RoundIconButton(
-                icon: Icons.notifications_none_rounded,
+              _HeaderIconButton(
+                icon: CupertinoIcons.bell,
                 badge:
                     ref.watch(unreadNotificationsCountProvider).valueOrNull ??
                     0,
@@ -481,8 +482,8 @@ class _HomeHeader extends ConsumerWidget {
               // Messages shortcut with unread badge (not for code sessions)
               if (!codeSession) ...[
                 const SizedBox(width: 8),
-                RoundIconButton(
-                  icon: Icons.chat_bubble_outline_rounded,
+                _HeaderIconButton(
+                  icon: CupertinoIcons.chat_bubble,
                   badge:
                       ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0,
                   onTap: () {
@@ -2008,6 +2009,52 @@ class _TeamCapDeactivatedBanner extends StatelessWidget {
       titleColor: const Color(0xFF6E2A1F),
       bodyColor: const Color(0xFF7F3A2E),
       accent: AppColors.redFg,
+    );
+  }
+}
+
+
+/// Home header round button (mockup): white 40 px circle, thin icon, small
+/// red count badge on the top-right corner.
+class _HeaderIconButton extends StatelessWidget {
+  const _HeaderIconButton({required this.icon, required this.badge, required this.onTap});
+  final IconData icon;
+  final int badge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            boxShadow: [BoxShadow(color: Color(0x0F2E3A28), blurRadius: 10, offset: Offset(0, 3))],
+          ),
+          child: Icon(icon, size: 19, color: AppColors.greenDeep),
+        ),
+        if (badge > 0)
+          Positioned(
+            top: -2,
+            right: -2,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 16),
+              height: 16,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.redDot,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(badge > 99 ? '99+' : '$badge',
+                  style: AppText.body(9.5, w: FontWeight.w800, c: Colors.white)),
+            ),
+          ),
+      ]),
     );
   }
 }

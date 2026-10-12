@@ -1822,5 +1822,6 @@
   "zayna_share": "مشاركة",
   "zayna_rdv_by_zayna_one": "موعد واحد حجزته زينة",
   "zayna_rdv_by_zayna_many": "{n} مواعيد حجزتها زينة",
-  "zayna_renewal_on": "يتجدد في {date}"
+  "zayna_renewal_on": "يتجدد في {date}",
+  "finances_trend_title": "الإيرادات مقابل المصاريف"
 }

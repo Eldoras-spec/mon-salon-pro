@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../models/charge_model.dart';
 import '../providers/owner_providers.dart';
@@ -29,6 +30,25 @@ final _financeRevenueProvider =
 final _financeChargesProvider = StreamProvider.autoDispose
     .family<List<ChargeModel>, _MonthKey>((ref, k) {
   return _db.getCharges(k.$1, k.$3, k.$2);
+});
+
+// Revenue vs charges for the 6 months ending at the selected month (oldest
+// first): one sum() aggregate + one charges query per month, one-shot.
+final _financeTrendProvider = FutureProvider.autoDispose
+    .family<List<(int year, int month, double revenue, double charges)>, _MonthKey>(
+        (ref, k) async {
+  final months = [
+    for (var i = 5; i >= 0; i--) DateTime(k.$2, k.$3 - i),
+  ];
+  return Future.wait(months.map((m) async {
+    final results = await Future.wait([
+      _db.getMonthlyRevenue(k.$1, m.year, m.month),
+      _db.getCharges(k.$1, m.month, m.year).first,
+    ]);
+    final charges = (results[1] as List<ChargeModel>)
+        .fold<double>(0, (acc, c) => acc + c.amount);
+    return (m.year, m.month, results[0] as double, charges);
+  }));
 });
 
 // Stored charge types are French keys ('Loyer'…) → icon + semantic tone.
@@ -202,6 +222,10 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
                     .replaceAll('{pct}',
                         (profit / revenue * 100).toStringAsFixed(0))
                 : null,
+          ),
+          const SizedBox(height: 12),
+          _RevenueChargesChart(
+            data: ref.watch(_financeTrendProvider(key)).valueOrNull,
           ),
           const SizedBox(height: 20),
           SectionLabel(l?.tr('finances_pnl_title') ?? 'Compte de résultat'),
@@ -782,4 +806,82 @@ String _chargeSubtitle(BuildContext context, ChargeModel c) {
       ? (l?.tr(catKeys[c.category]!) ?? c.category)
       : c.category;
   return '$type · $cat';
+}
+
+/// "Revenus vs charges": paired bars for the last 6 months, the selected
+/// month (last pair) highlighted.
+class _RevenueChargesChart extends StatelessWidget {
+  const _RevenueChargesChart({required this.data});
+  final List<(int year, int month, double revenue, double charges)>? data;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).languageCode;
+    final rows = data;
+    final maxV = rows == null
+        ? 0.0
+        : rows.fold<double>(0, (m, r) => [m, r.$3, r.$4].reduce((a, b) => a > b ? a : b));
+    const barH = 92.0;
+
+    Widget legend(Color c, String t) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Text(t, style: AppText.muted(12)),
+        ]);
+
+    Widget bar(double v, Color c) => Container(
+          width: 12,
+          height: maxV <= 0 ? 4 : (v / maxV * barH).clamp(4, barH).toDouble(),
+          decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(6)),
+        );
+
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: Text(l?.tr('finances_trend_title') ?? 'Revenus vs charges',
+                style: AppText.body(15, w: FontWeight.w700)),
+          ),
+          legend(AppColors.greenBar, l?.tr('finances_revenue') ?? 'Revenus'),
+          const SizedBox(width: 12),
+          legend(const Color(0xFFD9CDB8), l?.tr('finances_charges') ?? 'Charges'),
+        ]),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: barH + 26,
+          child: rows == null
+              ? const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (var i = 0; i < rows.length; i++)
+                      Expanded(
+                        child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              bar(rows[i].$3, i == rows.length - 1 ? AppColors.green : AppColors.greenBar),
+                              const SizedBox(width: 4),
+                              bar(rows[i].$4, const Color(0xFFD9CDB8)),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            DateFormat.MMM(locale).format(DateTime(rows[i].$1, rows[i].$2)),
+                            maxLines: 1,
+                            style: AppText.body(11.5,
+                                w: i == rows.length - 1 ? FontWeight.w800 : FontWeight.w600,
+                                c: i == rows.length - 1 ? AppColors.greenDeep : AppColors.textMuted),
+                          ),
+                        ]),
+                      ),
+                  ],
+                ),
+        ),
+      ]),
+    );
+  }
 }
