@@ -699,7 +699,7 @@ class _ClientDetailSheetState extends ConsumerState<ClientDetailSheet> {
         Expanded(
           child: SoftButton(
             l?.tr('client_detail_message') ?? 'Message',
-            icon: FontAwesomeIcons.whatsapp,
+            icon: FontAwesomeIcons.whatsapp.data,
             iconColor: AppColors.whatsapp,
             onTap: _openWhatsApp,
           ),
@@ -768,7 +768,7 @@ class _ClientDetailSheetState extends ConsumerState<ClientDetailSheet> {
         _detailRow(
           l?.tr('client_detail_whatsapp') ?? 'WhatsApp',
           c.clientPhone,
-          icon: FontAwesomeIcons.whatsapp,
+          icon: FontAwesomeIcons.whatsapp.data,
           trailingColor: AppColors.green,
           onTap: _openWhatsApp,
         ),

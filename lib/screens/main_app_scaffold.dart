@@ -48,8 +48,15 @@ class _NavEntry {
   final Color bg;
   final Color fg;
   final Widget Function() screen;
-  const _NavEntry(this.key, this.icon, this.label, this.screen,
-      {this.sub, this.bg = AppColors.beige, this.fg = AppColors.greenDeep});
+  const _NavEntry(
+    this.key,
+    this.icon,
+    this.label,
+    this.screen, {
+    this.sub,
+    this.bg = AppColors.beige,
+    this.fg = AppColors.greenDeep,
+  });
 }
 
 class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
@@ -87,60 +94,127 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     final currency = ref.read(ownerSalonProvider).value?.currency ?? 'MAD';
     final uid = widget.userModel.id;
     return [
-      _NavEntry('agenda', Icons.calendar_month_outlined, l?.tr('menu_agenda') ?? 'Agenda',
-          () => OwnerAgendaScreen(salonId: uid, currency: currency),
-          sub: l?.tr('menu_team_planning') ?? 'Planning de l\'équipe',
-          bg: AppColors.greenLight, fg: AppColors.greenOk),
-      _NavEntry('services', Icons.content_cut, l?.tr('menu_manage_services') ?? 'Gérer les services',
-          () => const OwnerServicesScreen(),
-          sub: l?.tr('menu_manage_services_desc') ?? 'Ajouter ou modifier vos services',
-          bg: AppColors.goldBg, fg: AppColors.goldFg),
+      _NavEntry(
+        'agenda',
+        Icons.calendar_month_outlined,
+        l?.tr('menu_agenda') ?? 'Agenda',
+        () => OwnerAgendaScreen(salonId: uid, currency: currency),
+        sub: l?.tr('menu_team_planning') ?? 'Planning de l\'équipe',
+        bg: AppColors.greenLight,
+        fg: AppColors.greenOk,
+      ),
+      _NavEntry(
+        'services',
+        Icons.content_cut,
+        l?.tr('menu_manage_services') ?? 'Gérer les services',
+        () => const OwnerServicesScreen(),
+        sub:
+            l?.tr('menu_manage_services_desc') ??
+            'Ajouter ou modifier vos services',
+        bg: AppColors.goldBg,
+        fg: AppColors.goldFg,
+      ),
       if (!isCodeSession)
-        _NavEntry('messages', Icons.chat_bubble_outline, l?.tr('menu_messages') ?? 'Messages',
-            () => ConversationsScreen(currentUserId: uid, isClient: false, salonId: uid),
-            sub: l?.tr('menu_messages_desc') ?? 'Conversations avec les clients',
-            bg: AppColors.blueBg, fg: AppColors.blueFg),
-      _NavEntry('finances', Icons.payments_outlined, l?.tr('menu_finances') ?? 'Finances',
-          () => const OwnerFinancesScreen(),
-          sub: l?.tr('menu_finances_desc') ?? 'Charges, revenus et bénéfice net',
-          bg: AppColors.greenLight, fg: AppColors.greenOk),
+        _NavEntry(
+          'messages',
+          Icons.chat_bubble_outline,
+          l?.tr('menu_messages') ?? 'Messages',
+          () => ConversationsScreen(
+            currentUserId: uid,
+            isClient: false,
+            salonId: uid,
+          ),
+          sub: l?.tr('menu_messages_desc') ?? 'Conversations avec les clients',
+          bg: AppColors.blueBg,
+          fg: AppColors.blueFg,
+        ),
+      _NavEntry(
+        'finances',
+        Icons.payments_outlined,
+        l?.tr('menu_finances') ?? 'Finances',
+        () => const OwnerFinancesScreen(),
+        sub: l?.tr('menu_finances_desc') ?? 'Charges, revenus et bénéfice net',
+        bg: AppColors.greenLight,
+        fg: AppColors.greenOk,
+      ),
       // Promotions — visible to owner AND gérant (gérant needs it to
       // validate Google review rewards).
-      _NavEntry('promos', Icons.sell_outlined, l?.tr('menu_promotions') ?? 'Offres & Promotions',
-          () => const OwnerPromotionsScreen(),
-          sub: l?.tr('menu_promotions_desc') ?? 'Réductions, codes promo et offres spéciales',
-          bg: AppColors.orangeBg, fg: AppColors.orangeFg),
+      _NavEntry(
+        'promos',
+        Icons.sell_outlined,
+        l?.tr('menu_promotions') ?? 'Offres & Promotions',
+        () => const OwnerPromotionsScreen(),
+        sub:
+            l?.tr('menu_promotions_desc') ??
+            'Réductions, codes promo et offres spéciales',
+        bg: AppColors.orangeBg,
+        fg: AppColors.orangeFg,
+      ),
       if (!isCodeSession)
-        _NavEntry('products', Icons.inventory_2_outlined, l?.tr('inventory_title') ?? 'Stock & Produits',
-            () => const OwnerBoutiqueScreen(),
-            sub: l?.tr('products_menu_desc') ?? 'Vente, consommables et commandes',
-            bg: AppColors.goldBg, fg: AppColors.goldFg),
+        _NavEntry(
+          'products',
+          Icons.inventory_2_outlined,
+          l?.tr('inventory_title') ?? 'Stock & Produits',
+          () => const OwnerBoutiqueScreen(),
+          sub:
+              l?.tr('products_menu_desc') ?? 'Vente, consommables et commandes',
+          bg: AppColors.goldBg,
+          fg: AppColors.goldFg,
+        ),
       if (!isGerant)
-        _NavEntry('team', Icons.groups_outlined, l?.tr('menu_team') ?? 'Mon Équipe',
-            () => const OwnerTeamScreen(),
-            sub: l?.tr('menu_team_desc') ?? 'Membres, rôles et disponibilités',
-            bg: AppColors.blueBg, fg: AppColors.blueFg),
-      _NavEntry('clients', Icons.favorite_outline, l?.tr('menu_clients') ?? 'Mes clients',
-          () => const OwnerClientsScreen(),
-          sub: l?.tr('menu_clients_desc') ?? 'Historique, contacts et fidélité',
-          bg: AppColors.redBg, fg: AppColors.redFg),
-      _NavEntry('stats', Icons.bar_chart_rounded, l?.tr('menu_statistics') ?? 'Statistiques',
-          () => const OwnerStatisticsScreen(),
-          sub: l?.tr('menu_statistics_desc') ?? 'Analyses détaillées et performances',
-          bg: AppColors.greenLight, fg: AppColors.greenOk),
+        _NavEntry(
+          'team',
+          Icons.groups_outlined,
+          l?.tr('menu_team') ?? 'Mon Équipe',
+          () => const OwnerTeamScreen(),
+          sub: l?.tr('menu_team_desc') ?? 'Membres, rôles et disponibilités',
+          bg: AppColors.blueBg,
+          fg: AppColors.blueFg,
+        ),
+      _NavEntry(
+        'clients',
+        Icons.favorite_outline,
+        l?.tr('menu_clients') ?? 'Mes clients',
+        () => const OwnerClientsScreen(),
+        sub: l?.tr('menu_clients_desc') ?? 'Historique, contacts et fidélité',
+        bg: AppColors.redBg,
+        fg: AppColors.redFg,
+      ),
+      _NavEntry(
+        'stats',
+        Icons.bar_chart_rounded,
+        l?.tr('menu_statistics') ?? 'Statistiques',
+        () => const OwnerStatisticsScreen(),
+        sub:
+            l?.tr('menu_statistics_desc') ??
+            'Analyses détaillées et performances',
+        bg: AppColors.greenLight,
+        fg: AppColors.greenOk,
+      ),
       // Subscription + card payments — owner only: a gérant can't change
       // the salon's plan or payout account.
       if (!isGerant)
-        _NavEntry('subscription', Icons.workspace_premium_outlined,
-            l?.tr('menu_subscription') ?? 'Mon abonnement',
-            () => const OwnerSubscriptionScreen(),
-            sub: l?.tr('menu_subscription_desc') ?? 'Plan et essai',
-            bg: AppColors.goldBg, fg: AppColors.goldFg),
+        _NavEntry(
+          'subscription',
+          Icons.workspace_premium_outlined,
+          l?.tr('menu_subscription') ?? 'Mon abonnement',
+          () => const OwnerSubscriptionScreen(),
+          sub: l?.tr('menu_subscription_desc') ?? 'Plan et essai',
+          bg: AppColors.goldBg,
+          fg: AppColors.goldFg,
+        ),
       if (!isGerant)
-        _NavEntry('cards', Icons.credit_card, l?.tr('menu_card_payments') ?? 'Paiements par carte',
-            () => const OwnerStripeConnectScreen(),
-            sub: l?.tr('menu_card_payments_desc') ?? 'Configurer les paiements par carte',
-            bg: AppColors.blueBg, fg: AppColors.blueFg),
+        _NavEntry(
+          'cards',
+          Icons.credit_card,
+          l?.tr('menu_card_payments') ?? 'Paiements par carte',
+          () => const OwnerStripeConnectScreen(),
+          sub:
+              l?.tr('menu_card_payments_desc') ??
+              'Configurer les paiements par carte',
+          bg: AppColors.blueBg,
+          fg: AppColors.blueFg,
+        ),
     ];
   }
 
@@ -155,11 +229,26 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     }
 
     return [
-      _NavEntry('home', Icons.home_outlined, l?.tr('nav_home') ?? 'Accueil', () => const OwnerHomeScreen()),
-      _NavEntry('rdv', Icons.schedule, l?.tr('nav_appointments') ?? 'Rendez-vous', () => const OwnerAppointmentsScreen()),
+      _NavEntry(
+        'home',
+        Icons.home_outlined,
+        l?.tr('nav_home') ?? 'Accueil',
+        () => const OwnerHomeScreen(),
+      ),
+      _NavEntry(
+        'rdv',
+        Icons.schedule,
+        l?.tr('nav_appointments') ?? 'Rendez-vous',
+        () => const OwnerAppointmentsScreen(),
+      ),
       s('agenda', l?.tr('menu_agenda') ?? 'Agenda'),
       if (!isGerant)
-        _NavEntry('salon', Icons.storefront_outlined, l?.tr('nav_salon') ?? 'Salon', () => const OwnerSalonScreen()),
+        _NavEntry(
+          'salon',
+          Icons.storefront_outlined,
+          l?.tr('nav_salon') ?? 'Salon',
+          () => const OwnerSalonScreen(),
+        ),
       s('services', l?.tr('menu_services') ?? 'Services'),
       s('messages', l?.tr('menu_messages') ?? 'Messages'),
       s('finances', l?.tr('menu_finances') ?? 'Finances'),
@@ -167,13 +256,22 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
       s('products', l?.tr('inventory_title') ?? 'Stock & Produits'),
       s('team', l?.tr('menu_team') ?? 'Équipe'),
       if (isGerant)
-        _NavEntry('indispo', Icons.event_busy_outlined, l?.tr('nav_unavailability') ?? 'Indisponibilités',
-            () => const GerantCongesScreen()),
+        _NavEntry(
+          'indispo',
+          Icons.event_busy_outlined,
+          l?.tr('nav_unavailability') ?? 'Indisponibilités',
+          () => const GerantCongesScreen(),
+        ),
       s('clients', l?.tr('menu_clients') ?? 'Clients'),
       s('stats', l?.tr('menu_statistics') ?? 'Statistiques'),
       s('cards', l?.tr('menu_card_payments') ?? 'Paiements par carte'),
       s('subscription', l?.tr('menu_subscription') ?? 'Abonnement'),
-      _NavEntry('profile', Icons.person_outline, l?.tr('nav_profile') ?? 'Profil', () => const ClientProfileScreen()),
+      _NavEntry(
+        'profile',
+        Icons.person_outline,
+        l?.tr('nav_profile') ?? 'Profil',
+        () => const ClientProfileScreen(),
+      ),
     ].whereType<_NavEntry>().toList();
   }
 
@@ -212,8 +310,8 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     final roleLabel = activeMember == null
         ? (l?.tr('selector_owner') ?? 'Propriétaire')
         : activeMember.role == 'gerant'
-            ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
-            : (l?.tr('team_role_member') ?? 'Employé(e)');
+        ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
+        : (l?.tr('team_role_member') ?? 'Employé(e)');
     final unread = ref.watch(unreadNotificationsCountProvider).value ?? 0;
     final switchProfile = _switchProfileAction();
     const sideBorder = BorderSide(color: Color(0xFFECE7DE));
@@ -235,29 +333,38 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
-                    child: Column(children: [
-                      Row(children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: AppColors.greenDark,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text('M', style: AppText.display(17, c: AppColors.cream)),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: AppColors.greenDark,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                'M',
+                                style: AppText.display(17, c: AppColors.cream),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text('Mon Salon', style: AppText.display(19)),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Text('Mon Salon', style: AppText.display(19)),
-                      ]),
-                      const SizedBox(height: 14),
-                      PrimaryButton(
-                        l?.tr('menu_new_appointment') ?? 'Nouveau rendez-vous',
-                        icon: Icons.add_rounded,
-                        height: 46,
-                        onTap: () => _openNewAppointment(Navigator.of(context)),
-                      ),
-                    ]),
+                        const SizedBox(height: 14),
+                        PrimaryButton(
+                          l?.tr('menu_new_appointment') ??
+                              'Nouveau rendez-vous',
+                          icon: Icons.add_rounded,
+                          height: 46,
+                          onTap: () =>
+                              _openNewAppointment(Navigator.of(context)),
+                        ),
+                      ],
+                    ),
                   ),
                   Expanded(
                     child: ListView.builder(
@@ -269,28 +376,43 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 2),
                           child: Material(
-                            color: selected ? AppColors.greenLight : Colors.transparent,
+                            color: selected
+                                ? AppColors.greenLight
+                                : Colors.transparent,
                             borderRadius: BorderRadius.circular(14),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(14),
                               onTap: () => setState(() => _currentIndex = i),
                               child: SizedBox(
                                 height: 44,
-                                child: Row(children: [
-                                  const SizedBox(width: 12),
-                                  Icon(item.icon, size: 19,
-                                      color: selected ? AppColors.greenOk : AppColors.textMuted),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(
-                                      item.label,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppText.body(13.5,
-                                          w: selected ? FontWeight.w800 : FontWeight.w600,
-                                          c: selected ? AppColors.greenDark : AppColors.greenDeep),
+                                child: Row(
+                                  children: [
+                                    const SizedBox(width: 12),
+                                    Icon(
+                                      item.icon,
+                                      size: 19,
+                                      color: selected
+                                          ? AppColors.greenOk
+                                          : AppColors.textMuted,
                                     ),
-                                  ),
-                                ]),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Text(
+                                        item.label,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppText.body(
+                                          13.5,
+                                          w: selected
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                          c: selected
+                                              ? AppColors.greenDark
+                                              : AppColors.greenDeep,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -301,45 +423,64 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
                   // ── Active profile + notifications ──
                   Container(
                     padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                    decoration: const BoxDecoration(border: Border(top: sideBorder)),
-                    child: Row(children: [
-                      Expanded(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: switchProfile,
-                          child: Row(children: [
-                            MemberAvatar(
-                              name: name,
-                              photoUrl: activeMember?.photoUrl ?? widget.userModel.profileImageUrl,
-                              radius: 20,
+                    decoration: const BoxDecoration(
+                      border: Border(top: sideBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: switchProfile,
+                            child: Row(
+                              children: [
+                                MemberAvatar(
+                                  name: name,
+                                  photoUrl:
+                                      activeMember?.photoUrl ??
+                                      widget.userModel.profileImageUrl,
+                                  radius: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppText.body(
+                                          13.5,
+                                          w: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        roleLabel,
+                                        style: AppText.muted(11.5),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppText.body(13.5, w: FontWeight.w700)),
-                                  Text(roleLabel, style: AppText.muted(11.5)),
-                                ],
-                              ),
+                          ),
+                        ),
+                        RoundIconButton(
+                          icon: Icons.notifications_none_rounded,
+                          bg: AppColors.cream,
+                          size: 44,
+                          badge: unread,
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const NotificationsScreen(),
                             ),
-                          ]),
+                          ),
                         ),
-                      ),
-                      RoundIconButton(
-                        icon: Icons.notifications_none_rounded,
-                        bg: AppColors.cream,
-                        size: 44,
-                        badge: unread,
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const NotificationsScreen()),
-                        ),
-                      ),
-                    ]),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -387,13 +528,21 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     return Container(
       decoration: const BoxDecoration(
         shape: BoxShape.circle,
-        boxShadow: [BoxShadow(color: Color(0x522E3A28), blurRadius: 20, offset: Offset(0, 8))],
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x522E3A28),
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
+        ],
       ),
       child: FloatingActionButton(
         onPressed: _showOwnerMenu,
         elevation: 0,
         backgroundColor: AppColors.greenDark,
-        shape: const CircleBorder(side: BorderSide(color: Colors.white, width: 4)),
+        shape: const CircleBorder(
+          side: BorderSide(color: Colors.white, width: 4),
+        ),
         child: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
       ),
     );
@@ -418,80 +567,127 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
       showDragHandle: true,
       builder: (ctx) => FractionallySizedBox(
         heightFactor: .88,
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Column(children: [
-              Row(children: [
-                Expanded(
-                  child: Text(l?.tr('menu_quick_actions') ?? 'Actions rapides',
-                      style: AppText.title(24)),
-                ),
-                RoundIconButton(
-                  icon: Icons.close_rounded,
-                  bg: AppColors.beige,
-                  size: 40,
-                  onTap: () => navigator.pop(),
-                ),
-              ]),
-              const SizedBox(height: 12),
-              // "+" = create first: the most frequent action.
-              PrimaryButton(
-                l?.tr('menu_new_appointment') ?? 'Nouveau rendez-vous',
-                icon: Icons.add_rounded,
-                onTap: () {
-                  navigator.pop();
-                  _openNewAppointment(navigator);
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l?.tr('menu_quick_actions') ?? 'Actions rapides',
+                          style: AppText.title(24),
+                        ),
+                      ),
+                      RoundIconButton(
+                        icon: Icons.close_rounded,
+                        bg: AppColors.beige,
+                        size: 40,
+                        onTap: () => navigator.pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // "+" = create first: the most frequent action.
+                  PrimaryButton(
+                    l?.tr('menu_new_appointment') ?? 'Nouveau rendez-vous',
+                    icon: Icons.add_rounded,
+                    onTap: () {
+                      navigator.pop();
+                      _openNewAppointment(navigator);
+                    },
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 40),
+                itemCount: items.length,
+                separatorBuilder: (_, __) =>
+                    const Divider(height: 1, color: AppColors.divider),
+                itemBuilder: (_, i) {
+                  final it = items[i];
+                  return ListRow(
+                    leading: IconTile(
+                      it.icon,
+                      bg: it.bg,
+                      fg: it.fg,
+                      size: 40,
+                      radius: 13,
+                    ),
+                    title: it.label,
+                    subtitle: it.sub,
+                    chevron: true,
+                    onTap: () {
+                      navigator.pop();
+                      navigator.pushSlide(it.screen());
+                    },
+                  );
                 },
               ),
-            ]),
-          ),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 40),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.divider),
-              itemBuilder: (_, i) {
-                final it = items[i];
-                return ListRow(
-                  leading: IconTile(it.icon, bg: it.bg, fg: it.fg, size: 40, radius: 13),
-                  title: it.label,
-                  subtitle: it.sub,
-                  chevron: true,
-                  onTap: () {
-                    navigator.pop();
-                    navigator.pushSlide(it.screen());
-                  },
-                );
-              },
             ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildBottomNav(bool isGerant) {
     final l = AppLocalizations.of(context);
-    return BottomAppBar(
-      color: Colors.white,
-      surfaceTintColor: Colors.transparent,
-      elevation: 12,
-      shadowColor: const Color(0x332E3A28),
-      shape: const CircularNotchedRectangle(),
-      notchMargin: 8.0,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      height: 68,
-      child: Row(
-        children: [
-          _buildNavItem(Icons.home_outlined, l?.tr('nav_home') ?? 'Accueil', 0),
-          _buildNavItem(Icons.calendar_today_outlined, l?.tr('nav_appointments') ?? 'RDV', 1),
-          const SizedBox(width: 84),
-          isGerant
-              ? _buildNavItem(Icons.event_busy_outlined, l?.tr('nav_unavailability') ?? 'Indispo', 2)
-              : _buildNavItem(Icons.storefront_outlined, l?.tr('nav_salon') ?? 'Salon', 2),
-          _buildNavItem(Icons.person_outline, l?.tr('nav_profile') ?? 'Profil', 3),
+    // No Material elevation: its shadow follows the notch and draws a grey
+    // crescent under the "+". A soft top shadow on a box instead.
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x142E3A28),
+            blurRadius: 16,
+            offset: Offset(0, -4),
+          ),
         ],
+      ),
+      child: BottomAppBar(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: const CircularNotchedRectangle(),
+        notchMargin: 8.0,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        height: 68,
+        child: Row(
+          children: [
+            _buildNavItem(
+              Icons.home_outlined,
+              l?.tr('nav_home') ?? 'Accueil',
+              0,
+            ),
+            _buildNavItem(
+              Icons.calendar_today_outlined,
+              l?.tr('nav_appointments') ?? 'RDV',
+              1,
+            ),
+            const SizedBox(width: 84),
+            isGerant
+                ? _buildNavItem(
+                    Icons.event_busy_outlined,
+                    l?.tr('nav_unavailability') ?? 'Indispo',
+                    2,
+                  )
+                : _buildNavItem(
+                    Icons.storefront_outlined,
+                    l?.tr('nav_salon') ?? 'Salon',
+                    2,
+                  ),
+            _buildNavItem(
+              Icons.person_outline,
+              l?.tr('nav_profile') ?? 'Profil',
+              3,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -510,16 +706,24 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
               width: 56,
               height: 32,
               decoration: BoxDecoration(
-                color: selected ? AppColors.green.withValues(alpha: .14) : Colors.transparent,
+                color: selected
+                    ? AppColors.green.withValues(alpha: .14)
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Icon(icon, size: 22, color: color),
             ),
             const SizedBox(height: 4),
-            Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.body(11, w: selected ? FontWeight.w700 : FontWeight.w600, c: color)),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.body(
+                11,
+                w: selected ? FontWeight.w700 : FontWeight.w600,
+                c: color,
+              ),
+            ),
           ],
         ),
       ),

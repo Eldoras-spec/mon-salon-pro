@@ -18,32 +18,59 @@ import '../widgets/ds/ui.dart';
 
 final _db = DatabaseService();
 
-String _buildShareText(PromotionModel promo, String? slug, [AppLocalizations? l]) {
+String _buildShareText(
+  PromotionModel promo,
+  String? slug, [
+  AppLocalizations? l,
+]) {
   final buf = StringBuffer();
   buf.writeln(promo.title);
   buf.writeln(promo.description);
   if (promo.discountPercent != null) {
-    buf.writeln((l?.tr('promotions_share_discount') ?? '-{percent}% de réduction !').replaceAll('{percent}', promo.discountPercent!.toStringAsFixed(0)));
+    buf.writeln(
+      (l?.tr('promotions_share_discount') ?? '-{percent}% de réduction !')
+          .replaceAll('{percent}', promo.discountPercent!.toStringAsFixed(0)),
+    );
   }
   if (promo.promoCode != null) {
-    buf.writeln((l?.tr('promotions_share_code') ?? 'Code promo : {code}').replaceAll('{code}', promo.promoCode!));
+    buf.writeln(
+      (l?.tr('promotions_share_code') ?? 'Code promo : {code}').replaceAll(
+        '{code}',
+        promo.promoCode!,
+      ),
+    );
   }
   if (promo.expiresAt != null) {
     buf.writeln(
-        (l?.tr('promotions_share_valid_until') ?? "Valable jusqu'au {date}").replaceAll('{date}', '${promo.expiresAt!.day}/${promo.expiresAt!.month}/${promo.expiresAt!.year}'));
+      (l?.tr('promotions_share_valid_until') ?? "Valable jusqu'au {date}")
+          .replaceAll(
+            '{date}',
+            '${promo.expiresAt!.day}/${promo.expiresAt!.month}/${promo.expiresAt!.year}',
+          ),
+    );
   }
   if (slug != null && slug.isNotEmpty) {
-    buf.writeln('\n${(l?.tr('promotions_share_book_now') ?? 'Réservez maintenant : {url}').replaceAll('{url}', 'https://monsalon.web.app/s/$slug')}');
+    buf.writeln(
+      '\n${(l?.tr('promotions_share_book_now') ?? 'Réservez maintenant : {url}').replaceAll('{url}', 'https://monsalon.web.app/s/$slug')}',
+    );
   }
   return buf.toString().trimRight();
 }
 
-Future<void> _sharePromo(PromotionModel promo, String? slug, [AppLocalizations? l]) async {
+Future<void> _sharePromo(
+  PromotionModel promo,
+  String? slug, [
+  AppLocalizations? l,
+]) async {
   final text = _buildShareText(promo, slug, l);
   await Share.share(text);
 }
 
-Future<void> _sharePromoWhatsApp(PromotionModel promo, String? slug, [AppLocalizations? l]) async {
+Future<void> _sharePromoWhatsApp(
+  PromotionModel promo,
+  String? slug, [
+  AppLocalizations? l,
+]) async {
   final text = _buildShareText(promo, slug, l);
   final encoded = Uri.encodeComponent(text);
   final url = Uri.parse('https://wa.me/?text=$encoded');
@@ -52,7 +79,11 @@ Future<void> _sharePromoWhatsApp(PromotionModel promo, String? slug, [AppLocaliz
   }
 }
 
-void _showShareDialog(BuildContext context, PromotionModel promo, String? slug) {
+void _showShareDialog(
+  BuildContext context,
+  PromotionModel promo,
+  String? slug,
+) {
   final l = AppLocalizations.of(context);
   showDialog(
     context: context,
@@ -63,48 +94,67 @@ void _showShareDialog(BuildContext context, PromotionModel promo, String? slug) 
         constraints: const BoxConstraints(maxWidth: 420),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 18, 22, 20),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: RoundIconButton(icon: Icons.close_rounded, bg: AppColors.beige, size: 36, onTap: () => Navigator.pop(ctx)),
-            ),
-            Container(
-              width: 56,
-              height: 56,
-              decoration: const BoxDecoration(color: AppColors.greenSoft, shape: BoxShape.circle),
-              child: const Icon(Icons.check_circle_rounded, color: AppColors.greenOk),
-            ),
-            const SizedBox(height: 12),
-            Text(l?.tr('promotions_created_dialog_title') ?? 'Promotion créée !', textAlign: TextAlign.center, style: AppText.title(21)),
-            const SizedBox(height: 8),
-            Text(
-              l?.tr('promotions_share_question') ?? 'Souhaitez-vous partager cette offre ?',
-              textAlign: TextAlign.center,
-              style: AppText.muted(14),
-            ),
-            const SizedBox(height: 18),
-            SoftButton(
-              'WhatsApp',
-              icon: Icons.chat_rounded,
-              iconColor: AppColors.whatsapp,
-              bg: AppColors.whatsapp.withValues(alpha: 0.14),
-              height: 50,
-              onTap: () {
-                Navigator.pop(ctx);
-                _sharePromoWhatsApp(promo, slug, l);
-              },
-            ),
-            const SizedBox(height: 8),
-            PrimaryButton(
-              l?.tr('promotions_share') ?? 'Partager',
-              icon: Icons.ios_share_rounded,
-              height: 50,
-              onTap: () {
-                Navigator.pop(ctx);
-                _sharePromo(promo, slug, l);
-              },
-            ),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: RoundIconButton(
+                  icon: Icons.close_rounded,
+                  bg: AppColors.beige,
+                  size: 36,
+                  onTap: () => Navigator.pop(ctx),
+                ),
+              ),
+              Container(
+                width: 56,
+                height: 56,
+                decoration: const BoxDecoration(
+                  color: AppColors.greenSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.check_circle_rounded,
+                  color: AppColors.greenOk,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                l?.tr('promotions_created_dialog_title') ?? 'Promotion créée !',
+                textAlign: TextAlign.center,
+                style: AppText.title(21),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                l?.tr('promotions_share_question') ??
+                    'Souhaitez-vous partager cette offre ?',
+                textAlign: TextAlign.center,
+                style: AppText.muted(14),
+              ),
+              const SizedBox(height: 18),
+              SoftButton(
+                'WhatsApp',
+                icon: Icons.chat_rounded,
+                iconColor: AppColors.whatsapp,
+                bg: AppColors.whatsapp.withValues(alpha: 0.14),
+                height: 50,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _sharePromoWhatsApp(promo, slug, l);
+                },
+              ),
+              const SizedBox(height: 8),
+              PrimaryButton(
+                l?.tr('promotions_share') ?? 'Partager',
+                icon: Icons.ios_share_rounded,
+                height: 50,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _sharePromo(promo, slug, l);
+                },
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -116,13 +166,29 @@ void _showShareDialog(BuildContext context, PromotionModel promo, String? slug) 
   switch (type) {
     case 'conditional':
     case 'special':
-      return (icon: Icons.tune_rounded, bg: AppColors.plumBg, fg: AppColors.plumFg);
+      return (
+        icon: Icons.tune_rounded,
+        bg: AppColors.plumBg,
+        fg: AppColors.plumFg,
+      );
     case 'code':
-      return (icon: Icons.sell_outlined, bg: AppColors.terraBg, fg: AppColors.terraFg);
+      return (
+        icon: Icons.sell_outlined,
+        bg: AppColors.terraBg,
+        fg: AppColors.terraFg,
+      );
     case 'percent':
-      return (icon: Icons.percent_rounded, bg: AppColors.blueBg, fg: AppColors.blueFg);
+      return (
+        icon: Icons.percent_rounded,
+        bg: AppColors.blueBg,
+        fg: AppColors.blueFg,
+      );
     default:
-      return (icon: Icons.local_offer_outlined, bg: AppColors.greenSoft, fg: AppColors.greenOk);
+      return (
+        icon: Icons.local_offer_outlined,
+        bg: AppColors.greenSoft,
+        fg: AppColors.greenOk,
+      );
   }
 }
 
@@ -134,8 +200,7 @@ class OwnerPromotionsScreen extends ConsumerStatefulWidget {
       _OwnerPromotionsScreenState();
 }
 
-class _OwnerPromotionsScreenState
-    extends ConsumerState<OwnerPromotionsScreen> {
+class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
   // 0 = Promotions · 1 = Fidélité & IA · 2 = Avis Google
   int _tab = 0;
   // Default: both groups collapsed (show only headers + counts).
@@ -159,8 +224,13 @@ class _OwnerPromotionsScreenState
   void _openAdd([String type = 'percent']) {
     final salon = ref.read(ownerSalonProvider).value;
     if (salon != null) {
-      _showAddPromoSheet(context, salon.id,
-          initialType: type, services: salon.services, slug: salon.slug);
+      _showAddPromoSheet(
+        context,
+        salon.id,
+        initialType: type,
+        services: salon.services,
+        slug: salon.slug,
+      );
     }
   }
 
@@ -229,8 +299,11 @@ class _OwnerPromotionsScreenState
       error: (e, _) => Padding(
         padding: const EdgeInsets.only(top: 40),
         child: Center(
-          child: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e',
-              textAlign: TextAlign.center, style: AppText.muted(13.5)),
+          child: Text(
+            '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
+            textAlign: TextAlign.center,
+            style: AppText.muted(13.5),
+          ),
         ),
       ),
       data: (promos) {
@@ -249,17 +322,24 @@ class _OwnerPromotionsScreenState
           (
             type: 'percent',
             title: l?.tr('promotions_type_percent') ?? 'Réduction en %',
-            desc: l?.tr('promotions_type_percent_desc') ?? 'Ex : -20% sur les soins du visage',
+            desc:
+                l?.tr('promotions_type_percent_desc') ??
+                'Ex : -20% sur les soins du visage',
           ),
           (
             type: 'conditional',
-            title: l?.tr('promotions_type_conditional') ?? 'Offre conditionnelle',
-            desc: l?.tr('promotions_type_conditional_desc') ?? 'Réduction avec conditions (minimum, jours, heures)',
+            title:
+                l?.tr('promotions_type_conditional') ?? 'Offre conditionnelle',
+            desc:
+                l?.tr('promotions_type_conditional_desc') ??
+                'Réduction avec conditions (minimum, jours, heures)',
           ),
           (
             type: 'code',
             title: l?.tr('promotions_type_code') ?? 'Code promo',
-            desc: l?.tr('promotions_type_code_desc') ?? 'Créez un code réservé à vos clients fidèles',
+            desc:
+                l?.tr('promotions_type_code_desc') ??
+                'Créez un code réservé à vos clients fidèles',
           ),
         ];
 
@@ -267,26 +347,33 @@ class _OwnerPromotionsScreenState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Stats row
-            Row(children: [
-              Expanded(
-                child: StatTile(
-                  value: '$activeCount',
-                  label: l?.tr('promotions_active') ?? 'Actives',
-                  valueColor: AppColors.greenOk,
-                ),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: StatTile(
+                      value: '$activeCount',
+                      label: l?.tr('promotions_active') ?? 'Actives',
+                      valueColor: AppColors.greenOk,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: StatTile(
+                      value: '${promos.length}',
+                      label: l?.tr('promotions_total') ?? 'Total',
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: StatTile(
-                  value: '${promos.length}',
-                  label: l?.tr('promotions_total') ?? 'Total',
-                ),
-              ),
-            ]),
+            ),
             const SizedBox(height: 16),
 
             // Types (tappable shortcuts)
-            SectionLabel(l?.tr('promotions_create_title') ?? 'Créer une promotion'),
+            SectionLabel(
+              l?.tr('promotions_create_title') ?? 'Créer une promotion',
+            ),
             const SizedBox(height: 4),
             IntrinsicHeight(
               child: Row(
@@ -297,26 +384,39 @@ class _OwnerPromotionsScreenState
                     Expanded(
                       child: AppCard(
                         onTap: () => _openAdd(types[i].type),
-                        padding: EdgeInsets.symmetric(vertical: 14, horizontal: tablet ? 14 : 8),
-                        child: Column(children: [
-                          IconTile(
-                            _promoTone(types[i].type).icon,
-                            bg: AppColors.greenSoft,
-                            fg: AppColors.greenOk,
-                            size: 40,
-                            radius: 20,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            types[i].title,
-                            textAlign: TextAlign.center,
-                            style: AppText.body(12.5, w: FontWeight.w700, h: 1.25),
-                          ),
-                          if (tablet) ...[
-                            const SizedBox(height: 4),
-                            Text(types[i].desc, textAlign: TextAlign.center, style: AppText.muted(12)),
+                        padding: EdgeInsets.symmetric(
+                          vertical: 14,
+                          horizontal: tablet ? 14 : 8,
+                        ),
+                        child: Column(
+                          children: [
+                            IconTile(
+                              _promoTone(types[i].type).icon,
+                              bg: AppColors.greenSoft,
+                              fg: AppColors.greenOk,
+                              size: 40,
+                              radius: 20,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              types[i].title,
+                              textAlign: TextAlign.center,
+                              style: AppText.body(
+                                12.5,
+                                w: FontWeight.w700,
+                                h: 1.25,
+                              ),
+                            ),
+                            if (tablet) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                types[i].desc,
+                                textAlign: TextAlign.center,
+                                style: AppText.muted(12),
+                              ),
+                            ],
                           ],
-                        ]),
+                        ),
                       ),
                     ),
                   ],
@@ -333,10 +433,13 @@ class _OwnerPromotionsScreenState
               trailing: (hiddenCount > 0 || _showInactive)
                   ? LinkText(
                       _showInactive
-                          ? (l?.tr('promotions_hide_inactive') ?? 'Masquer inactives')
-                          : (l?.tr('promotions_show_inactive') ?? 'Voir inactives ({n})')
-                              .replaceAll('{n}', '$hiddenCount'),
-                      onTap: () => setState(() => _showInactive = !_showInactive),
+                          ? (l?.tr('promotions_hide_inactive') ??
+                                'Masquer inactives')
+                          : (l?.tr('promotions_show_inactive') ??
+                                    'Voir inactives ({n})')
+                                .replaceAll('{n}', '$hiddenCount'),
+                      onTap: () =>
+                          setState(() => _showInactive = !_showInactive),
                     )
                   : null,
             ),
@@ -354,13 +457,16 @@ class _OwnerPromotionsScreenState
                   icon: Icons.auto_awesome_rounded,
                   iconBg: AppColors.greenDark,
                   iconColor: AppColors.greenMint,
-                  label: l?.tr('promotions_group_ai') ?? 'Réductions intelligentes',
+                  label:
+                      l?.tr('promotions_group_ai') ??
+                      'Réductions intelligentes',
                   count: aiPromos.length,
                   expanded: _isExpanded('ai'),
                   onToggle: () => _toggleGroup('ai'),
                   promos: aiPromos,
                   slug: slug,
-                  onPromoToggle: (id, val) => _db.togglePromotionActive(id, val),
+                  onPromoToggle: (id, val) =>
+                      _db.togglePromotionActive(id, val),
                   onPromoDelete: (id) => _confirmDelete(context, id),
                 ),
                 const SizedBox(height: 10),
@@ -370,13 +476,16 @@ class _OwnerPromotionsScreenState
                   icon: Icons.person_outline_rounded,
                   iconBg: AppColors.blueBg,
                   iconColor: AppColors.blueFg,
-                  label: l?.tr('promotions_group_manual') ?? 'Promotions manuelles',
+                  label:
+                      l?.tr('promotions_group_manual') ??
+                      'Promotions manuelles',
                   count: manualPromos.length,
                   expanded: _isExpanded('manual'),
                   onToggle: () => _toggleGroup('manual'),
                   promos: manualPromos,
                   slug: slug,
-                  onPromoToggle: (id, val) => _db.togglePromotionActive(id, val),
+                  onPromoToggle: (id, val) =>
+                      _db.togglePromotionActive(id, val),
                   onPromoDelete: (id) => _confirmDelete(context, id),
                 ),
             ],
@@ -432,10 +541,13 @@ class _OwnerPromotionsScreenState
     );
   }
 
-  void _showAddPromoSheet(BuildContext context, String salonId,
-      {String initialType = 'percent',
-      List<Map<String, dynamic>> services = const [],
-      String? slug}) {
+  void _showAddPromoSheet(
+    BuildContext context,
+    String salonId, {
+    String initialType = 'percent',
+    List<Map<String, dynamic>> services = const [],
+    String? slug,
+  }) {
     final l = AppLocalizations.of(context);
     showAdaptiveSheet(
       context,
@@ -459,7 +571,9 @@ class _OwnerPromotionsScreenState
       context,
       icon: Icons.delete_outline_rounded,
       title: l?.tr('promotions_delete_title') ?? 'Supprimer cette promotion ?',
-      text: l?.tr('promotions_delete_message') ?? 'Elle ne sera plus visible par les clients.',
+      text:
+          l?.tr('promotions_delete_message') ??
+          'Elle ne sera plus visible par les clients.',
       confirm: l?.tr('common_delete') ?? 'Supprimer',
       cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
@@ -512,21 +626,31 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
   // Stored keys = lowercase French day names, the convention shared with
   // workingHours, booking.js and the client app. Labels go through i18n.
   static const _daysList = [
-    'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche',
+    'lundi',
+    'mardi',
+    'mercredi',
+    'jeudi',
+    'vendredi',
+    'samedi',
+    'dimanche',
   ];
   static const _dayLabelKeys = {
-    'lundi': 'day_monday', 'mardi': 'day_tuesday', 'mercredi': 'day_wednesday',
-    'jeudi': 'day_thursday', 'vendredi': 'day_friday', 'samedi': 'day_saturday',
+    'lundi': 'day_monday',
+    'mardi': 'day_tuesday',
+    'mercredi': 'day_wednesday',
+    'jeudi': 'day_thursday',
+    'vendredi': 'day_friday',
+    'samedi': 'day_saturday',
     'dimanche': 'day_sunday',
   };
 
   static const _typeKeys = ['percent', 'conditional', 'code'];
 
   List<String> _typeLabels(AppLocalizations? l) => [
-        l?.tr('promotions_type_selector_percent') ?? 'Réduction %',
-        l?.tr('promotions_type_selector_conditional') ?? 'Conditionnelle',
-        l?.tr('promotions_type_selector_code') ?? 'Code promo',
-      ];
+    l?.tr('promotions_type_selector_percent') ?? 'Réduction %',
+    l?.tr('promotions_type_selector_conditional') ?? 'Conditionnelle',
+    l?.tr('promotions_type_selector_code') ?? 'Code promo',
+  ];
 
   @override
   void initState() {
@@ -554,8 +678,16 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
     // Valid through the END of the chosen day — midnight at its start made
     // the promo stop the day before the date the owner picked.
     if (picked != null) {
-      setState(() => _expiresAt =
-          DateTime(picked.year, picked.month, picked.day, 23, 59, 59));
+      setState(
+        () => _expiresAt = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          23,
+          59,
+          59,
+        ),
+      );
     }
   }
 
@@ -565,7 +697,8 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
       initialTime: TimeOfDay(hour: start ? 9 : 12, minute: 0),
     );
     if (time != null) {
-      final v = '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+      final v =
+          '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
       setState(() {
         if (start) {
           _validHoursStart = v;
@@ -595,21 +728,26 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
     if (_type == 'code') {
       code = _codeCtrl.text.trim().toUpperCase();
       if (code.isEmpty) {
-        _showError(l?.tr('promotions_error_code_required') ??
-            'Veuillez saisir un code promo.');
+        _showError(
+          l?.tr('promotions_error_code_required') ??
+              'Veuillez saisir un code promo.',
+        );
         return;
       }
       if (widget.existingCodes.contains(code)) {
-        _showError(l?.tr('promotions_error_code_taken') ??
-            'Ce code promo existe déjà.');
+        _showError(
+          l?.tr('promotions_error_code_taken') ?? 'Ce code promo existe déjà.',
+        );
         return;
       }
       title = code;
     } else {
       title = _titleCtrl.text.trim();
       if (title.isEmpty) {
-        _showError(l?.tr('promotions_error_title_required') ??
-            'Veuillez saisir un titre pour la promotion.');
+        _showError(
+          l?.tr('promotions_error_title_required') ??
+              'Veuillez saisir un titre pour la promotion.',
+        );
         return;
       }
     }
@@ -620,15 +758,20 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
     // and the website silently applying 0% off).
     final percent = double.tryParse(_percentCtrl.text.replaceAll(',', '.'));
     if (percent == null || percent <= 0 || percent > 100) {
-      _showError(l?.tr('promotions_error_percent_invalid') ??
-          'Le pourcentage doit être un nombre entre 1 et 100.');
+      _showError(
+        l?.tr('promotions_error_percent_invalid') ??
+            'Le pourcentage doit être un nombre entre 1 et 100.',
+      );
       return;
     }
 
     if ((_type == 'percent' || _type == 'conditional') &&
-        !_allServices && _selectedServices.isEmpty) {
-      _showError(l?.tr('promotions_error_services_required') ??
-          'Sélectionnez au moins un service ou choisissez « Tous les services ».');
+        !_allServices &&
+        _selectedServices.isEmpty) {
+      _showError(
+        l?.tr('promotions_error_services_required') ??
+            'Sélectionnez au moins un service ou choisissez « Tous les services ».',
+      );
       return;
     }
 
@@ -637,7 +780,8 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
       // For percent/conditional type: null = all services, otherwise selected list
       List<String>? serviceNames;
       if ((_type == 'percent' || _type == 'conditional') &&
-          !_allServices && _selectedServices.isNotEmpty) {
+          !_allServices &&
+          _selectedServices.isNotEmpty) {
         serviceNames = _selectedServices.toList();
       }
 
@@ -679,8 +823,9 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
         _showShareDialog(context, promo, widget.slug);
       }
     } catch (_) {
-      _showError(l?.tr('common_save_error') ??
-          'Enregistrement impossible. Réessayez.');
+      _showError(
+        l?.tr('common_save_error') ?? 'Enregistrement impossible. Réessayez.',
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -712,7 +857,8 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
         // field is the code, no separate title.
         if (_type == 'code')
           AppField(
-            label: l?.tr('promotions_code_hint') ?? 'Code promo (ex: BIENVENUE20)',
+            label:
+                l?.tr('promotions_code_hint') ?? 'Code promo (ex: BIENVENUE20)',
             controller: _codeCtrl,
             hint: 'BIENVENUE20',
             fill: AppColors.cream,
@@ -725,7 +871,9 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
           ),
         const SizedBox(height: 14),
         AppField(
-          label: l?.tr('promotions_field_description_optional') ?? 'Description (optionnel)',
+          label:
+              l?.tr('promotions_field_description_optional') ??
+              'Description (optionnel)',
           controller: _descCtrl,
           maxLines: 2,
           fill: AppColors.cream,
@@ -736,14 +884,23 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
         // percent + conditional, which left code-type promos with no
         // discount and the website applying 0%).
         AppField(
-          label: l?.tr('promotions_field_percent') ?? 'Pourcentage de réduction (%)',
+          label:
+              l?.tr('promotions_field_percent') ??
+              'Pourcentage de réduction (%)',
           controller: _percentCtrl,
           hint: '20',
           keyboard: const TextInputType.numberWithOptions(decimal: true),
           fill: AppColors.cream,
           suffix: Padding(
             padding: const EdgeInsets.all(14),
-            child: Text('%', style: AppText.body(14.5, w: FontWeight.w700, c: AppColors.textMuted)),
+            child: Text(
+              '%',
+              style: AppText.body(
+                14.5,
+                w: FontWeight.w700,
+                c: AppColors.textMuted,
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 14),
@@ -751,27 +908,30 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
         if (_type == 'percent' || _type == 'conditional') ...[
           // Service selection
           FieldLabel(l?.tr('promotions_apply_on') ?? 'Appliquer sur'),
-          Wrap(children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 8, bottom: 8),
-              child: AppChip(
-                l?.tr('promotions_all_services') ?? 'Tous les services',
-                active: _allServices,
-                onTap: () => setState(() {
-                  _allServices = true;
-                  _selectedServices.clear();
-                }),
+          Wrap(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 8, bottom: 8),
+                child: AppChip(
+                  l?.tr('promotions_all_services') ?? 'Tous les services',
+                  active: _allServices,
+                  onTap: () => setState(() {
+                    _allServices = true;
+                    _selectedServices.clear();
+                  }),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 8, bottom: 8),
-              child: AppChip(
-                l?.tr('promotions_specific_services') ?? 'Services spécifiques',
-                active: !_allServices,
-                onTap: () => setState(() => _allServices = false),
+              Padding(
+                padding: const EdgeInsets.only(right: 8, bottom: 8),
+                child: AppChip(
+                  l?.tr('promotions_specific_services') ??
+                      'Services spécifiques',
+                  active: !_allServices,
+                  onTap: () => setState(() => _allServices = false),
+                ),
               ),
-            ),
-          ]),
+            ],
+          ),
           if (!_allServices && widget.services.isNotEmpty) ...[
             const SizedBox(height: 4),
             _ServicesMultiSelect(
@@ -789,7 +949,8 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
-                l?.tr('promotions_no_services') ?? 'Aucun service configuré dans votre salon.',
+                l?.tr('promotions_no_services') ??
+                    'Aucun service configuré dans votre salon.',
                 style: AppText.muted(12.5),
               ),
             ),
@@ -800,7 +961,9 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
         if (_type == 'conditional') ...[
           // Min amount
           AppField(
-            label: l?.tr('promotions_min_amount') ?? 'Dépense minimum (MAD) — optionnel',
+            label:
+                l?.tr('promotions_min_amount') ??
+                'Dépense minimum (MAD) — optionnel',
             controller: _minAmountCtrl,
             hint: '200',
             keyboard: const TextInputType.numberWithOptions(decimal: true),
@@ -809,73 +972,91 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
           const SizedBox(height: 14),
 
           // Valid days
-          FieldLabel(l?.tr('promotions_valid_days') ?? 'Jours valides (optionnel)'),
-          Row(children: [
-            for (final day in _daysList)
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2.5),
-                  child: _DayButton(
-                    label: (l?.tr(_dayLabelKeys[day]!) ?? day).characters.take(3).toString(),
-                    selected: _validDays.contains(day),
-                    onTap: () => setState(() {
-                      if (_validDays.contains(day)) {
-                        _validDays.remove(day);
-                      } else {
-                        _validDays.add(day);
-                      }
-                    }),
+          FieldLabel(
+            l?.tr('promotions_valid_days') ?? 'Jours valides (optionnel)',
+          ),
+          Row(
+            children: [
+              for (final day in _daysList)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                    child: _DayButton(
+                      label: (l?.tr(_dayLabelKeys[day]!) ?? day).characters
+                          .take(3)
+                          .toString(),
+                      selected: _validDays.contains(day),
+                      onTap: () => setState(() {
+                        if (_validDays.contains(day)) {
+                          _validDays.remove(day);
+                        } else {
+                          _validDays.add(day);
+                        }
+                      }),
+                    ),
                   ),
                 ),
-              ),
-          ]),
+            ],
+          ),
           if (_validDays.isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                l?.tr('promotions_all_days_hint') ?? 'Tous les jours si aucun sélectionné',
+                l?.tr('promotions_all_days_hint') ??
+                    'Tous les jours si aucun sélectionné',
                 style: AppText.muted(12),
               ),
             ),
           const SizedBox(height: 14),
 
           // Valid hours
-          FieldLabel(l?.tr('promotions_valid_hours') ?? 'Heures valides (optionnel)'),
-          Row(children: [
-            Expanded(
-              child: _PickerBox(
-                icon: Icons.schedule_rounded,
-                text: _validHoursStart ?? (l?.tr('promotions_hours_from') ?? 'De'),
-                placeholder: _validHoursStart == null,
-                onTap: () => _pickHour(start: true),
+          FieldLabel(
+            l?.tr('promotions_valid_hours') ?? 'Heures valides (optionnel)',
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: _PickerBox(
+                  icon: Icons.schedule_rounded,
+                  text:
+                      _validHoursStart ??
+                      (l?.tr('promotions_hours_from') ?? 'De'),
+                  placeholder: _validHoursStart == null,
+                  onTap: () => _pickHour(start: true),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text('→', style: AppText.muted(14)),
-            ),
-            Expanded(
-              child: _PickerBox(
-                icon: Icons.schedule_rounded,
-                text: _validHoursEnd ?? (l?.tr('promotions_hours_to') ?? 'À'),
-                placeholder: _validHoursEnd == null,
-                onTap: () => _pickHour(start: false),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text('→', style: AppText.muted(14)),
               ),
-            ),
-            if (_validHoursStart != null || _validHoursEnd != null)
-              IconButton(
-                icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textMuted),
-                onPressed: () => setState(() {
-                  _validHoursStart = null;
-                  _validHoursEnd = null;
-                }),
+              Expanded(
+                child: _PickerBox(
+                  icon: Icons.schedule_rounded,
+                  text: _validHoursEnd ?? (l?.tr('promotions_hours_to') ?? 'À'),
+                  placeholder: _validHoursEnd == null,
+                  onTap: () => _pickHour(start: false),
+                ),
               ),
-          ]),
+              if (_validHoursStart != null || _validHoursEnd != null)
+                IconButton(
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                  onPressed: () => setState(() {
+                    _validHoursStart = null;
+                    _validHoursEnd = null;
+                  }),
+                ),
+            ],
+          ),
           if (_validHoursStart == null && _validHoursEnd == null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                l?.tr('promotions_all_day_hint') ?? 'Toute la journée si non défini',
+                l?.tr('promotions_all_day_hint') ??
+                    'Toute la journée si non défini',
                 style: AppText.muted(12),
               ),
             ),
@@ -886,11 +1067,17 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
         _PickerBox(
           icon: Icons.calendar_today_outlined,
           text: _expiresAt == null
-              ? (l?.tr('promotions_expiry_date') ?? "Date d'expiration (optionnel)")
-              : (l?.tr('promotions_expiry_label') ?? 'Expire le {date}').replaceAll('{date}', '${_expiresAt!.day}/${_expiresAt!.month}/${_expiresAt!.year}'),
+              ? (l?.tr('promotions_expiry_date') ??
+                    "Date d'expiration (optionnel)")
+              : (l?.tr('promotions_expiry_label') ?? 'Expire le {date}').replaceAll(
+                  '{date}',
+                  '${_expiresAt!.day}/${_expiresAt!.month}/${_expiresAt!.year}',
+                ),
           placeholder: _expiresAt == null,
           onTap: _pickDate,
-          onClear: _expiresAt != null ? () => setState(() => _expiresAt = null) : null,
+          onClear: _expiresAt != null
+              ? () => setState(() => _expiresAt = null)
+              : null,
         ),
         const SizedBox(height: 20),
 
@@ -913,47 +1100,67 @@ class _AddPromoSheetState extends State<_AddPromoSheet> {
                   child: SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(color: AppColors.green, strokeWidth: 2.4),
+                    child: CircularProgressIndicator(
+                      color: AppColors.green,
+                      strokeWidth: 2.4,
+                    ),
                   ),
                 ),
               )
-            : PrimaryButton(l?.tr('promotions_publish') ?? 'Publier', onTap: _save),
+            : PrimaryButton(
+                l?.tr('promotions_publish') ?? 'Publier',
+                onTap: _save,
+              ),
       ],
     );
   }
 }
 
 class _DayButton extends StatelessWidget {
-  const _DayButton({required this.label, required this.selected, required this.onTap});
+  const _DayButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Material(
-        color: selected ? AppColors.greenDark : AppColors.beige,
-        borderRadius: BorderRadius.circular(21),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(21),
-          onTap: onTap,
-          child: SizedBox(
-            height: 42,
-            child: Center(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-                style: AppText.body(12, w: FontWeight.w700, c: selected ? AppColors.cream : AppColors.greenDeep),
-              ),
+    color: selected ? AppColors.greenDark : AppColors.beige,
+    borderRadius: BorderRadius.circular(21),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(21),
+      onTap: onTap,
+      child: SizedBox(
+        height: 42,
+        child: Center(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.clip,
+            style: AppText.body(
+              12,
+              w: FontWeight.w700,
+              c: selected ? AppColors.cream : AppColors.greenDeep,
             ),
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 /// Tappable field-like box (date / time pickers) with optional clear button.
 class _PickerBox extends StatelessWidget {
-  const _PickerBox({required this.icon, required this.text, required this.placeholder, required this.onTap, this.onClear});
+  const _PickerBox({
+    required this.icon,
+    required this.text,
+    required this.placeholder,
+    required this.onTap,
+    this.onClear,
+  });
   final IconData icon;
   final String text;
   final bool placeholder;
@@ -962,39 +1169,52 @@ class _PickerBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(AppRadius.field),
+    child: Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: AppColors.cream,
         borderRadius: BorderRadius.circular(AppRadius.field),
-        child: Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: AppColors.cream,
-            borderRadius: BorderRadius.circular(AppRadius.field),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(children: [
-            Icon(icon, size: 18, color: AppColors.green),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                text,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.body(14.5, w: FontWeight.w600, c: placeholder ? AppColors.textDisabled : AppColors.greenDeep),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: AppColors.green),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.body(
+                14.5,
+                w: FontWeight.w600,
+                c: placeholder ? AppColors.textDisabled : AppColors.greenDeep,
               ),
             ),
-            if (onClear != null)
-              GestureDetector(
-                onTap: onClear,
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(Icons.close_rounded, size: 18, color: AppColors.textMuted),
+          ),
+          if (onClear != null)
+            GestureDetector(
+              onTap: onClear,
+              child: const Padding(
+                padding: EdgeInsets.all(4),
+                child: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: AppColors.textMuted,
                 ),
-              )
-            else
-              const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textMuted),
-          ]),
-        ),
-      );
+              ),
+            )
+          else
+            const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: AppColors.textMuted,
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 // ── Promo groups & cards ─────────────────────────────────────────────────────
@@ -1041,14 +1261,21 @@ class _PromoGroupSection extends StatelessWidget {
                 IconTile(icon, bg: iconBg, fg: iconColor, size: 40, radius: 13),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(label, style: AppText.body(15, w: FontWeight.w700)),
+                  child: Text(
+                    label,
+                    style: AppText.body(15, w: FontWeight.w700),
+                  ),
                 ),
                 CountBadge(count),
                 const SizedBox(width: 6),
                 AnimatedRotation(
                   turns: expanded ? 0.5 : 0,
                   duration: const Duration(milliseconds: 200),
-                  child: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textMuted, size: 24),
+                  child: const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: AppColors.textMuted,
+                    size: 24,
+                  ),
                 ),
               ],
             ),
@@ -1096,17 +1323,30 @@ class _PromoTile extends StatelessWidget {
     final hasDiscount = pct != null && pct > 0;
     // Hide the code chip when the title IS the code (common case for
     // owners who reuse the code as the promo's display name).
-    final codeIsRedundant = promo.promoCode != null &&
+    final codeIsRedundant =
+        promo.promoCode != null &&
         promo.promoCode!.trim().toLowerCase() ==
             promo.title.trim().toLowerCase();
 
     final pills = <Widget>[
       if (promo.isAiGenerated)
-        Pill(l?.tr('promotions_badge_ai') ?? '⚡', bg: AppColors.greenDark, fg: AppColors.greenMint),
+        Pill(
+          l?.tr('promotions_badge_ai') ?? '⚡',
+          bg: AppColors.greenDark,
+          fg: AppColors.greenMint,
+        ),
       if (isExpired)
-        Pill(l?.tr('promotions_badge_expired') ?? 'Expirée', bg: AppColors.beige, fg: AppColors.textMuted)
+        Pill(
+          l?.tr('promotions_badge_expired') ?? 'Expirée',
+          bg: AppColors.beige,
+          fg: AppColors.textMuted,
+        )
       else if (hasDiscount)
-        Pill('-${pct.toStringAsFixed(0)}%', bg: AppColors.greenSoft, fg: AppColors.greenOk),
+        Pill(
+          '-${pct.toStringAsFixed(0)}%',
+          bg: AppColors.greenSoft,
+          fg: AppColors.greenOk,
+        ),
       if (promo.promoCode != null && !codeIsRedundant)
         Container(
           height: 24,
@@ -1117,8 +1357,13 @@ class _PromoTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: AppColors.border),
           ),
-          child: Text(promo.promoCode!,
-              style: AppText.body(11.5, w: FontWeight.w800).copyWith(letterSpacing: 1.2)),
+          child: Text(
+            promo.promoCode!,
+            style: AppText.body(
+              11.5,
+              w: FontWeight.w800,
+            ).copyWith(letterSpacing: 1.2),
+          ),
         ),
     ];
 
@@ -1132,12 +1377,18 @@ class _PromoTile extends StatelessWidget {
       final n = promo.redemptionCount;
       subtitleIcon = Icons.people_outline_rounded;
       if (n == 0) {
-        subtitle = l?.tr('promotions_ai_no_redemptions') ?? 'Aucune utilisation pour le moment';
+        subtitle =
+            l?.tr('promotions_ai_no_redemptions') ??
+            'Aucune utilisation pour le moment';
       } else {
         // FR/EN/ES split on n==1; AR's plural rules are richer but the
         // _other variant is OK for 2+ in this UX (avoids dual/few/many).
-        final key = n == 1 ? 'promotions_ai_redemption_count_one' : 'promotions_ai_redemption_count_other';
-        final fallback = n == 1 ? '1 personne a profité de cette offre' : '$n personnes ont profité de cette offre';
+        final key = n == 1
+            ? 'promotions_ai_redemption_count_one'
+            : 'promotions_ai_redemption_count_other';
+        final fallback = n == 1
+            ? '1 personne a profité de cette offre'
+            : '$n personnes ont profité de cette offre';
         subtitle = (l?.tr(key) ?? fallback).replaceAll('{n}', '$n');
       }
     } else if (promo.description.trim().isNotEmpty) {
@@ -1166,72 +1417,113 @@ class _PromoTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(children: [
-                      // Active/expired status as a small dot.
-                      Container(
-                        width: 7,
-                        height: 7,
-                        margin: const EdgeInsetsDirectional.only(end: 7),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: !isExpired && promo.isActive ? AppColors.green : AppColors.textDisabled,
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          promo.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.body(14.5, w: FontWeight.w700, c: isExpired ? AppColors.textMuted : AppColors.greenDeep),
-                        ),
-                      ),
-                    ]),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 2),
-                      Row(children: [
-                        if (subtitleIcon != null) ...[
-                          Icon(subtitleIcon, size: 13, color: AppColors.green),
-                          const SizedBox(width: 4),
-                        ],
-                        Expanded(
-                          child: Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: subtitleIcon != null
-                                ? AppText.body(12, w: FontWeight.w600, c: AppColors.green)
-                                : AppText.muted(12),
+                    Row(
+                      children: [
+                        // Active/expired status as a small dot.
+                        Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsetsDirectional.only(end: 7),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: !isExpired && promo.isActive
+                                ? AppColors.green
+                                : AppColors.textDisabled,
                           ),
                         ),
-                      ]),
+                        Expanded(
+                          child: Text(
+                            promo.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.body(
+                              14.5,
+                              w: FontWeight.w700,
+                              c: isExpired
+                                  ? AppColors.textMuted
+                                  : AppColors.greenDeep,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          if (subtitleIcon != null) ...[
+                            Icon(
+                              subtitleIcon,
+                              size: 13,
+                              color: AppColors.green,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: subtitleIcon != null
+                                  ? AppText.body(
+                                      12,
+                                      w: FontWeight.w600,
+                                      c: AppColors.green,
+                                    )
+                                  : AppText.muted(12),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                     // Show "Pour {name}" only when the promo actually targets
                     // ONE specific client (manual targeted, or transitional
                     // old per-client AI doc still in flight). Rule-based AI
                     // promos have `targetedClientId == null`.
-                    if (promo.targetedClientId != null && promo.targetedClientName != null) ...[
+                    if (promo.targetedClientId != null &&
+                        promo.targetedClientName != null) ...[
                       const SizedBox(height: 3),
-                      Row(children: [
-                        const Icon(Icons.person_outline_rounded, size: 13, color: AppColors.green),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            (l?.tr('promotions_for_client') ?? 'Pour {name}').replaceAll('{name}', promo.targetedClientName!),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.body(12, w: FontWeight.w600, c: AppColors.green),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.person_outline_rounded,
+                            size: 13,
+                            color: AppColors.green,
                           ),
-                        ),
-                      ]),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              (l?.tr('promotions_for_client') ?? 'Pour {name}')
+                                  .replaceAll(
+                                    '{name}',
+                                    promo.targetedClientName!,
+                                  ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.body(
+                                12,
+                                w: FontWeight.w600,
+                                c: AppColors.green,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                     // Rule-based AI promos have no per-instance expiry (they
                     // stay live as long as the rule is enabled). Old
                     // per-client AI docs still carry a +7d expiry — show it
                     // for those, hide for rule-based.
-                    if (promo.expiresAt != null && !isExpired && !promo.isAiRuleBased) ...[
+                    if (promo.expiresAt != null &&
+                        !isExpired &&
+                        !promo.isAiRuleBased) ...[
                       const SizedBox(height: 3),
                       Text(
-                        (l?.tr('promotions_expiry_label') ?? 'Expire le {date}').replaceAll('{date}', '${promo.expiresAt!.day}/${promo.expiresAt!.month}/${promo.expiresAt!.year}'),
+                        (l?.tr('promotions_expiry_label') ?? 'Expire le {date}')
+                            .replaceAll(
+                              '{date}',
+                              '${promo.expiresAt!.day}/${promo.expiresAt!.month}/${promo.expiresAt!.year}',
+                            ),
                         style: AppText.muted(11.5),
                       ),
                     ],
@@ -1293,7 +1585,9 @@ class _EmptyPromos extends StatelessWidget {
           EmptyState(
             icon: Icons.local_offer_outlined,
             title: l?.tr('promotions_empty_title') ?? 'Aucune promotion créée',
-            text: l?.tr('promotions_empty_subtitle') ?? 'Créez des offres attractives pour fidéliser\nvos clients et attirer de nouvelles réservations.',
+            text:
+                l?.tr('promotions_empty_subtitle') ??
+                'Créez des offres attractives pour fidéliser\nvos clients et attirer de nouvelles réservations.',
             boxed: false,
           ),
           PrimaryButton(
@@ -1350,7 +1644,12 @@ class _SliderRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Pill(valueLabel, bg: AppColors.greenSoft, fg: AppColors.greenOk, height: 28),
+            Pill(
+              valueLabel,
+              bg: AppColors.greenSoft,
+              fg: AppColors.greenOk,
+              height: 28,
+            ),
           ],
         ),
         SliderTheme(
@@ -1376,46 +1675,68 @@ class _SliderRow extends StatelessWidget {
 
 /// Title + subtitle on the left, toggle on the right.
 class _ToggleRow extends StatelessWidget {
-  const _ToggleRow({required this.title, required this.subtitle, required this.value, required this.onChanged});
+  const _ToggleRow({
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
   final String title;
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
 
   @override
-  Widget build(BuildContext context) => Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Text(title, style: AppText.body(14, w: FontWeight.w700)),
             Text(subtitle, style: AppText.muted(12)),
-          ]),
+          ],
         ),
-        const SizedBox(width: 8),
-        AppToggle(value: value, onChanged: onChanged),
-      ]);
+      ),
+      const SizedBox(width: 8),
+      AppToggle(value: value, onChanged: onChanged),
+    ],
+  );
 }
 
 /// Settings card header : icon tile + title/subtitle + trailing (toggle or spinner).
 class _SettingHeader extends StatelessWidget {
-  const _SettingHeader({required this.icon, required this.iconBg, required this.iconFg, required this.title, required this.subtitle, required this.trailing});
+  const _SettingHeader({
+    required this.icon,
+    required this.iconBg,
+    required this.iconFg,
+    required this.title,
+    required this.subtitle,
+    required this.trailing,
+  });
   final IconData icon;
   final Color iconBg, iconFg;
   final String title, subtitle;
   final Widget trailing;
 
   @override
-  Widget build(BuildContext context) => Row(children: [
-        IconTile(icon, bg: iconBg, fg: iconFg, size: 40, radius: 13),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget build(BuildContext context) => Row(
+    children: [
+      IconTile(icon, bg: iconBg, fg: iconFg, size: 40, radius: 13),
+      const SizedBox(width: 10),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Text(title, style: AppText.body(15, w: FontWeight.w700)),
             Text(subtitle, style: AppText.muted(12.5)),
-          ]),
+          ],
         ),
-        const SizedBox(width: 8),
-        trailing,
-      ]);
+      ),
+      const SizedBox(width: 8),
+      trailing,
+    ],
+  );
 }
 
 const Widget _smallSpinner = SizedBox(
@@ -1472,7 +1793,11 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(l?.tr('promotions_google_review_how_to_link') ?? 'Comment obtenir le lien ?', style: AppText.title(20)),
+                Text(
+                  l?.tr('promotions_google_review_how_to_link') ??
+                      'Comment obtenir le lien ?',
+                  style: AppText.title(20),
+                ),
                 const SizedBox(height: 10),
                 Flexible(
                   child: SingleChildScrollView(
@@ -1490,7 +1815,11 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                PrimaryButton(l?.tr('common_ok') ?? 'OK', height: 48, onTap: () => Navigator.pop(dCtx)),
+                PrimaryButton(
+                  l?.tr('common_ok') ?? 'OK',
+                  height: 48,
+                  onTap: () => Navigator.pop(dCtx),
+                ),
               ],
             ),
           ),
@@ -1502,16 +1831,20 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
   void _showSettingsDialog({bool forceEnable = false}) {
     final l = AppLocalizations.of(context);
     final percentCtrl = TextEditingController(
-        text: '${widget.config['discountPercent'] ?? 10}');
+      text: '${widget.config['discountPercent'] ?? 10}',
+    );
     final mapsUrlCtrl = TextEditingController(
-        text: widget.config['googleMapsUrl'] ?? '');
+      text: widget.config['googleMapsUrl'] ?? '',
+    );
     bool saving = false;
     // Inline error — SnackBars render under a modal bottom sheet.
     String? error;
 
     showAdaptiveSheet(
       context,
-      title: l?.tr('promotions_google_review_settings') ?? 'Paramètres de la récompense',
+      title:
+          l?.tr('promotions_google_review_settings') ??
+          'Paramètres de la récompense',
       heightFactor: .7,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => Column(
@@ -1519,22 +1852,37 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AppField(
-              label: l?.tr('promotions_google_review_discount') ?? 'Réduction offerte (%)',
+              label:
+                  l?.tr('promotions_google_review_discount') ??
+                  'Réduction offerte (%)',
               controller: percentCtrl,
               keyboard: TextInputType.number,
               hint: l?.tr('promotions_review_discount_hint') ?? 'Ex : 10',
               fill: AppColors.cream,
               suffix: Padding(
                 padding: const EdgeInsets.all(14),
-                child: Text('%', style: AppText.body(14.5, w: FontWeight.w700, c: AppColors.textMuted)),
+                child: Text(
+                  '%',
+                  style: AppText.body(
+                    14.5,
+                    w: FontWeight.w700,
+                    c: AppColors.textMuted,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 14),
             AppField(
-              label: l?.tr('promotions_google_review_maps_url') ?? 'Lien d\'avis Google ou Maps',
+              label:
+                  l?.tr('promotions_google_review_maps_url') ??
+                  'Lien d\'avis Google ou Maps',
               trailingLabel: GestureDetector(
                 onTap: () => _showLinkHelp(ctx),
-                child: const Icon(Icons.help_outline_rounded, size: 18, color: AppColors.textMuted),
+                child: const Icon(
+                  Icons.help_outline_rounded,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
               ),
               controller: mapsUrlCtrl,
               icon: Icons.link_rounded,
@@ -1544,20 +1892,34 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
             ),
             if (error != null) ...[
               const SizedBox(height: 12),
-              InfoBox(text: error!, icon: Icons.error_outline_rounded, bg: AppColors.redBg, fg: AppColors.redFg),
+              InfoBox(
+                text: error!,
+                icon: Icons.error_outline_rounded,
+                bg: AppColors.redBg,
+                fg: AppColors.redFg,
+              ),
             ],
             const SizedBox(height: 20),
             saving
-                ? const SizedBox(height: 54, child: Center(child: _smallSpinner))
+                ? const SizedBox(
+                    height: 54,
+                    child: Center(child: _smallSpinner),
+                  )
                 : PrimaryButton(
                     l?.tr('common_save') ?? 'Enregistrer',
                     onTap: () async {
-                      final percent = int.tryParse(percentCtrl.text.trim()) ?? 10;
-                      final mapsUrl = _normalizeGoogleReviewUrl(mapsUrlCtrl.text);
+                      final percent =
+                          int.tryParse(percentCtrl.text.trim()) ?? 10;
+                      final mapsUrl = _normalizeGoogleReviewUrl(
+                        mapsUrlCtrl.text,
+                      );
                       if (percent <= 0 || percent > 100) return;
                       if (forceEnable && mapsUrl.isEmpty) {
-                        setDlgState(() => error = l?.tr('promotions_google_review_url_required') ??
-                            'Merci d\'entrer votre lien d\'avis ou Google Maps pour activer la récompense.');
+                        setDlgState(
+                          () => error =
+                              l?.tr('promotions_google_review_url_required') ??
+                              'Merci d\'entrer votre lien d\'avis ou Google Maps pour activer la récompense.',
+                        );
                         return;
                       }
                       setDlgState(() {
@@ -1570,14 +1932,19 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
                         'googleMapsUrl': mapsUrl,
                       };
                       try {
-                        await _db.updateGoogleReviewReward(widget.salonId, newConfig);
+                        await _db.updateGoogleReviewReward(
+                          widget.salonId,
+                          newConfig,
+                        );
                         if (ctx.mounted) Navigator.pop(ctx);
                       } catch (_) {
                         // Spinner used to stay stuck on a failed write.
                         if (ctx.mounted) {
                           setDlgState(() {
                             saving = false;
-                            error = l?.tr('common_save_error') ?? 'Enregistrement impossible. Réessayez.';
+                            error =
+                                l?.tr('common_save_error') ??
+                                'Enregistrement impossible. Réessayez.';
                           });
                         }
                       }
@@ -1607,13 +1974,17 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
     // Letters of the name only, bounded on the CLEANED string (the old
     // substring used the raw length and threw on names like "Al B"), plus
     // a random suffix so codes aren't guessable (AVISMARI10).
-    final letters = reward.clientName
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z]'), '');
+    final letters = reward.clientName.toUpperCase().replaceAll(
+      RegExp(r'[^A-Z]'),
+      '',
+    );
     final prefix = letters.length > 4 ? letters.substring(0, 4) : letters;
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final rnd = Random.secure();
-    final suffix = List.generate(3, (_) => alphabet[rnd.nextInt(alphabet.length)]).join();
+    final suffix = List.generate(
+      3,
+      (_) => alphabet[rnd.nextInt(alphabet.length)],
+    ).join();
     final code = 'AVIS$prefix$percent$suffix';
     await _db.validateReviewReward(reward.id, code);
     if (mounted) {
@@ -1633,9 +2004,10 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
       context,
       icon: Icons.block_rounded,
       title: l?.tr('promotions_review_reject_title') ?? 'Refuser cet avis ?',
-      text: (l?.tr('promotions_review_reject_body') ??
-              'La demande de {name} sera refusée, aucun code promo ne sera envoyé.')
-          .replaceAll('{name}', reward.clientName),
+      text:
+          (l?.tr('promotions_review_reject_body') ??
+                  'La demande de {name} sera refusée, aucun code promo ne sera envoyé.')
+              .replaceAll('{name}', reward.clientName),
       confirm: l?.tr('promotions_review_reject') ?? 'Refuser',
       cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
@@ -1658,15 +2030,25 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
             icon: Icons.star_rounded,
             iconBg: AppColors.goldBg,
             iconFg: AppColors.goldFg,
-            title: l?.tr('promo_google_title') ?? 'Offrir une réduction pour un avis Google',
+            title:
+                l?.tr('promo_google_title') ??
+                'Offrir une réduction pour un avis Google',
             subtitle: widget.enabled
                 ? '$percent% ${l?.tr('promo_google_active') ?? 'de réduction à la validation'}'
-                : (l?.tr('promo_google_inactive') ?? 'Activez pour récompenser vos clients'),
-            trailing: AppToggle(value: widget.enabled, onChanged: (v) => _toggleEnabled(v)),
+                : (l?.tr('promo_google_inactive') ??
+                      'Activez pour récompenser vos clients'),
+            trailing: AppToggle(
+              value: widget.enabled,
+              onChanged: (v) => _toggleEnabled(v),
+            ),
           ),
           if (widget.enabled) ...[
             const SizedBox(height: 6),
-            KvRow(l?.tr('promotions_google_review_discount') ?? 'Réduction offerte (%)', '$percent %'),
+            KvRow(
+              l?.tr('promotions_google_review_discount') ??
+                  'Réduction offerte (%)',
+              '$percent %',
+            ),
             if (mapsUrl.isNotEmpty) ...[
               Container(
                 height: 46,
@@ -1676,13 +2058,24 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
                   borderRadius: BorderRadius.circular(AppRadius.field),
                   border: Border.all(color: AppColors.border),
                 ),
-                child: Row(children: [
-                  const Icon(Icons.link_rounded, size: 18, color: AppColors.textMuted),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(mapsUrl, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body(13.5, w: FontWeight.w600)),
-                  ),
-                ]),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.link_rounded,
+                      size: 18,
+                      color: AppColors.textMuted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        mapsUrl,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(13.5, w: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
             ],
@@ -1712,7 +2105,9 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionLabel(l?.tr('promotions_google_review_how') ?? 'Comment ça fonctionne ?'),
+          SectionLabel(
+            l?.tr('promotions_google_review_how') ?? 'Comment ça fonctionne ?',
+          ),
           for (var i = 0; i < steps.length; i++)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -1723,8 +2118,18 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
                     width: 28,
                     height: 28,
                     alignment: Alignment.center,
-                    decoration: const BoxDecoration(color: AppColors.greenSoft, shape: BoxShape.circle),
-                    child: Text('${i + 1}', style: AppText.body(13, w: FontWeight.w800, c: AppColors.greenOk)),
+                    decoration: const BoxDecoration(
+                      color: AppColors.greenSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      '${i + 1}',
+                      style: AppText.body(
+                        13,
+                        w: FontWeight.w800,
+                        c: AppColors.greenOk,
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1757,7 +2162,8 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
                 children: [
                   const SizedBox(height: 4),
                   SectionLabel(
-                    l?.tr('promotions_review_pending_title') ?? 'Avis en attente de validation',
+                    l?.tr('promotions_review_pending_title') ??
+                        'Avis en attente de validation',
                     count: rewards.length,
                   ),
                   const SizedBox(height: 6),
@@ -1812,8 +2218,12 @@ class _ReviewRewardTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(reward.clientName,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body(14.5, w: FontWeight.w700)),
+                    Text(
+                      reward.clientName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(14.5, w: FontWeight.w700),
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       '$date · ${(l?.tr('promotions_review_discount_to_offer') ?? '{percent}% de réduction à offrir').replaceAll('{percent}', '${reward.discountPercent}')}',
@@ -1836,13 +2246,29 @@ class _ReviewRewardTile extends StatelessWidget {
                   }
                 },
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: AppSpace.minTouch),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.open_in_new_rounded, size: 15, color: AppColors.green),
-                    const SizedBox(width: 6),
-                    Text(l?.tr('promotions_review_view_google') ?? 'Voir les avis Google',
-                        style: AppText.body(13.5, w: FontWeight.w700, c: AppColors.green)),
-                  ]),
+                  constraints: const BoxConstraints(
+                    minHeight: AppSpace.minTouch,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.open_in_new_rounded,
+                        size: 15,
+                        color: AppColors.green,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        l?.tr('promotions_review_view_google') ??
+                            'Voir les avis Google',
+                        style: AppText.body(
+                          13.5,
+                          w: FontWeight.w700,
+                          c: AppColors.green,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             )
@@ -1909,7 +2335,11 @@ class _RewardToggleState extends State<_RewardToggle> {
       if (mounted) {
         setState(() => _enabled = !value);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e')),
+          SnackBar(
+            content: Text(
+              '${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e',
+            ),
+          ),
         );
       }
     } finally {
@@ -1923,9 +2353,7 @@ class _RewardToggleState extends State<_RewardToggle> {
       context,
       title: l?.tr('promo_loyalty_dialog_title') ?? 'Configurer la fidélité',
       heightFactor: .7,
-      builder: (_) => _LoyaltyConfigDialog(
-        initial: widget.salon.loyaltyConfig,
-      ),
+      builder: (_) => _LoyaltyConfigDialog(initial: widget.salon.loyaltyConfig),
     );
     if (saved == null || !mounted) return;
     try {
@@ -1943,7 +2371,11 @@ class _RewardToggleState extends State<_RewardToggle> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e')),
+        SnackBar(
+          content: Text(
+            '${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e',
+          ),
+        ),
       );
     }
   }
@@ -1960,8 +2392,8 @@ class _RewardToggleState extends State<_RewardToggle> {
     final expLabel = neverExpire
         ? (l?.tr('promo_loyalty_never_expire') ?? 'Aucune expiration')
         : (l?.tr('promo_loyalty_weeks_days') ?? '{weeks} sem · {days} j')
-            .replaceAll('{weeks}', '${expDays ~/ 7}')
-            .replaceAll('{days}', '$expDays');
+              .replaceAll('{weeks}', '${expDays ~/ 7}')
+              .replaceAll('{days}', '$expDays');
 
     return AppCard(
       child: Column(
@@ -1973,14 +2405,24 @@ class _RewardToggleState extends State<_RewardToggle> {
             iconFg: AppColors.goldFg,
             title: l?.tr('promo_loyalty_title') ?? 'Points de fidélité',
             subtitle: _enabled
-                ? (l?.tr('promo_loyalty_active') ?? 'Les clients cumulent des points')
+                ? (l?.tr('promo_loyalty_active') ??
+                      'Les clients cumulent des points')
                 : (l?.tr('promo_loyalty_inactive') ?? 'Système désactivé'),
-            trailing: _saving ? _smallSpinner : AppToggle(value: _enabled, onChanged: _toggle),
+            trailing: _saving
+                ? _smallSpinner
+                : AppToggle(value: _enabled, onChanged: _toggle),
           ),
           if (_enabled) ...[
             const SizedBox(height: 6),
-            KvRow(l?.tr('promo_loyalty_cashback_label') ?? 'Pourcentage de cashback', '$cashback %'),
-            KvRow(l?.tr('promo_loyalty_expiration_label') ?? 'Durée de validité', expLabel),
+            KvRow(
+              l?.tr('promo_loyalty_cashback_label') ??
+                  'Pourcentage de cashback',
+              '$cashback %',
+            ),
+            KvRow(
+              l?.tr('promo_loyalty_expiration_label') ?? 'Durée de validité',
+              expLabel,
+            ),
             const SizedBox(height: 8),
             SoftButton(
               l?.tr('promo_loyalty_configure') ?? 'Configurer les paramètres',
@@ -2045,9 +2487,7 @@ class _LoyaltyConfigDialogState extends State<_LoyaltyConfigDialog> {
   String _weeksLabel(AppLocalizations? l, int days) {
     final weeks = days ~/ 7;
     final tmpl = l?.tr('promo_loyalty_weeks_days') ?? '{weeks} sem · {days} j';
-    return tmpl
-        .replaceAll('{weeks}', '$weeks')
-        .replaceAll('{days}', '$days');
+    return tmpl.replaceAll('{weeks}', '$weeks').replaceAll('{days}', '$days');
   }
 
   @override
@@ -2058,8 +2498,11 @@ class _LoyaltyConfigDialogState extends State<_LoyaltyConfigDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _SliderRow(
-          title: l?.tr('promo_loyalty_cashback_label') ?? 'Pourcentage de cashback',
-          subtitle: l?.tr('promo_loyalty_cashback_hint') ?? 'Crédité au RDV terminé',
+          title:
+              l?.tr('promo_loyalty_cashback_label') ??
+              'Pourcentage de cashback',
+          subtitle:
+              l?.tr('promo_loyalty_cashback_hint') ?? 'Crédité au RDV terminé',
           valueLabel: '$_cashbackPercent%',
           value: _cashbackPercent.toDouble(),
           min: 1,
@@ -2070,15 +2513,20 @@ class _LoyaltyConfigDialogState extends State<_LoyaltyConfigDialog> {
         const Divider(height: 24, color: AppColors.divider),
         _ToggleRow(
           title: l?.tr('promo_loyalty_never_expire') ?? 'Aucune expiration',
-          subtitle: l?.tr('promo_loyalty_never_expire_hint') ?? 'Les points ne périment jamais',
+          subtitle:
+              l?.tr('promo_loyalty_never_expire_hint') ??
+              'Les points ne périment jamais',
           value: _neverExpire,
           onChanged: (v) => setState(() => _neverExpire = v),
         ),
         if (!_neverExpire) ...[
           const SizedBox(height: 14),
           _SliderRow(
-            title: l?.tr('promo_loyalty_expiration_label') ?? 'Durée de validité',
-            subtitle: l?.tr('promo_loyalty_expiration_hint') ?? 'Au-delà, les points sont annulés',
+            title:
+                l?.tr('promo_loyalty_expiration_label') ?? 'Durée de validité',
+            subtitle:
+                l?.tr('promo_loyalty_expiration_hint') ??
+                'Au-delà, les points sont annulés',
             valueLabel: _weeksLabel(l, _expirationDays),
             value: _expirationDays.toDouble(),
             min: _expMin.toDouble(),
@@ -2092,7 +2540,8 @@ class _LoyaltyConfigDialogState extends State<_LoyaltyConfigDialog> {
         ],
         const SizedBox(height: 12),
         InfoBox(
-          text: l?.tr('promo_loyalty_non_retroactive') ??
+          text:
+              l?.tr('promo_loyalty_non_retroactive') ??
               'Les changements ne s\'appliquent qu\'aux nouveaux RDV. Les points déjà crédités gardent leur % et leur date d\'expiration.',
         ),
         const SizedBox(height: 20),
@@ -2138,7 +2587,8 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
         tone: AppColors.green,
         toneBg: AppColors.greenSoft,
         title: l?.tr('promo_ai_title') ?? 'Réductions intelligentes',
-        text: l?.tr('promo_ai_dialog_body') ??
+        text:
+            l?.tr('promo_ai_dialog_body') ??
             'L\'IA analysera vos clients chaque jour et créera des promotions ciblées :\n\n'
                 '• Meilleur client du mois\n'
                 '• Client absent depuis longtemps\n'
@@ -2183,7 +2633,11 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
       if (mounted) {
         setState(() => _enabled = !value);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e')),
+          SnackBar(
+            content: Text(
+              '${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e',
+            ),
+          ),
         );
       }
     } finally {
@@ -2202,22 +2656,30 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
     bool birthdayEnabled = config['birthdayEnabled'] ?? true;
     int birthdayPercent = config['birthdayPercent'] ?? 20;
 
-    Widget row(String title, String subtitle, String valueLabel, int value,
-            int min, int max, ValueChanged<int> onChanged) =>
-        _SliderRow(
-          title: title,
-          subtitle: subtitle,
-          valueLabel: valueLabel,
-          value: value.toDouble(),
-          min: min.toDouble(),
-          max: max.toDouble(),
-          divisions: max - min,
-          onChanged: (v) => onChanged(v.round()),
-        );
+    Widget row(
+      String title,
+      String subtitle,
+      String valueLabel,
+      int value,
+      int min,
+      int max,
+      ValueChanged<int> onChanged,
+    ) => _SliderRow(
+      title: title,
+      subtitle: subtitle,
+      valueLabel: valueLabel,
+      value: value.toDouble(),
+      min: min.toDouble(),
+      max: max.toDouble(),
+      divisions: max - min,
+      onChanged: (v) => onChanged(v.round()),
+    );
 
     final saved = await showAdaptiveSheet<bool>(
       context,
-      title: l?.tr('promotions_ai_config_title') ?? 'Configurer les Réductions intelligentes',
+      title:
+          l?.tr('promotions_ai_config_title') ??
+          'Configurer les Réductions intelligentes',
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => Column(
           mainAxisSize: MainAxisSize.min,
@@ -2225,7 +2687,8 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
           children: [
             row(
               l?.tr('promo_ai_best_client') ?? 'Meilleur client',
-              l?.tr('promotions_ai_best_client_hint') ?? 'Réduction pour le top client du mois',
+              l?.tr('promotions_ai_best_client_hint') ??
+                  'Réduction pour le top client du mois',
               '$topPercent%',
               topPercent,
               5,
@@ -2235,7 +2698,8 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
             const Divider(height: 24, color: AppColors.divider),
             row(
               l?.tr('promo_ai_absent_client') ?? 'Client absent',
-              l?.tr('promotions_ai_absent_hint') ?? 'Réduction pour récupérer un client',
+              l?.tr('promotions_ai_absent_hint') ??
+                  'Réduction pour récupérer un client',
               '$winBackPercent%',
               winBackPercent,
               5,
@@ -2245,8 +2709,12 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
             const SizedBox(height: 8),
             row(
               l?.tr('promotions_ai_absent_weeks') ?? 'Semaines d\'absence',
-              l?.tr('promotions_ai_absent_weeks_hint') ?? 'Après combien de semaines ?',
-              (l?.tr('promotions_ai_weeks_value') ?? '{n} sem.').replaceAll('{n}', '$winBackWeeks'),
+              l?.tr('promotions_ai_absent_weeks_hint') ??
+                  'Après combien de semaines ?',
+              (l?.tr('promotions_ai_weeks_value') ?? '{n} sem.').replaceAll(
+                '{n}',
+                '$winBackWeeks',
+              ),
               winBackWeeks,
               2,
               8,
@@ -2265,7 +2733,8 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
             const SizedBox(height: 8),
             row(
               l?.tr('promotions_ai_min_visits') ?? 'Visites minimum',
-              l?.tr('promotions_ai_min_visits_hint') ?? 'Nombre de visites pour être fidèle',
+              l?.tr('promotions_ai_min_visits_hint') ??
+                  'Nombre de visites pour être fidèle',
               '$loyalMinVisits',
               loyalMinVisits,
               5,
@@ -2274,16 +2743,21 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
             ),
             const Divider(height: 24, color: AppColors.divider),
             _ToggleRow(
-              title: l?.tr('promotions_ai_birthday_title') ?? 'Promo anniversaire',
-              subtitle: l?.tr('promotions_ai_birthday_hint') ?? 'Envoyer un message + offrir une réduction le jour J',
+              title:
+                  l?.tr('promotions_ai_birthday_title') ?? 'Promo anniversaire',
+              subtitle:
+                  l?.tr('promotions_ai_birthday_hint') ??
+                  'Envoyer un message + offrir une réduction le jour J',
               value: birthdayEnabled,
               onChanged: (v) => setDialogState(() => birthdayEnabled = v),
             ),
             if (birthdayEnabled) ...[
               const SizedBox(height: 14),
               row(
-                l?.tr('promotions_ai_birthday_percent') ?? 'Réduction anniversaire',
-                l?.tr('promotions_ai_birthday_percent_hint') ?? 'Offre envoyée le jour de l\'anniversaire',
+                l?.tr('promotions_ai_birthday_percent') ??
+                    'Réduction anniversaire',
+                l?.tr('promotions_ai_birthday_percent_hint') ??
+                    'Offre envoyée le jour de l\'anniversaire',
                 '$birthdayPercent%',
                 birthdayPercent,
                 5,
@@ -2337,7 +2811,11 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e')),
+            SnackBar(
+              content: Text(
+                '${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e',
+              ),
+            ),
           );
         }
       }
@@ -2368,22 +2846,30 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
             iconFg: AppColors.greenMint,
             title: l?.tr('promo_ai_title') ?? 'Réductions intelligentes',
             subtitle: _enabled
-                ? (l?.tr('promo_ai_subtitle_on') ?? 'Promotions ciblées automatiques')
+                ? (l?.tr('promo_ai_subtitle_on') ??
+                      'Promotions ciblées automatiques')
                 : (l?.tr('promo_ai_subtitle_off') ?? 'Désactivé'),
-            trailing: _saving ? _smallSpinner : AppToggle(value: _enabled, onChanged: _toggle),
+            trailing: _saving
+                ? _smallSpinner
+                : AppToggle(value: _enabled, onChanged: _toggle),
           ),
           if (_enabled) ...[
             const SizedBox(height: 6),
-            KvRow(l?.tr('promo_ai_best_client') ?? 'Meilleur client', '$topPercent %'),
+            KvRow(
+              l?.tr('promo_ai_best_client') ?? 'Meilleur client',
+              '$topPercent %',
+            ),
             KvRow(
               l?.tr('promo_ai_absent_client') ?? 'Client absent',
-              (l?.tr('promotions_ai_absent_summary') ?? '{percent} % · après {weeks} sem.')
+              (l?.tr('promotions_ai_absent_summary') ??
+                      '{percent} % · après {weeks} sem.')
                   .replaceAll('{percent}', '$winBackPercent')
                   .replaceAll('{weeks}', '$winBackWeeks'),
             ),
             KvRow(
               l?.tr('promo_ai_loyal_client') ?? 'Client fidèle',
-              (l?.tr('promotions_ai_loyal_summary') ?? '{percent} % · dès {visits} visites')
+              (l?.tr('promotions_ai_loyal_summary') ??
+                      '{percent} % · dès {visits} visites')
                   .replaceAll('{percent}', '$loyalPercent')
                   .replaceAll('{visits}', '$loyalMinVisits'),
             ),
@@ -2395,7 +2881,8 @@ class _AiPromoToggleState extends State<_AiPromoToggle> {
             ),
             const SizedBox(height: 8),
             SoftButton(
-              l?.tr('promo_ai_configure_percentages') ?? 'Configurer les pourcentages',
+              l?.tr('promo_ai_configure_percentages') ??
+                  'Configurer les pourcentages',
               icon: Icons.tune_rounded,
               height: 44,
               onTap: _showConfigDialog,
@@ -2436,10 +2923,10 @@ class _ServicesMultiSelectState extends State<_ServicesMultiSelect> {
     final count = widget.selected.length;
     final label = count == 0
         ? (widget.l?.tr('promotions_select_services') ??
-            'Sélectionner les services')
+              'Sélectionner les services')
         : (widget.l?.tr('promotions_selected_services_count') ??
-                '{count} service(s) sélectionné(s)')
-            .replaceAll('{count}', '$count');
+                  '{count} service(s) sélectionné(s)')
+              .replaceAll('{count}', '$count');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2457,19 +2944,29 @@ class _ServicesMultiSelectState extends State<_ServicesMultiSelect> {
             ),
             child: Row(
               children: [
-                const Icon(Icons.checklist_rounded, size: 18, color: AppColors.green),
+                const Icon(
+                  Icons.checklist_rounded,
+                  size: 18,
+                  color: AppColors.green,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     label,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.body(14.5,
-                        w: FontWeight.w600,
-                        c: count > 0 ? AppColors.greenDeep : AppColors.textDisabled),
+                    style: AppText.body(
+                      14.5,
+                      w: FontWeight.w600,
+                      c: count > 0
+                          ? AppColors.greenDeep
+                          : AppColors.textDisabled,
+                    ),
                   ),
                 ),
                 Icon(
-                  _open ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                  _open
+                      ? Icons.keyboard_arrow_up_rounded
+                      : Icons.keyboard_arrow_down_rounded,
                   color: AppColors.textMuted,
                 ),
               ],
@@ -2489,7 +2986,8 @@ class _ServicesMultiSelectState extends State<_ServicesMultiSelect> {
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               itemCount: widget.services.length,
-              separatorBuilder: (_, _) => const Divider(height: 1, color: AppColors.divider),
+              separatorBuilder: (_, _) =>
+                  const Divider(height: 1, color: AppColors.divider),
               itemBuilder: (_, i) {
                 final s = widget.services[i];
                 final name = (s['name'] ?? s['title'] ?? '') as String;
@@ -2505,7 +3003,10 @@ class _ServicesMultiSelectState extends State<_ServicesMultiSelect> {
                     }
                     widget.onChanged(next);
                   },
-                  label: Text(name, style: AppText.body(14, w: FontWeight.w600)),
+                  label: Text(
+                    name,
+                    style: AppText.body(14, w: FontWeight.w600),
+                  ),
                 );
               },
             ),

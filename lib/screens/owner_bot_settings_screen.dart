@@ -1,7 +1,11 @@
+import 'dart:io' show Platform;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../providers/owner_providers.dart';
@@ -231,13 +235,102 @@ class _Body extends StatefulWidget {
   State<_Body> createState() => _BodyState();
 }
 
+/// Latest client conversation + its last 2 messages (oldest first).
+class _LatestConv {
+  final DocumentReference<Map<String, dynamic>> ref;
+  final Map<String, dynamic> data;
+  final List<Map<String, dynamic>> messages;
+  const _LatestConv(this.ref, this.data, this.messages);
+}
+
 class _BodyState extends State<_Body> {
-  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _stream =
-      FirebaseFirestore.instance
-          .collection('salons')
-          .doc(widget.salonId)
-          .snapshots();
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _stream;
+  late final CollectionReference<Map<String, dynamic>> _convCol;
+
+  /// One-shot reads, created once per screen open (never inline in build).
+  late final Future<int?> _convCount;
+  late final Future<_LatestConv?> _latestConv;
+  late final Future<int?> _botRdvCount;
   int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final salonRef =
+        FirebaseFirestore.instance.collection('salons').doc(widget.salonId);
+    _stream = salonRef.snapshots();
+    _convCol = salonRef.collection('botConversations');
+    _convCount = _countConversations();
+    _latestConv = _loadLatestConversation();
+    _botRdvCount = _countBotAppointmentsThisMonth();
+  }
+
+  /// Client conversations only (owner/employee chats with Zayna live in the
+  /// same collection with role 'owner' / 'employee').
+  Query<Map<String, dynamic>> get _clientConvs =>
+      _convCol.where('role', isEqualTo: 'client');
+
+  Future<int?> _countConversations() async {
+    try {
+      final agg = await _clientConvs.count().get();
+      return agg.count ?? 0;
+    } catch (e) {
+      debugPrint('[Zayna] conversation count failed: $e');
+      return null;
+    }
+  }
+
+  Future<_LatestConv?> _loadLatestConversation() async {
+    final q = await _clientConvs
+        .orderBy('lastMessageAt', descending: true)
+        .limit(1)
+        .get();
+    if (q.docs.isEmpty) return null;
+    final doc = q.docs.first;
+    final msgs = await doc.reference
+        .collection('messages')
+        .orderBy('timestamp', descending: true)
+        .limit(8)
+        .get();
+    // Last 2 real messages (internal "[...]" log lines are skipped).
+    final visible = msgs.docs
+        .map((d) => d.data())
+        .where((m) => !_isInternalBotLine(m))
+        .take(2)
+        .toList();
+    return _LatestConv(doc.reference, doc.data(), visible.reversed.toList());
+  }
+
+  /// Appointments booked through Zayna this month. botTools.ts stamps
+  /// `createdViaBot: true` + server `createdAt` on every bot booking (the
+  /// Stripe webhook keeps both when a paid hold is promoted). Month window
+  /// is UTC, same as the monthly quota reset (resetMonthlyBotQuotas).
+  Future<int?> _countBotAppointmentsThisMonth() async {
+    try {
+      final now = DateTime.now().toUtc();
+      final start = DateTime.utc(now.year, now.month, 1);
+      final agg = await FirebaseFirestore.instance
+          .collection('appointments')
+          .where('salonId', isEqualTo: widget.salonId)
+          .where('createdViaBot', isEqualTo: true)
+          .where('createdAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+          .count()
+          .get();
+      return agg.count ?? 0;
+    } catch (e) {
+      debugPrint('[Zayna] bot appointment count failed: $e');
+      return null;
+    }
+  }
+
+  void _openConversations(int total) {
+    final l = AppLocalizations.of(context);
+    showAdaptiveSheet<void>(
+      context,
+      title: l?.tr('zayna_conversations_title') ?? 'Conversations',
+      builder: (_) => _ConversationsList(query: _clientConvs, total: total),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -254,6 +347,10 @@ class _BodyState extends State<_Body> {
         final botWhatsapp = data['botWhatsapp'] as String?;
         final setupComplete = data['botSetupComplete'] == true;
         final aiPromosEnabled = data['aiPromosEnabled'] == true;
+        final quotaRaw = data['botMessageQuota'];
+        final quota = quotaRaw is Map
+            ? Map<String, dynamic>.from(quotaRaw)
+            : <String, dynamic>{};
         final cfgRaw = data['botConfig'];
         final cfg = cfgRaw is Map
             ? Map<String, dynamic>.from(cfgRaw)
@@ -279,6 +376,10 @@ class _BodyState extends State<_Body> {
                 .map((e) => Map<String, dynamic>.from(e))
                 .toList()
             : <Map<String, dynamic>>[];
+
+        final hasNumber = botWhatsapp != null && botWhatsapp.isNotEmpty;
+        final active = hasNumber && botStatus == 'active' && setupComplete;
+        final tablet = isTablet(context);
 
         final List<Widget> sections = switch (_tab) {
           0 => [
@@ -308,36 +409,1003 @@ class _BodyState extends State<_Body> {
             ],
         };
 
+        final left = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _ZaynaHeader(
+              botWhatsapp: botWhatsapp,
+              hasNumber: hasNumber,
+              active: active,
+              paused: paused,
+            ),
+            const SizedBox(height: 16),
+            _UsageCard(quota: quota, botRdvCount: _botRdvCount),
+            const SizedBox(height: 16),
+            _LastConversationSection(
+              latest: _latestConv,
+              count: _convCount,
+              botWhatsapp: hasNumber ? botWhatsapp : null,
+              onSeeAll: _openConversations,
+            ),
+          ],
+        );
+
+        final right = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Segmented(
+              items: [
+                l?.tr('bot_settings.behaviour_title') ?? 'Comportement',
+                l?.tr('zayna_tab_automations') ?? 'Automatisations',
+                l?.tr('zayna_tab_knowledge') ?? 'Connaissances',
+              ],
+              selected: _tab,
+              onSelect: (i) => setState(() => _tab = i),
+            ),
+            const SizedBox(height: 14),
+            for (final s in sections)
+              Padding(padding: const EdgeInsets.only(bottom: 12), child: s),
+            const SizedBox(height: 8),
+            _EmergencyPauseCard(salonId: salonId, paused: paused),
+          ],
+        );
+
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          child: tablet
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: left),
+                    const SizedBox(width: 28),
+                    Expanded(child: right),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [left, const SizedBox(height: 20), right],
+                ),
+        );
+      },
+    );
+  }
+}
+
+// ── Helpers ──────────────────────────────────────────────────────
+
+String _waDigits(String phone) => phone.replaceAll(RegExp(r'[^0-9]'), '');
+
+/// Light display grouping of an E.164 number. Unknown country codes are
+/// shown as stored.
+String _formatPhone(String raw) {
+  final d = _waDigits(raw);
+  if (d.isEmpty) return raw;
+  if (d.length == 11 && d.startsWith('1')) {
+    return '+1 ${d.substring(1, 4)} ${d.substring(4, 7)} ${d.substring(7)}';
+  }
+  for (final cc in const ['212', '213', '216', '33']) {
+    final rest = d.length - cc.length;
+    if (d.startsWith(cc) && rest == 9) {
+      final r = d.substring(cc.length);
+      return '+$cc ${r[0]} ${r.substring(1, 3)} ${r.substring(3, 5)} '
+          '${r.substring(5, 7)} ${r.substring(7)}';
+    }
+  }
+  return '+$d';
+}
+
+/// "À l'instant / Il y a 5min / Il y a 2h / Hier / Il y a 3j".
+String _ago(DateTime t, AppLocalizations? l) {
+  final diff = DateTime.now().difference(t);
+  if (diff.inMinutes < 1) {
+    return l?.tr('notifications_just_now') ?? 'À l\'instant';
+  }
+  if (diff.inMinutes < 60) {
+    return (l?.tr('notifications_minutes_ago') ?? 'Il y a {min}min')
+        .replaceAll('{min}', '${diff.inMinutes}');
+  }
+  if (diff.inHours < 24) {
+    return (l?.tr('notifications_hours_ago') ?? 'Il y a {hours}h')
+        .replaceAll('{hours}', '${diff.inHours}');
+  }
+  if (diff.inDays < 2) return l?.tr('notifications_yesterday') ?? 'Hier';
+  return (l?.tr('notifications_days_ago') ?? 'Il y a {days}j')
+      .replaceAll('{days}', '${diff.inDays}');
+}
+
+/// Status pill of a bot conversation, derived from its real fields
+/// (whatsappBot.ts): handover / awaitingOwnerRelay → transferred to the
+/// salon; active with an open 24h window → ongoing; otherwise closed.
+/// No booking link is stored on the conversation, so "RDV pris" can't be
+/// derived reliably and is not shown.
+(String, Color, Color) _convStatus(
+    Map<String, dynamic> data, AppLocalizations? l) {
+  final status = data['status'] as String? ?? 'active';
+  if (status == 'handover' ||
+      status == 'awaitingOwnerRelay' ||
+      data['closeReason'] == 'owner_chose_direct_contact') {
+    return (
+      l?.tr('zayna_conv_status_transferred') ?? 'Transférée au salon',
+      AppColors.amberBg,
+      AppColors.amberFg,
+    );
+  }
+  final exp = (data['windowExpiresAt'] as Timestamp?)?.toDate();
+  if (status == 'active' && (exp == null || exp.isAfter(DateTime.now()))) {
+    return (
+      l?.tr('zayna_conv_status_ongoing') ?? 'En cours',
+      const Color(0xFFEFE9DD),
+      const Color(0xFF5E6B57),
+    );
+  }
+  return (
+    l?.tr('zayna_conv_status_closed') ?? 'Terminée',
+    AppColors.beige,
+    AppColors.textMuted,
+  );
+}
+
+String _convDisplayName(Map<String, dynamic> data) {
+  final name = (data['clientName'] as String?)?.trim() ?? '';
+  if (name.isNotEmpty) return name;
+  final phone = data['senderWhatsapp'] as String? ?? '';
+  return phone.isEmpty ? '—' : _formatPhone(phone);
+}
+
+class _ConvAvatar extends StatelessWidget {
+  final Map<String, dynamic> data;
+  static const double size = 36;
+  const _ConvAvatar({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (data['clientName'] as String?)?.trim() ?? '';
+    if (name.isNotEmpty) return Avatar(name, size: size);
+    return Container(
+      width: size,
+      height: size,
+      decoration: const BoxDecoration(
+          color: AppColors.blueBg, shape: BoxShape.circle),
+      child: Icon(Icons.person_outline_rounded,
+          size: size * .5, color: AppColors.blueFg),
+    );
+  }
+}
+
+// ── 1. Header : avatar, status, bot number + copy ────────────────
+
+class _ZaynaHeader extends StatefulWidget {
+  final String? botWhatsapp;
+  final bool hasNumber;
+  final bool active;
+  final bool paused;
+  const _ZaynaHeader({
+    required this.botWhatsapp,
+    required this.hasNumber,
+    required this.active,
+    required this.paused,
+  });
+
+  @override
+  State<_ZaynaHeader> createState() => _ZaynaHeaderState();
+}
+
+class _ZaynaHeaderState extends State<_ZaynaHeader> {
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    final l = AppLocalizations.of(context);
+    await Clipboard.setData(ClipboardData(
+        text: 'https://wa.me/${_waDigits(widget.botWhatsapp!)}'));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    showToast(context, l?.tr('bot_settings.wame_copied') ?? 'Lien copié');
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final tablet = isTablet(context);
+    Color dot;
+    Color statusColor;
+    String status;
+    String? sub;
+    if (!widget.hasNumber) {
+      dot = AppColors.textDisabled;
+      statusColor = AppColors.textMuted;
+      status = l?.tr('bot_settings.status_not_provisioned') ??
+          'Sender WhatsApp non provisionné';
+      sub = l?.tr('bot_settings.status_not_provisioned_sub') ??
+          'Contactez le support pour activer un numéro WhatsApp dédié à votre salon.';
+    } else if (!widget.active) {
+      dot = AppColors.gold;
+      statusColor = AppColors.amberFg;
+      status =
+          l?.tr('bot_settings.status_pending') ?? 'Configuration à finaliser';
+      sub = l?.tr('bot_settings.status_pending_sub') ??
+          'Ouvrez WhatsApp et écrivez à votre numéro Zayna pour terminer la configuration.';
+    } else if (widget.paused) {
+      dot = AppColors.redDot;
+      statusColor = AppColors.redFg;
+      status = l?.tr('bot_settings.paused_title') ?? 'Zayna est en pause';
+    } else {
+      dot = const Color(0xFF5BAA4A);
+      statusColor = AppColors.greenOk;
+      status = l?.tr('bot_settings.status_active') ?? 'Zayna est active';
+    }
+    final avatar = tablet ? 60.0 : 54.0;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Pushed as a full-screen route (phone AND tablet) → back kept on
+        // both, otherwise tablet users would have no way out.
+        RoundIconButton(
+          icon: Icons.chevron_left_rounded,
+          onTap: () => Navigator.maybePop(context),
+        ),
+        const SizedBox(width: 14),
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: avatar,
+              height: avatar,
+              decoration: const BoxDecoration(
+                  color: AppColors.greenDark, shape: BoxShape.circle),
+              child: Icon(Icons.auto_awesome,
+                  color: AppColors.greenMint, size: avatar * .44),
+            ),
+            Positioned(
+              right: 1,
+              bottom: 1,
+              child: Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: dot,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.cream, width: 3),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text('Zayna',
+                        style: AppText.title(tablet ? 32 : 28),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: 8),
+                  Pill(l?.tr('plan.business') ?? 'Business',
+                      bg: AppColors.greenLight,
+                      fg: AppColors.greenOk,
+                      height: 22),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration:
+                        BoxDecoration(color: dot, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(status,
+                        style: AppText.body(13,
+                            w: FontWeight.w700, c: statusColor)),
+                  ),
+                ],
+              ),
+              if (sub != null) ...[
+                const SizedBox(height: 3),
+                Text(sub, style: AppText.muted(12)),
+              ],
+              if (widget.hasNumber) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        _formatPhone(widget.botWhatsapp!),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(13,
+                            w: FontWeight.w600, c: AppColors.textMuted),
+                      ),
+                    ),
+                    if (widget.active) ...[
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: l?.tr('bot_settings.wame_title') ??
+                            'Lien WhatsApp à partager',
+                        child: RoundIconButton(
+                          icon: _copied
+                              ? Icons.check_rounded
+                              : Icons.copy_rounded,
+                          fg: AppColors.green,
+                          size: 32,
+                          onTap: _copy,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Tooltip(
+          message: l?.tr('bot_settings.help_tooltip') ?? 'Comment ça marche ?',
+          child: RoundIconButton(
+            icon: Icons.help_outline_rounded,
+            onTap: () => showZaynaCapabilitiesSheet(context),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── 2. Messages this month ───────────────────────────────────────
+
+class _UsageCard extends StatelessWidget {
+  final Map<String, dynamic> quota;
+  final Future<int?> botRdvCount;
+  const _UsageCard({required this.quota, required this.botRdvCount});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final locale = Localizations.localeOf(context).toString();
+    final nf = NumberFormat.decimalPattern(locale);
+    final allocated = (quota['monthlyAllocated'] as num?)?.toInt() ?? 1000;
+    final used = (quota['monthlyUsed'] as num?)?.toInt() ?? 0;
+    final oneShot = (quota['oneShotRemaining'] as num?)?.toInt() ?? 0;
+    final pct = allocated > 0 ? (used / allocated).clamp(0.0, 1.0) : 0.0;
+    final rawSub = quota['bonusSubscription'];
+    final Map<String, dynamic>? sub =
+        rawSub is Map ? Map<String, dynamic>.from(rawSub) : null;
+    final subTier = (sub?['tier'] as num?)?.toInt();
+    final cancelAtEnd = sub?['cancelAtPeriodEnd'] == true;
+
+    Color barColor = AppColors.green;
+    if (pct >= 0.9) {
+      barColor = AppColors.redFg;
+    } else if (pct >= 0.7) {
+      barColor = AppColors.orangeFg;
+    }
+
+    // Quota resets on the 1st of each month (UTC) — resetMonthlyBotQuotas.
+    final nowUtc = DateTime.now().toUtc();
+    final nextReset = DateTime.utc(nowUtc.year, nowUtc.month + 1, 1);
+    final renewal = (l?.tr('zayna_renewal_on') ?? 'Renouvellement le {date}')
+        .replaceAll('{date}',
+            DateFormat('d MMM', Localizations.localeOf(context).languageCode)
+                .format(nextReset));
+    final desktop = Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              widget.title,
-              const SizedBox(height: 16),
-              _HeaderCard(
-                salonId: salonId,
-                botStatus: botStatus,
-                botWhatsapp: botWhatsapp,
-                setupComplete: setupComplete,
-                paused: paused,
-              ),
-              const SizedBox(height: 16),
-              Segmented(
-                items: [
-                  l?.tr('bot_settings.behaviour_title') ?? 'Comportement',
-                  l?.tr('zayna_tab_automations') ?? 'Automatisations',
-                  l?.tr('zayna_tab_knowledge') ?? 'Connaissances',
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Text(
+                      l?.tr('zayna_messages_this_month') ?? 'Messages ce mois',
+                      style: AppText.body(14, w: FontWeight.w700),
+                    ),
+                  ),
+                  Text.rich(TextSpan(children: [
+                    TextSpan(
+                      text: nf.format(used),
+                      style: AppText.display(28,
+                          c: pct >= 0.7 ? barColor : AppColors.greenDeep),
+                    ),
+                    TextSpan(
+                      text: ' / ${nf.format(allocated)}',
+                      style: AppText.body(14,
+                          w: FontWeight.w600, c: AppColors.textMuted),
+                    ),
+                  ])),
                 ],
-                selected: _tab,
-                onSelect: (i) => setState(() => _tab = i),
               ),
-              const SizedBox(height: 14),
-              ResponsiveGrid(tabletColumns: 2, gap: 14, children: sections),
+              const SizedBox(height: 12),
+              ProgressBar(pct, color: barColor, height: 10),
+              const SizedBox(height: 12),
+              FutureBuilder<int?>(
+                future: botRdvCount,
+                builder: (context, snap) {
+                  final n = snap.data;
+                  return Row(
+                    children: [
+                      if (n != null) ...[
+                        const Icon(Icons.calendar_today_outlined,
+                            size: 14, color: AppColors.green),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            (n == 1
+                                    ? (l?.tr('zayna_rdv_by_zayna_one') ??
+                                        '1 RDV pris par Zayna')
+                                    : (l?.tr('zayna_rdv_by_zayna_many') ??
+                                        '{n} RDV pris par Zayna'))
+                                .replaceAll('{n}', '$n'),
+                            style: AppText.body(12.5, w: FontWeight.w600),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ] else
+                        const Spacer(),
+                      Text(
+                        renewal,
+                        style: AppText.body(12.5,
+                            w: FontWeight.w600, c: AppColors.textMuted),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ],
           ),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              const Icon(Icons.inventory_2_outlined,
+                  size: 14, color: AppColors.textMuted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  (l?.tr('bot_quota_oneshot_left') ??
+                          'Envois ponctuels restants : {n}')
+                      .replaceAll('{n}', '$oneShot'),
+                  style: AppText.muted(12),
+                ),
+              ),
+              // Desktop only: Apple AND Google Play forbid linking to an
+              // external payment page for a digital service in the app.
+              if (desktop)
+                LinkText(
+                  l?.tr('bot_quota_manage') ?? 'Gérer mon abonnement bot',
+                  onTap: () => openBotBillingPage(context),
+                ),
+            ],
+          ),
+        ),
+        if (subTier != null) ...[
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: cancelAtEnd ? AppColors.amberBg : AppColors.greenSoft,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.subscriptions_rounded,
+                    size: 16,
+                    color: cancelAtEnd ? AppColors.amberFg : AppColors.greenOk),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    cancelAtEnd
+                        ? (l?.tr('bot_quota_bonus_ending') ??
+                                'Bonus +{n} msg/mois — annulation programmée')
+                            .replaceAll('{n}', '$subTier')
+                        : (l?.tr('bot_quota_bonus_active') ??
+                                'Abonnement bonus actif : +{n} msg/mois')
+                            .replaceAll('{n}', '$subTier'),
+                    style: AppText.body(12.5,
+                        w: FontWeight.w700,
+                        c: cancelAtEnd ? AppColors.amberFg : AppColors.greenOk),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ── 3. Last conversation ─────────────────────────────────────────
+
+class _LastConversationSection extends StatelessWidget {
+  final Future<_LatestConv?> latest;
+  final Future<int?> count;
+  final String? botWhatsapp;
+  final ValueChanged<int> onSeeAll;
+  const _LastConversationSection({
+    required this.latest,
+    required this.count,
+    required this.botWhatsapp,
+    required this.onSeeAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FutureBuilder<int?>(
+          future: count,
+          builder: (context, snap) {
+            final n = snap.data ?? 0;
+            return SectionLabel(
+              l?.tr('zayna_last_conversation') ?? 'Dernière conversation',
+              trailing: n > 0
+                  ? LinkText(
+                      (l?.tr('zayna_see_all_n') ?? 'Voir les {n}')
+                          .replaceAll('{n}', '$n'),
+                      onTap: () => onSeeAll(n),
+                    )
+                  : null,
+            );
+          },
+        ),
+        const SizedBox(height: 6),
+        FutureBuilder<_LatestConv?>(
+          future: latest,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const AppCard(
+                child: SizedBox(
+                  height: 80,
+                  child: Center(
+                      child: CircularProgressIndicator(color: AppColors.green)),
+                ),
+              );
+            }
+            if (snap.hasError) {
+              return AppCard(
+                child: Text(
+                  l?.tr('common_load_error') ??
+                      'Impossible de charger les données. Vérifiez votre connexion.',
+                  style: AppText.muted(13),
+                ),
+              );
+            }
+            final conv = snap.data;
+            if (conv == null) return _EmptyConversations(botWhatsapp: botWhatsapp);
+            return _ConversationCard(conv: conv);
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _EmptyConversations extends StatelessWidget {
+  final String? botWhatsapp;
+  const _EmptyConversations({required this.botWhatsapp});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final digits = botWhatsapp == null ? '' : _waDigits(botWhatsapp!);
+    final link = 'https://wa.me/$digits';
+    return AppCard(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+      child: Column(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: const BoxDecoration(
+                color: AppColors.greenLight, shape: BoxShape.circle),
+            child: const Icon(Icons.chat_bubble_outline,
+                color: AppColors.green, size: 22),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            l?.tr('zayna_conv_empty_title') ??
+                'Aucune conversation pour l\'instant',
+            textAlign: TextAlign.center,
+            style: AppText.body(15, w: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            l?.tr('zayna_conv_empty_body') ??
+                'Partagez le lien de Zayna à vos clientes pour qu\'elles lui écrivent sur WhatsApp.',
+            textAlign: TextAlign.center,
+            style: AppText.muted(13),
+          ),
+          if (digits.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              height: 44,
+              padding: const EdgeInsets.only(left: 14, right: 5),
+              decoration: BoxDecoration(
+                color: AppColors.cream,
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'wa.me/$digits',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(13,
+                          w: FontWeight.w700, c: AppColors.greenOk),
+                    ),
+                  ),
+                  Tooltip(
+                    message: l?.tr('bot_settings.wame_copy') ?? 'Copier',
+                    child: RoundIconButton(
+                      icon: Icons.copy_rounded,
+                      fg: AppColors.green,
+                      size: 34,
+                      onTap: () async {
+                        await Clipboard.setData(ClipboardData(text: link));
+                        if (!context.mounted) return;
+                        showToast(context,
+                            l?.tr('bot_settings.wame_copied') ?? 'Lien copié');
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  PrimaryButton(
+                    l?.tr('zayna_share') ?? 'Partager',
+                    icon: Icons.ios_share,
+                    height: 34,
+                    expand: false,
+                    onTap: () => Share.share(link),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              l?.tr('bot_settings.wame_hint') ??
+                  'À coller sur la bio Instagram, profil Google, etc.',
+              textAlign: TextAlign.center,
+              style: AppText.muted(11.5),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ConversationCard extends StatelessWidget {
+  final _LatestConv conv;
+  const _ConversationCard({required this.conv});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final data = conv.data;
+    final (label, bg, fg) = _convStatus(data, l);
+    final lastAt = (data['lastMessageAt'] as Timestamp?)?.toDate();
+    final hm = DateFormat.Hm(Localizations.localeOf(context).languageCode);
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Row(
+              children: [
+                _ConvAvatar(data: data),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_convDisplayName(data),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body(14, w: FontWeight.w700)),
+                      if (lastAt != null)
+                        Text(_ago(lastAt, l), style: AppText.muted(12)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Pill(label, bg: bg, fg: fg),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFE9DD),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: conv.messages.isEmpty
+                ? Text(l?.tr('zayna_conv_no_messages') ?? 'Aucun message',
+                    style: AppText.muted(12.5))
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < conv.messages.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        _MessageBubble(msg: conv.messages[i], hm: hm),
+                      ],
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageBubble extends StatelessWidget {
+  final Map<String, dynamic> msg;
+  final DateFormat hm;
+  const _MessageBubble({required this.msg, required this.hm});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final out = msg['direction'] == 'out';
+    var text = (msg['text'] as String?)?.trim() ?? '';
+    // Owner replies relayed through Zayna are logged as "[relay] …".
+    final relay = out && text.startsWith('[relay]');
+    if (relay) text = text.substring('[relay]'.length).trim();
+    if (text.isEmpty && msg['mediaUrl'] != null) {
+      text = l?.tr('zayna_conv_media') ?? 'Pièce jointe';
+    }
+    final ts = (msg['timestamp'] as Timestamp?)?.toDate();
+    final author = relay
+        ? (l?.tr('zayna_conv_salon') ?? 'Salon')
+        : 'Zayna';
+    return Align(
+      alignment: out ? Alignment.centerRight : Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: out ? .82 : .8,
+        alignment: out ? Alignment.centerRight : Alignment.centerLeft,
+        child: Align(
+          alignment: out ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: out ? const Color(0xFFDCEBD3) : Colors.white,
+              borderRadius: out
+                  ? const BorderRadius.only(
+                      topLeft: Radius.circular(16),
+                      topRight: Radius.circular(16),
+                      bottomLeft: Radius.circular(16),
+                      bottomRight: Radius.circular(4))
+                  : const BorderRadius.only(
+                      topLeft: Radius.circular(16),
+                      topRight: Radius.circular(16),
+                      bottomRight: Radius.circular(16),
+                      bottomLeft: Radius.circular(4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (out)
+                  Text(author,
+                      style: AppText.body(10.5,
+                          w: FontWeight.w700, c: AppColors.greenOk)),
+                Text(text,
+                    maxLines: 6,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body(13.5, h: 1.4)),
+                if (ts != null)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    widthFactor: 1,
+                    child: Text(
+                      hm.format(ts),
+                      style: AppText.body(10,
+                          c: out
+                              ? const Color(0xFF5E6B57)
+                              : AppColors.textMuted),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── "Voir les N" : read-only list of client conversations ────────
+
+class _ConversationsList extends StatefulWidget {
+  final Query<Map<String, dynamic>> query;
+  final int total;
+  const _ConversationsList({required this.query, required this.total});
+
+  static const int kLimit = 30;
+
+  @override
+  State<_ConversationsList> createState() => _ConversationsListState();
+}
+
+class _ConversationsListState extends State<_ConversationsList> {
+  late final Future<QuerySnapshot<Map<String, dynamic>>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = widget.query
+        .orderBy('lastMessageAt', descending: true)
+        .limit(_ConversationsList.kLimit)
+        .get();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return FutureBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 32),
+            child: Center(
+                child: CircularProgressIndicator(color: AppColors.green)),
+          );
+        }
+        if (snap.hasError) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Text(
+              l?.tr('common_load_error') ??
+                  'Impossible de charger les données. Vérifiez votre connexion.',
+              style: AppText.muted(13),
+            ),
+          );
+        }
+        final docs = snap.data?.docs ?? const [];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.total > docs.length)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  (l?.tr('zayna_conv_latest_n') ??
+                          'Les {n} plus récentes sur {total}')
+                      .replaceAll('{n}', '${docs.length}')
+                      .replaceAll('{total}', '${widget.total}'),
+                  style: AppText.muted(12.5),
+                ),
+              ),
+            AppCard(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Column(
+                children: [
+                  for (var i = 0; i < docs.length; i++) ...[
+                    if (i > 0)
+                      const Divider(height: 1, color: AppColors.divider),
+                    _ConvRow(doc: docs[i]),
+                  ],
+                ],
+              ),
+            ),
+          ],
         );
       },
+    );
+  }
+}
+
+class _ConvRow extends StatefulWidget {
+  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  const _ConvRow({required this.doc});
+
+  @override
+  State<_ConvRow> createState() => _ConvRowState();
+}
+
+/// Bot log entries such as "[handover template sent to owner X]" are
+/// stored as messages for the audit trail but are not conversation text.
+bool _isInternalBotLine(Map<String, dynamic> m) {
+  final t = (m['text'] as String? ?? '').trim();
+  return t.startsWith('[') && t.endsWith(']');
+}
+
+class _ConvRowState extends State<_ConvRow> {
+  late final Future<Map<String, dynamic>?> _lastMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastMsg = widget.doc.reference
+        .collection('messages')
+        .orderBy('timestamp', descending: true)
+        .limit(5)
+        .get()
+        .then((q) => q.docs
+            .map((d) => d.data())
+            .where((m) => !_isInternalBotLine(m))
+            .firstOrNull);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final data = widget.doc.data();
+    final (label, bg, fg) = _convStatus(data, l);
+    final lastAt = (data['lastMessageAt'] as Timestamp?)?.toDate();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _ConvAvatar(data: data),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(_convDisplayName(data),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body(14, w: FontWeight.w700)),
+                    ),
+                    if (lastAt != null)
+                      Text(_ago(lastAt, l), style: AppText.muted(11.5)),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                FutureBuilder<Map<String, dynamic>?>(
+                  future: _lastMsg,
+                  builder: (context, snap) {
+                    final m = snap.data;
+                    var text = (m?['text'] as String?)?.trim() ?? '';
+                    if (text.startsWith('[relay]')) {
+                      text = text.substring('[relay]'.length).trim();
+                    }
+                    if (m != null && text.isEmpty && m['mediaUrl'] != null) {
+                      text = l?.tr('zayna_conv_media') ?? 'Pièce jointe';
+                    }
+                    return Text(
+                      text.isEmpty ? ' ' : text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.muted(12.5),
+                    );
+                  },
+                ),
+                const SizedBox(height: 6),
+                Pill(label, bg: bg, fg: fg, height: 22),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -384,195 +1452,12 @@ class _SectionCard extends StatelessWidget {
   }
 }
 
-// ── Header : status + wa.me link + quota + emergency pause ────────
+// ── 5. Emergency pause (bottom of the page) ──────────────────────
 
-class _HeaderCard extends StatelessWidget {
-  final String salonId;
-  final String botStatus;
-  final String? botWhatsapp;
-  final bool setupComplete;
-  final bool paused;
-  const _HeaderCard({
-    required this.salonId,
-    required this.botStatus,
-    required this.botWhatsapp,
-    required this.setupComplete,
-    required this.paused,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final hasNumber = botWhatsapp != null && botWhatsapp!.isNotEmpty;
-    final active = hasNumber && botStatus == 'active' && setupComplete;
-    Color dot;
-    String title;
-    String subtitle;
-    if (!hasNumber) {
-      dot = AppColors.textDisabled;
-      title = l?.tr('bot_settings.status_not_provisioned') ??
-          'Sender WhatsApp non provisionné';
-      subtitle = l?.tr('bot_settings.status_not_provisioned_sub') ??
-          'Contactez le support pour activer un numéro WhatsApp dédié à votre salon.';
-    } else if (active) {
-      dot = paused ? AppColors.redDot : const Color(0xFF5BAA4A);
-      title = l?.tr('bot_settings.status_active') ?? 'Zayna est active';
-      subtitle = (l?.tr('bot_settings.status_active_sub') ??
-              'Numéro : {number}')
-          .replaceAll('{number}', botWhatsapp!);
-    } else {
-      dot = AppColors.gold;
-      title =
-          l?.tr('bot_settings.status_pending') ?? 'Configuration à finaliser';
-      subtitle = l?.tr('bot_settings.status_pending_sub') ??
-          'Ouvrez WhatsApp et écrivez à votre numéro Zayna pour terminer la configuration.';
-    }
-
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              SizedBox(
-                width: 46,
-                height: 46,
-                child: Stack(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: const BoxDecoration(
-                          color: AppColors.greenDark, shape: BoxShape.circle),
-                      child: const Icon(Icons.auto_awesome,
-                          color: AppColors.greenMint, size: 20),
-                    ),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: Container(
-                        width: 14,
-                        height: 14,
-                        decoration: BoxDecoration(
-                          color: dot,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: AppText.body(15.5, w: FontWeight.w800)),
-                    const SizedBox(height: 2),
-                    Text(subtitle,
-                        style: AppText.body(12.5,
-                            c: AppColors.textMuted, h: 1.4)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (active) ...[
-            const SizedBox(height: 14),
-            _WaMeShareRow(botWhatsapp: botWhatsapp!),
-          ],
-          const SizedBox(height: 14),
-          const Divider(height: 1, color: AppColors.divider),
-          const SizedBox(height: 14),
-          BotQuotaCard(salonId: salonId, embedded: true),
-          const Divider(height: 28, color: AppColors.divider),
-          _PauseRow(salonId: salonId, paused: paused),
-        ],
-      ),
-    );
-  }
-}
-
-// ── wa.me share link (active bots only) ──────────────────────────
-//
-// Compact row so the owner can grab the public wa.me link of their Zayna
-// sender and paste it on their Instagram bio, Google Business Profile,
-// etc. Single tap = copy to clipboard + toast feedback.
-class _WaMeShareRow extends StatelessWidget {
-  final String botWhatsapp;
-  const _WaMeShareRow({required this.botWhatsapp});
-
-  String get _digits => botWhatsapp.replaceAll(RegExp(r'[^0-9]'), '');
-  String get _link => 'https://wa.me/$_digits';
-
-  Future<void> _copy(BuildContext context) async {
-    final l = AppLocalizations.of(context);
-    await Clipboard.setData(ClipboardData(text: _link));
-    if (!context.mounted) return;
-    showToast(context, l?.tr('bot_settings.wame_copied') ?? 'Lien copié');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          l?.tr('bot_settings.wame_title') ?? 'Lien WhatsApp à partager',
-          style:
-              AppText.body(12.5, w: FontWeight.w700, c: AppColors.textMuted),
-        ),
-        const SizedBox(height: 6),
-        Container(
-          height: 44,
-          padding: const EdgeInsets.only(left: 14, right: 5),
-          decoration: BoxDecoration(
-            color: AppColors.cream,
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.link_rounded,
-                  size: 16, color: AppColors.greenOk),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'wa.me/$_digits',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.body(13,
-                      w: FontWeight.w700, c: AppColors.greenOk),
-                ),
-              ),
-              PrimaryButton(
-                l?.tr('bot_settings.wame_copy') ?? 'Copier',
-                icon: Icons.content_copy_rounded,
-                height: 34,
-                expand: false,
-                onTap: () => _copy(context),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          l?.tr('bot_settings.wame_hint') ??
-              'À coller sur la bio Instagram, profil Google, etc.',
-          style: AppText.muted(11.5),
-        ),
-      ],
-    );
-  }
-}
-
-// ── Pause kill-switch ─────────────────────────────────────────────
-
-class _PauseRow extends StatelessWidget {
+class _EmergencyPauseCard extends StatelessWidget {
   final String salonId;
   final bool paused;
-  const _PauseRow({required this.salonId, required this.paused});
+  const _EmergencyPauseCard({required this.salonId, required this.paused});
 
   Future<void> _toggle(BuildContext context, bool v) async {
     if (v) {
@@ -596,40 +1481,49 @@ class _PauseRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                paused
-                    ? (l?.tr('bot_settings.paused_title') ??
-                        'Zayna est en pause')
-                    : (l?.tr('bot_settings.help_safety_title') ??
-                        'Pause d\'urgence'),
-                style: AppText.body(14.5,
-                    w: FontWeight.w700, c: AppColors.redFg),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                paused
-                    ? (l?.tr('bot_settings.paused_desc') ??
-                        'Aucun message entrant n\'est traité.')
-                    : (l?.tr('bot_settings.active_desc') ??
-                        'Coupez l\'assistante en 1 clic en cas d\'urgence.'),
-                style: AppText.muted(12),
-              ),
-            ],
+    return Container(
+      constraints: const BoxConstraints(minHeight: 68),
+      padding: const EdgeInsets.fromLTRB(16, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: const Color(0xFFF0CFC7)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  paused
+                      ? (l?.tr('bot_settings.paused_title') ??
+                          'Zayna est en pause')
+                      : (l?.tr('bot_settings.help_safety_title') ??
+                          'Pause d\'urgence'),
+                  style: AppText.body(14.5,
+                      w: FontWeight.w700, c: AppColors.redFg),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  paused
+                      ? (l?.tr('bot_settings.paused_desc') ??
+                          'Aucun message entrant n\'est traité.')
+                      : (l?.tr('bot_settings.active_desc') ??
+                          'Coupez l\'assistante en 1 clic en cas d\'urgence.'),
+                  style: AppText.muted(12),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 10),
-        AppToggle(
-          value: paused,
-          activeColor: AppColors.redFg,
-          onChanged: (v) => _toggle(context, v),
-        ),
-      ],
+          const SizedBox(width: 10),
+          AppToggle(
+            value: paused,
+            activeColor: AppColors.redDot,
+            onChanged: (v) => _toggle(context, v),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -812,16 +1706,19 @@ class _BehaviourCard extends StatelessWidget {
     return _SectionCard(
       title: l?.tr('bot_settings.tone_label') ?? 'Ton de la conversation',
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        // All tones on one line, equal widths.
+        Row(
           children: [
-            for (final t in tones)
-              AppChip(
-                t.$2,
-                active: tone == t.$1,
-                onTap: () => _set('tone', t.$1),
+            for (final (i, t) in tones.indexed) ...[
+              if (i > 0) const SizedBox(width: 6),
+              Expanded(
+                child: _ToneChip(
+                  t.$2,
+                  active: tone == t.$1,
+                  onTap: () => _set('tone', t.$1),
+                ),
               ),
+            ],
           ],
         ),
         const SizedBox(height: 12),
@@ -2017,4 +2914,43 @@ Future<void> _botUpdate(String salonId, Map<String, Object?> data) async {
       ));
     }
   }
+}
+
+/// Tone selector chip — equal-width segment on a single line.
+class _ToneChip extends StatelessWidget {
+  const _ToneChip(this.label, {required this.active, required this.onTap});
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: active ? AppColors.greenDark : Colors.white,
+        shape: StadiumBorder(
+            side: active
+                ? BorderSide.none
+                : const BorderSide(color: AppColors.border)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            height: 36,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: AppText.body(12.5,
+                        w: FontWeight.w700,
+                        c: active ? AppColors.cream : AppColors.greenDeep),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }

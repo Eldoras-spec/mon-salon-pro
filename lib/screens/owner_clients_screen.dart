@@ -514,7 +514,7 @@ class _ClientCard extends StatelessWidget {
                     value: 'whatsapp',
                     child: Row(
                       children: [
-                        const Icon(FontAwesomeIcons.whatsapp, size: 16, color: AppColors.whatsapp),
+                        Icon(FontAwesomeIcons.whatsapp.data, size: 16, color: AppColors.whatsapp),
                         const SizedBox(width: 10),
                         Text(
                           l?.tr('clients_whatsapp') ?? 'Contacter sur WhatsApp',

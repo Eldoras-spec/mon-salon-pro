@@ -655,7 +655,7 @@ class _TeamMemberDetailSheetState
           const SizedBox(height: 14),
           SoftButton(
             l?.tr('team_detail_message') ?? 'Message',
-            icon: FontAwesomeIcons.whatsapp,
+            icon: FontAwesomeIcons.whatsapp.data,
             iconColor: AppColors.whatsapp,
             onTap: hasPhone ? _openWhatsApp : null,
           ),
@@ -711,13 +711,15 @@ class _TeamMemberDetailSheetState
       children: [
         for (var i = 0; i < tiles.length; i += 2) ...[
           if (i > 0) const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: tiles[i]),
-              const SizedBox(width: 8),
-              Expanded(child: tiles[i + 1]),
-            ],
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: tiles[i]),
+                const SizedBox(width: 8),
+                Expanded(child: tiles[i + 1]),
+              ],
+            ),
           ),
         ],
       ],
@@ -785,7 +787,7 @@ class _TeamMemberDetailSheetState
             InkWell(
               onTap: _openWhatsApp,
               child: _detailRow(
-                FontAwesomeIcons.whatsapp,
+                FontAwesomeIcons.whatsapp.data,
                 l?.tr('team_detail_whatsapp') ?? 'WhatsApp',
                 m.phone!,
                 trailingColor: AppColors.greenOk,

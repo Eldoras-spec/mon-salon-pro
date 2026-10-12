@@ -200,15 +200,21 @@ class BotQuotaCard extends StatelessWidget {
     );
   }
 
-  Future<void> _openBilling(BuildContext context) async {
-    final uri = Uri.parse(_kBotBillingUrl);
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(AppLocalizations.of(context)?.tr('bot_quota_billing_error') ??
-                "Impossible d'ouvrir la page de facturation.")),
-      );
-    }
+  Future<void> _openBilling(BuildContext context) =>
+      openBotBillingPage(context);
+}
+
+/// Opens the external Stripe-backed bot billing page. Desktop only — callers
+/// must hide the entry point on mobile (App Store 3.1.1 / Play payments).
+/// Shared with the Zayna screen's usage card.
+Future<void> openBotBillingPage(BuildContext context) async {
+  final uri = Uri.parse(_kBotBillingUrl);
+  final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+          content: Text(AppLocalizations.of(context)?.tr('bot_quota_billing_error') ??
+              "Impossible d'ouvrir la page de facturation.")),
+    );
   }
 }

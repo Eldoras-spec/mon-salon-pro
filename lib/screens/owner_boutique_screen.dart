@@ -44,8 +44,12 @@ String _productCategoryLabel(AppLocalizations? l, String cat) {
 
 /// Opens the product form: bottom sheet on phone, centered dialog
 /// (max 600 px) on tablet.
-void _openProductForm(BuildContext context,
-    {required String salonId, String currency = 'MAD', ProductModel? product}) {
+void _openProductForm(
+  BuildContext context, {
+  required String salonId,
+  String currency = 'MAD',
+  ProductModel? product,
+}) {
   final form = _ProductFormSheet(
     salonId: salonId,
     currency: currency,
@@ -80,17 +84,18 @@ class _BusyButton extends StatelessWidget {
   final double height;
   @override
   Widget build(BuildContext context) => Container(
-        height: height,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-            color: color.withValues(alpha: .7),
-            borderRadius: BorderRadius.circular(height / 2)),
-        child: const SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-                color: Colors.white, strokeWidth: 2)),
-      );
+    height: height,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .7),
+      borderRadius: BorderRadius.circular(height / 2),
+    ),
+    child: const SizedBox(
+      width: 22,
+      height: 22,
+      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+    ),
+  );
 }
 
 class OwnerBoutiqueScreen extends ConsumerStatefulWidget {
@@ -156,20 +161,25 @@ class _OwnerBoutiqueScreenState extends ConsumerState<OwnerBoutiqueScreen>
                         final tab = _tabController.index;
                         return ScreenTitle(
                           l?.tr('inventory_title') ?? 'Stock & Produits',
-                          onBack: inShell ? null : () => Navigator.maybePop(context),
+                          onBack: inShell
+                              ? null
+                              : () => Navigator.maybePop(context),
                           actions: [
                             // "+" adds to the visible tab; orders are
                             // created by clients, not from here.
                             if (tab != OwnerBoutiqueScreen.tabOrders)
                               Tooltip(
                                 message: tab == OwnerBoutiqueScreen.tabSupplies
-                                    ? (l?.tr('inventory_add_product') ?? 'Ajouter un produit')
-                                    : (l?.tr('boutique_new_product') ?? 'Nouveau produit'),
+                                    ? (l?.tr('inventory_add_product') ??
+                                          'Ajouter un produit')
+                                    : (l?.tr('boutique_new_product') ??
+                                          'Nouveau produit'),
                                 child: RoundIconButton(
                                   icon: Icons.add_rounded,
                                   bg: AppColors.green,
                                   fg: Colors.white,
-                                  onTap: () => tab == OwnerBoutiqueScreen.tabSupplies
+                                  onTap: () =>
+                                      tab == OwnerBoutiqueScreen.tabSupplies
                                       ? OwnerInventoryTab.openAdd(context, ref)
                                       : _showProductForm(context),
                                 ),
@@ -241,8 +251,11 @@ class _ProductsTab extends ConsumerWidget {
     return productsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(
-          child: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e',
-              style: AppText.muted(14))),
+        child: Text(
+          '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
+          style: AppText.muted(14),
+        ),
+      ),
       data: (products) {
         if (products.isEmpty) {
           return ListView(
@@ -253,7 +266,8 @@ class _ProductsTab extends ConsumerWidget {
                 child: EmptyState(
                   icon: Icons.storefront_outlined,
                   title: l?.tr('boutique_no_products') ?? 'Aucun produit',
-                  text: l?.tr('boutique_no_products_hint') ??
+                  text:
+                      l?.tr('boutique_no_products_hint') ??
                       'Ajoutez des produits pour créer votre boutique',
                 ),
               ),
@@ -277,28 +291,32 @@ class _ProductsTab extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Stats
-                  Row(
-                    children: [
-                      Expanded(
-                        child: StatTile(
-                          icon: Icons.inventory_2_outlined,
-                          value: '${products.length}',
-                          label: l?.tr('boutique_products_tab') ?? 'Produits',
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: StatTile(
+                            icon: Icons.inventory_2_outlined,
+                            value: '${products.length}',
+                            label: l?.tr('boutique_products_tab') ?? 'Produits',
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: StatTile(
-                          icon: Icons.warning_amber_rounded,
-                          iconBg: AppColors.orangeBg,
-                          iconFg: AppColors.orangeFg,
-                          value: '$lowCount',
-                          valueColor:
-                              lowCount > 0 ? AppColors.orangeFg : null,
-                          label: l?.tr('boutique_low_stock') ?? 'Stock bas',
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: StatTile(
+                            icon: Icons.warning_amber_rounded,
+                            iconBg: AppColors.orangeBg,
+                            iconFg: AppColors.orangeFg,
+                            value: '$lowCount',
+                            valueColor: lowCount > 0
+                                ? AppColors.orangeFg
+                                : null,
+                            label: l?.tr('boutique_low_stock') ?? 'Stock bas',
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 18),
                   for (final cat in categories) ...[
@@ -308,8 +326,9 @@ class _ProductsTab extends ConsumerWidget {
                     ),
                     const SizedBox(height: 8),
                     _ProductGrid(
-                      products:
-                          products.where((p) => p.category == cat).toList(),
+                      products: products
+                          .where((p) => p.category == cat)
+                          .toList(),
                     ),
                     const SizedBox(height: 18),
                   ],
@@ -330,31 +349,35 @@ class _ProductGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) {
-      final w = c.maxWidth;
-      final cols = w >= 900 ? 4 : (w >= 560 ? 3 : 2);
-      const gap = 12.0;
-      final rows = <Widget>[];
-      for (var i = 0; i < products.length; i += cols) {
-        rows.add(Padding(
-          padding: const EdgeInsets.only(bottom: gap),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var j = 0; j < cols; j++) ...[
-                if (j > 0) const SizedBox(width: gap),
-                Expanded(
-                  child: i + j < products.length
-                      ? _ProductCard(product: products[i + j])
-                      : const SizedBox(),
-                ),
-              ],
-            ],
-          ),
-        ));
-      }
-      return Column(children: rows);
-    });
+    return LayoutBuilder(
+      builder: (context, c) {
+        final w = c.maxWidth;
+        final cols = w >= 900 ? 4 : (w >= 560 ? 3 : 2);
+        const gap = 12.0;
+        final rows = <Widget>[];
+        for (var i = 0; i < products.length; i += cols) {
+          rows.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: gap),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var j = 0; j < cols; j++) ...[
+                    if (j > 0) const SizedBox(width: gap),
+                    Expanded(
+                      child: i + j < products.length
+                          ? _ProductCard(product: products[i + j])
+                          : const SizedBox(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        }
+        return Column(children: rows);
+      },
+    );
   }
 }
 
@@ -363,11 +386,11 @@ class _ProductCard extends ConsumerWidget {
   const _ProductCard({required this.product});
 
   Widget _placeholder() => Container(
-        color: AppColors.greenSoft,
-        child: const Center(
-            child: Icon(Icons.image_outlined,
-                color: AppColors.greenBar, size: 28)),
-      );
+    color: AppColors.greenSoft,
+    child: const Center(
+      child: Icon(Icons.image_outlined, color: AppColors.greenBar, size: 28),
+    ),
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -377,8 +400,8 @@ class _ProductCard extends ConsumerWidget {
     final (stockBg, stockFg) = out
         ? (AppColors.redBg, AppColors.redFg)
         : product.isLowStock
-            ? (AppColors.orangeBg, AppColors.orangeFg)
-            : (AppColors.greenLight, AppColors.greenOk);
+        ? (AppColors.orangeBg, AppColors.orangeFg)
+        : (AppColors.greenLight, AppColors.greenOk);
     return Opacity(
       opacity: product.isActive ? 1 : .72,
       child: AppCard(
@@ -406,8 +429,11 @@ class _ProductCard extends ConsumerWidget {
                     Positioned(
                       left: 6,
                       top: 6,
-                      child: Pill(l?.tr('boutique_inactive') ?? 'Inactif',
-                          bg: Colors.white, fg: AppColors.textMuted),
+                      child: Pill(
+                        l?.tr('boutique_inactive') ?? 'Inactif',
+                        bg: Colors.white,
+                        fg: AppColors.textMuted,
+                      ),
                     ),
                   Positioned(
                     right: 4,
@@ -416,54 +442,79 @@ class _ProductCard extends ConsumerWidget {
                       // Stops the card tap from racing the menu open.
                       onOpened: () {},
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                       onSelected: (val) => _handleAction(context, ref, val),
                       itemBuilder: (_) => [
                         PopupMenuItem(
-                            value: 'edit',
-                            child: Row(children: [
-                              const Icon(Icons.edit_outlined,
-                                  size: 18, color: AppColors.greenDeep),
-                              const SizedBox(width: 10),
-                              Text(l?.tr('boutique_edit') ?? 'Modifier',
-                                  style: AppText.body(14))
-                            ])),
-                        PopupMenuItem(
-                            value: 'toggle',
-                            child: Row(children: [
-                              Icon(
-                                  product.isActive
-                                      ? Icons.visibility_off_outlined
-                                      : Icons.visibility_outlined,
-                                  size: 18,
-                                  color: AppColors.greenDeep),
+                          value: 'edit',
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.edit_outlined,
+                                size: 18,
+                                color: AppColors.greenDeep,
+                              ),
                               const SizedBox(width: 10),
                               Text(
-                                  product.isActive
-                                      ? (l?.tr('boutique_deactivate') ??
-                                          'Désactiver')
-                                      : (l?.tr('boutique_activate') ??
-                                          'Activer'),
-                                  style: AppText.body(14))
-                            ])),
+                                l?.tr('boutique_edit') ?? 'Modifier',
+                                style: AppText.body(14),
+                              ),
+                            ],
+                          ),
+                        ),
                         PopupMenuItem(
-                            value: 'delete',
-                            child: Row(children: [
-                              const Icon(Icons.delete_outline,
-                                  size: 18, color: AppColors.redFg),
+                          value: 'toggle',
+                          child: Row(
+                            children: [
+                              Icon(
+                                product.isActive
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 18,
+                                color: AppColors.greenDeep,
+                              ),
                               const SizedBox(width: 10),
-                              Text(l?.tr('boutique_delete') ?? 'Supprimer',
-                                  style: AppText.body(14, c: AppColors.redFg))
-                            ])),
+                              Text(
+                                product.isActive
+                                    ? (l?.tr('boutique_deactivate') ??
+                                          'Désactiver')
+                                    : (l?.tr('boutique_activate') ?? 'Activer'),
+                                style: AppText.body(14),
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: AppColors.redFg,
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                l?.tr('boutique_delete') ?? 'Supprimer',
+                                style: AppText.body(14, c: AppColors.redFg),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                       child: Container(
                         width: 30,
                         height: 30,
                         decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: .92),
-                            shape: BoxShape.circle),
-                        child: const Icon(Icons.more_horiz,
-                            size: 16, color: AppColors.greenDeep),
+                          color: Colors.white.withValues(alpha: .92),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.more_horiz,
+                          size: 16,
+                          color: AppColors.greenDeep,
+                        ),
                       ),
                     ),
                   ),
@@ -473,24 +524,30 @@ class _ProductCard extends ConsumerWidget {
             const SizedBox(height: 8),
             SizedBox(
               height: 36,
-              child: Text(product.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.body(13.5, w: FontWeight.w700, h: 1.25)),
+              child: Text(
+                product.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(13.5, w: FontWeight.w700, h: 1.25),
+              ),
             ),
             const SizedBox(height: 6),
             Row(
               children: [
                 Expanded(
-                  child: Text(CurrencyHelper.format(product.price, currency),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.body(14, w: FontWeight.w800)),
+                  child: Text(
+                    CurrencyHelper.format(product.price, currency),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body(14, w: FontWeight.w800),
+                  ),
                 ),
                 const SizedBox(width: 4),
                 Pill(
-                  (l?.tr('boutique_stock') ?? 'Stock: {count}')
-                      .replaceAll('{count}', '${product.stock}'),
+                  (l?.tr('boutique_stock') ?? 'Stock: {count}').replaceAll(
+                    '{count}',
+                    '${product.stock}',
+                  ),
                   bg: stockBg,
                   fg: stockFg,
                   height: 22,
@@ -528,9 +585,10 @@ class _ProductCard extends ConsumerWidget {
       context,
       icon: Icons.delete_outline,
       title: l?.tr('boutique_delete_title') ?? 'Supprimer ce produit ?',
-      text: (l?.tr('boutique_delete_message') ??
-              '{name} sera supprimé définitivement.')
-          .replaceAll('{name}', product.name),
+      text:
+          (l?.tr('boutique_delete_message') ??
+                  '{name} sera supprimé définitivement.')
+              .replaceAll('{name}', product.name),
       confirm: l?.tr('common_delete') ?? 'Supprimer',
       cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
@@ -596,23 +654,27 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
     final p = widget.product;
     _nameCtrl = TextEditingController(text: p?.name ?? '');
     _descCtrl = TextEditingController(text: p?.description ?? '');
-    _priceCtrl =
-        TextEditingController(text: p != null ? formatDecimal(p.price) : '');
-    _stockCtrl =
-        TextEditingController(text: p != null ? '${p.stock}' : '');
+    _priceCtrl = TextEditingController(
+      text: p != null ? formatDecimal(p.price) : '',
+    );
+    _stockCtrl = TextEditingController(text: p != null ? '${p.stock}' : '');
     _thresholdCtrl = TextEditingController(
-        text: p != null ? '${p.lowStockThreshold}' : '5');
-    _categoryCtrl =
-        TextEditingController(text: p?.category ?? _categories.first);
+      text: p != null ? '${p.lowStockThreshold}' : '5',
+    );
+    _categoryCtrl = TextEditingController(
+      text: p?.category ?? _categories.first,
+    );
     _deliveryType = p?.deliveryType ?? 'pickup';
     _paymentOptions = p?.paymentOptions ?? 'both';
-    _citiesCtrl = TextEditingController(text: p?.deliveryCities.join(', ') ?? '');
+    _citiesCtrl = TextEditingController(
+      text: p?.deliveryCities.join(', ') ?? '',
+    );
     _feeCtrl = TextEditingController(
-        text: p != null && p.deliveryFee > 0
-            ? formatDecimal(p.deliveryFee)
-            : '');
+      text: p != null && p.deliveryFee > 0 ? formatDecimal(p.deliveryFee) : '',
+    );
     _daysCtrl = TextEditingController(
-        text: p != null && p.deliveryDays > 0 ? '${p.deliveryDays}' : '');
+      text: p != null && p.deliveryDays > 0 ? '${p.deliveryDays}' : '',
+    );
     _isActive = p?.isActive ?? true;
     _imageUrls = List.from(p?.images ?? []);
   }
@@ -635,7 +697,9 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
     if (_imageUrls.length + _newImages.length >= 3) {
       final l = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l?.tr('boutique_photos_max') ?? 'Maximum 3 photos')),
+        SnackBar(
+          content: Text(l?.tr('boutique_photos_max') ?? 'Maximum 3 photos'),
+        ),
       );
       return;
     }
@@ -645,16 +709,27 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
 
     // Compress
     if (!mounted) return;
-    final compressOverlay = MediaCompressor.showCompressionOverlay(context, isVideo: false);
+    final compressOverlay = MediaCompressor.showCompressionOverlay(
+      context,
+      isVideo: false,
+    );
     final result = await MediaCompressor.compressImage(File(picked.path));
     compressOverlay.remove();
     if (!mounted) return;
     if (result == null) {
-      await MediaCompressor.showSizeErrorDialog(context, isVideo: false, afterCompression: false);
+      await MediaCompressor.showSizeErrorDialog(
+        context,
+        isVideo: false,
+        afterCompression: false,
+      );
       return;
     }
     if (result.compressedSize > MediaCompressor.maxImageSizeBytes) {
-      await MediaCompressor.showSizeErrorDialog(context, isVideo: false, afterCompression: true);
+      await MediaCompressor.showSizeErrorDialog(
+        context,
+        isVideo: false,
+        afterCompression: true,
+      );
       return;
     }
     setState(() => _newImages.add(result.file));
@@ -665,7 +740,8 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
     final storage = FirebaseStorage.instance;
     for (final file in _newImages) {
       final ref = storage.ref(
-          'products/${widget.salonId}/${DateTime.now().millisecondsSinceEpoch}_${urls.length}.jpg');
+        'products/${widget.salonId}/${DateTime.now().millisecondsSinceEpoch}_${urls.length}.jpg',
+      );
       await ref.putFile(
         file,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
@@ -704,7 +780,12 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
         'lowStockThreshold': int.tryParse(_thresholdCtrl.text.trim()) ?? 5,
         'deliveryType': _deliveryType,
         'deliveryCities': _deliveryType == 'cities'
-            ? _citiesCtrl.text.trim().split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList()
+            ? _citiesCtrl.text
+                  .trim()
+                  .split(',')
+                  .map((e) => e.trim())
+                  .where((e) => e.isNotEmpty)
+                  .toList()
             : <String>[],
         'deliveryFee': _feeCtrl.text.trim().isEmpty
             ? 0.0
@@ -722,32 +803,37 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
         await _db.updateProduct(widget.product!.id, data);
       } else {
         data['createdAt'] = DateTime.now();
-        await _db.addProduct(ProductModel(
-          id: '',
-          salonId: widget.salonId,
-          name: data['name'] as String,
-          description: data['description'] as String,
-          price: data['price'] as double,
-          images: allImages,
-          category: data['category'] as String,
-          stock: data['stock'] as int,
-          lowStockThreshold: data['lowStockThreshold'] as int,
-          deliveryType: data['deliveryType'] as String,
-          deliveryCities: List<String>.from(data['deliveryCities'] as List),
-          deliveryFee: data['deliveryFee'] as double,
-          deliveryDays: data['deliveryDays'] as int,
-          paymentOptions: data['paymentOptions'] as String,
-          isActive: _isActive,
-          createdAt: DateTime.now(),
-        ));
+        await _db.addProduct(
+          ProductModel(
+            id: '',
+            salonId: widget.salonId,
+            name: data['name'] as String,
+            description: data['description'] as String,
+            price: data['price'] as double,
+            images: allImages,
+            category: data['category'] as String,
+            stock: data['stock'] as int,
+            lowStockThreshold: data['lowStockThreshold'] as int,
+            deliveryType: data['deliveryType'] as String,
+            deliveryCities: List<String>.from(data['deliveryCities'] as List),
+            deliveryFee: data['deliveryFee'] as double,
+            deliveryDays: data['deliveryDays'] as int,
+            paymentOptions: data['paymentOptions'] as String,
+            isActive: _isActive,
+            createdAt: DateTime.now(),
+          ),
+        );
       }
 
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         final l = AppLocalizations.of(context);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e'),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -763,8 +849,9 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
     // itself above the keyboard.
     final viewInsets = tablet ? 0.0 : MediaQuery.of(context).viewInsets.bottom;
     final screenHeight = MediaQuery.of(context).size.height;
-    final sheetHeight =
-        tablet ? math.min(780.0, screenHeight * 0.88) : screenHeight * 0.92;
+    final sheetHeight = tablet
+        ? math.min(780.0, screenHeight * 0.88)
+        : screenHeight * 0.92;
     final symbol = CurrencyHelper.symbol(widget.currency);
 
     final content = Column(
@@ -776,8 +863,9 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
             width: 40,
             height: 4,
             decoration: BoxDecoration(
-                color: const Color(0xFFDDD6CA),
-                borderRadius: BorderRadius.circular(2)),
+              color: const Color(0xFFDDD6CA),
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
         // Header
         Padding(
@@ -786,7 +874,10 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
             children: [
               Expanded(
                 child: Text(
-                  isEdit ? (l?.tr('boutique_edit_product') ?? 'Modifier le produit') : (l?.tr('boutique_new_product') ?? 'Nouveau produit'),
+                  isEdit
+                      ? (l?.tr('boutique_edit_product') ??
+                            'Modifier le produit')
+                      : (l?.tr('boutique_new_product') ?? 'Nouveau produit'),
                   style: AppText.title(23),
                 ),
               ),
@@ -814,17 +905,21 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                     scrollDirection: Axis.horizontal,
                     children: [
                       // Existing images
-                      ..._imageUrls.map((url) => _ImageTile(
-                            imageUrl: url,
-                            onRemove: () =>
-                                setState(() => _imageUrls.remove(url)),
-                          )),
+                      ..._imageUrls.map(
+                        (url) => _ImageTile(
+                          imageUrl: url,
+                          onRemove: () =>
+                              setState(() => _imageUrls.remove(url)),
+                        ),
+                      ),
                       // New images
-                      ..._newImages.map((file) => _ImageTile(
-                            file: file,
-                            onRemove: () =>
-                                setState(() => _newImages.remove(file)),
-                          )),
+                      ..._newImages.map(
+                        (file) => _ImageTile(
+                          file: file,
+                          onRemove: () =>
+                              setState(() => _newImages.remove(file)),
+                        ),
+                      ),
                       // Add button
                       if (_imageUrls.length + _newImages.length < 3)
                         Padding(
@@ -834,17 +929,22 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
                               side: const BorderSide(
-                                  color: AppColors.border, width: 1.5),
+                                color: AppColors.border,
+                                width: 1.5,
+                              ),
                             ),
                             child: InkWell(
                               customBorder: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16)),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
                               onTap: _pickImage,
                               child: const SizedBox(
                                 width: 80,
                                 height: 80,
-                                child: Icon(Icons.add_photo_alternate_outlined,
-                                    color: AppColors.green),
+                                child: Icon(
+                                  Icons.add_photo_alternate_outlined,
+                                  color: AppColors.green,
+                                ),
                               ),
                             ),
                           ),
@@ -854,26 +954,37 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                 ),
                 const SizedBox(height: 18),
 
-                _buildField(l?.tr('boutique_product_name') ?? 'Nom du produit', _nameCtrl, required: true),
-                _buildField(l?.tr('boutique_description') ?? 'Description', _descCtrl, maxLines: 2),
+                _buildField(
+                  l?.tr('boutique_product_name') ?? 'Nom du produit',
+                  _nameCtrl,
+                  required: true,
+                ),
+                _buildField(
+                  l?.tr('boutique_description') ?? 'Description',
+                  _descCtrl,
+                  maxLines: 2,
+                ),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
                       child: _buildField(
-                          '${l?.tr('boutique_price') ?? 'Prix'} ($symbol)',
-                          _priceCtrl,
-                          required: true,
-                          keyboard: const TextInputType.numberWithOptions(
-                              decimal: true)),
+                        '${l?.tr('boutique_price') ?? 'Prix'} ($symbol)',
+                        _priceCtrl,
+                        required: true,
+                        keyboard: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: _buildField(
-                          l?.tr('boutique_delivery_days') ??
-                              'Délai de livraison (jours)',
-                          _daysCtrl,
-                          keyboard: TextInputType.number),
+                        l?.tr('boutique_delivery_days') ??
+                            'Délai de livraison (jours)',
+                        _daysCtrl,
+                        keyboard: TextInputType.number,
+                      ),
                     ),
                   ],
                 ),
@@ -887,8 +998,12 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                   style: AppText.body(14.5, w: FontWeight.w600),
                   borderRadius: BorderRadius.circular(16),
                   items: _categories
-                      .map((c) => DropdownMenuItem(
-                          value: c, child: Text(_productCategoryLabel(l, c))))
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(_productCategoryLabel(l, c)),
+                        ),
+                      )
                       .toList(),
                   onChanged: (v) => _categoryCtrl.text = v ?? '',
                 ),
@@ -898,14 +1013,21 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                        child: _buildField(l?.tr('boutique_stock_label') ?? 'Stock', _stockCtrl,
-                            required: true,
-                            keyboard: TextInputType.number)),
+                      child: _buildField(
+                        l?.tr('boutique_stock_label') ?? 'Stock',
+                        _stockCtrl,
+                        required: true,
+                        keyboard: TextInputType.number,
+                      ),
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
-                        child: _buildField(
-                            l?.tr('boutique_alert_threshold') ?? 'Seuil alerte', _thresholdCtrl,
-                            keyboard: TextInputType.number)),
+                      child: _buildField(
+                        l?.tr('boutique_alert_threshold') ?? 'Seuil alerte',
+                        _thresholdCtrl,
+                        keyboard: TextInputType.number,
+                      ),
+                    ),
                   ],
                 ),
 
@@ -918,40 +1040,62 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                   borderRadius: BorderRadius.circular(16),
                   isExpanded: true,
                   decoration: InputDecoration(
-                    hintText: l?.tr('boutique_delivery_mode_hint') ??
+                    hintText:
+                        l?.tr('boutique_delivery_mode_hint') ??
                         'Mode de livraison',
-                    prefixIcon: const Icon(Icons.local_shipping_outlined,
-                        size: 18, color: AppColors.green),
+                    prefixIcon: const Icon(
+                      Icons.local_shipping_outlined,
+                      size: 18,
+                      color: AppColors.green,
+                    ),
                   ),
                   items: [
                     DropdownMenuItem(
-                        value: 'pickup',
-                        child: Text(l?.tr('boutique_delivery_pickup') ?? 'Retrait en magasin uniquement')),
+                      value: 'pickup',
+                      child: Text(
+                        l?.tr('boutique_delivery_pickup') ??
+                            'Retrait en magasin uniquement',
+                      ),
+                    ),
                     DropdownMenuItem(
-                        value: 'national',
-                        child: Text(l?.tr('boutique_delivery_national') ?? 'Livraison dans tout le pays')),
+                      value: 'national',
+                      child: Text(
+                        l?.tr('boutique_delivery_national') ??
+                            'Livraison dans tout le pays',
+                      ),
+                    ),
                     DropdownMenuItem(
-                        value: 'cities',
-                        child: Text(l?.tr('boutique_delivery_cities') ?? 'Livraison par ville')),
+                      value: 'cities',
+                      child: Text(
+                        l?.tr('boutique_delivery_cities') ??
+                            'Livraison par ville',
+                      ),
+                    ),
                   ],
-                  onChanged: (v) => setState(() => _deliveryType = v ?? 'pickup'),
+                  onChanged: (v) =>
+                      setState(() => _deliveryType = v ?? 'pickup'),
                 ),
                 const SizedBox(height: 16),
                 if (_deliveryType == 'cities')
                   _buildField(
-                      l?.tr('boutique_delivery_cities_label') ??
-                          'Villes de livraison',
-                      _citiesCtrl,
-                      hint: l?.tr('boutique_delivery_cities_hint') ??
-                          'ex : Casablanca, Rabat, Marrakech…'),
+                    l?.tr('boutique_delivery_cities_label') ??
+                        'Villes de livraison',
+                    _citiesCtrl,
+                    hint:
+                        l?.tr('boutique_delivery_cities_hint') ??
+                        'ex : Casablanca, Rabat, Marrakech…',
+                  ),
                 if (_deliveryType != 'pickup')
                   _buildField(
-                      (l?.tr('boutique_delivery_fee_label') ??
-                              'Frais de livraison ({currency})')
-                          .replaceAll('{currency}', symbol),
-                      _feeCtrl,
-                      keyboard: const TextInputType.numberWithOptions(decimal: true),
-                      hint: l?.tr('boutique_delivery_fee_hint') ?? '0 = gratuit'),
+                    (l?.tr('boutique_delivery_fee_label') ??
+                            'Frais de livraison ({currency})')
+                        .replaceAll('{currency}', symbol),
+                    _feeCtrl,
+                    keyboard: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    hint: l?.tr('boutique_delivery_fee_hint') ?? '0 = gratuit',
+                  ),
 
                 // Payment method picker — only when delivery active AND
                 // the salon can actually accept card payments. For pickup
@@ -975,29 +1119,48 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            FieldLabel(l?.tr('boutique_payment_label') ??
-                                'Mode de paiement accepté'),
+                            FieldLabel(
+                              l?.tr('boutique_payment_label') ??
+                                  'Mode de paiement accepté',
+                            ),
                             DropdownButtonFormField<String>(
                               value: _paymentOptions == 'cod'
                                   ? 'cod'
-                                  : (_paymentOptions == 'card' ? 'card' : 'both'),
+                                  : (_paymentOptions == 'card'
+                                        ? 'card'
+                                        : 'both'),
                               style: AppText.body(14.5, w: FontWeight.w600),
                               borderRadius: BorderRadius.circular(16),
                               isExpanded: true,
                               decoration: const InputDecoration(
-                                prefixIcon: Icon(Icons.credit_card_outlined,
-                                    size: 18, color: AppColors.green),
+                                prefixIcon: Icon(
+                                  Icons.credit_card_outlined,
+                                  size: 18,
+                                  color: AppColors.green,
+                                ),
                               ),
                               items: [
                                 DropdownMenuItem(
-                                    value: 'both',
-                                    child: Text(l?.tr('boutique_payment_both') ?? 'Carte ou à la livraison')),
+                                  value: 'both',
+                                  child: Text(
+                                    l?.tr('boutique_payment_both') ??
+                                        'Carte ou à la livraison',
+                                  ),
+                                ),
                                 DropdownMenuItem(
-                                    value: 'card',
-                                    child: Text(l?.tr('boutique_payment_card') ?? 'Carte bancaire uniquement')),
+                                  value: 'card',
+                                  child: Text(
+                                    l?.tr('boutique_payment_card') ??
+                                        'Carte bancaire uniquement',
+                                  ),
+                                ),
                                 DropdownMenuItem(
-                                    value: 'cod',
-                                    child: Text(l?.tr('boutique_payment_cod') ?? 'Paiement à la livraison uniquement')),
+                                  value: 'cod',
+                                  child: Text(
+                                    l?.tr('boutique_payment_cod') ??
+                                        'Paiement à la livraison uniquement',
+                                  ),
+                                ),
                               ],
                               onChanged: (v) =>
                                   setState(() => _paymentOptions = v ?? 'both'),
@@ -1010,7 +1173,10 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
 
                 // Active toggle
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.cream,
                     borderRadius: BorderRadius.circular(16),
@@ -1021,12 +1187,17 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(l?.tr('boutique_active_product') ?? 'Produit actif',
-                                style: AppText.body(14.5, w: FontWeight.w700)),
+                            Text(
+                              l?.tr('boutique_active_product') ??
+                                  'Produit actif',
+                              style: AppText.body(14.5, w: FontWeight.w700),
+                            ),
                             const SizedBox(height: 2),
                             Text(
-                                l?.tr('boutique_visible_to_clients') ?? 'Visible par les clients',
-                                style: AppText.muted(12.5)),
+                              l?.tr('boutique_visible_to_clients') ??
+                                  'Visible par les clients',
+                              style: AppText.muted(12.5),
+                            ),
                           ],
                         ),
                       ),
@@ -1046,16 +1217,19 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
         // Save button — bottom padding: safe-area when keyboard closed, 12 when open
         Padding(
           padding: EdgeInsets.fromLTRB(
-              22,
-              8,
-              22,
-              viewInsets > 0
-                  ? 12
-                  : MediaQuery.of(context).padding.bottom + (tablet ? 20 : 12)),
+            22,
+            8,
+            22,
+            viewInsets > 0
+                ? 12
+                : MediaQuery.of(context).padding.bottom + (tablet ? 20 : 12),
+          ),
           child: _saving
               ? const _BusyButton()
               : PrimaryButton(
-                  isEdit ? (l?.tr('boutique_save') ?? 'Enregistrer') : (l?.tr('boutique_add_product') ?? 'Ajouter le produit'),
+                  isEdit
+                      ? (l?.tr('boutique_save') ?? 'Enregistrer')
+                      : (l?.tr('boutique_add_product') ?? 'Ajouter le produit'),
                   icon: isEdit ? Icons.check_rounded : Icons.add_rounded,
                   onTap: _save,
                 ),
@@ -1079,18 +1253,23 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
         height: sheetHeight,
         decoration: const BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppRadius.sheet),
+          ),
         ),
         child: content,
       ),
     );
   }
 
-  Widget _buildField(String label, TextEditingController ctrl,
-      {bool required = false,
-      TextInputType? keyboard,
-      int maxLines = 1,
-      String? hint}) {
+  Widget _buildField(
+    String label,
+    TextEditingController ctrl, {
+    bool required = false,
+    TextInputType? keyboard,
+    int maxLines = 1,
+    String? hint,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -1104,7 +1283,10 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
             style: AppText.body(14.5, w: FontWeight.w600),
             decoration: InputDecoration(hintText: hint),
             validator: required
-                ? (v) => (v == null || v.trim().isEmpty) ? (AppLocalizations.of(context)?.tr('common_required') ?? 'Requis') : null
+                ? (v) => (v == null || v.trim().isEmpty)
+                      ? (AppLocalizations.of(context)?.tr('common_required') ??
+                            'Requis')
+                      : null
                 : null,
           ),
         ],
@@ -1258,15 +1440,22 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
       onChanged: (v) => setState(() => _searchQuery = v),
       style: AppText.body(14.5, w: FontWeight.w600),
       decoration: InputDecoration(
-        hintText: l?.tr('boutique_orders_search_hint') ??
+        hintText:
+            l?.tr('boutique_orders_search_hint') ??
             'Rechercher : client, téléphone, produit…',
-        prefixIcon:
-            const Icon(Icons.search, size: 18, color: AppColors.textMuted),
+        prefixIcon: const Icon(
+          Icons.search,
+          size: 18,
+          color: AppColors.textMuted,
+        ),
         suffixIcon: _searchQuery.isEmpty
             ? null
             : IconButton(
-                icon: const Icon(Icons.clear,
-                    size: 18, color: AppColors.textMuted),
+                icon: const Icon(
+                  Icons.clear,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
                 onPressed: () {
                   _searchCtrl.clear();
                   setState(() => _searchQuery = '');
@@ -1281,21 +1470,30 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       onSelected: _onFilterChanged,
       itemBuilder: (_) => _OrdersFilter.values
-          .map((f) => PopupMenuItem(
-                value: f,
-                child: Row(children: [
+          .map(
+            (f) => PopupMenuItem(
+              value: f,
+              child: Row(
+                children: [
                   Expanded(
-                    child: Text(_filterLabel(l, f),
-                        style: AppText.body(14,
-                            w: f == _filter
-                                ? FontWeight.w700
-                                : FontWeight.w500)),
+                    child: Text(
+                      _filterLabel(l, f),
+                      style: AppText.body(
+                        14,
+                        w: f == _filter ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
                   ),
                   if (f == _filter)
-                    const Icon(Icons.check_rounded,
-                        size: 18, color: AppColors.green),
-                ]),
-              ))
+                    const Icon(
+                      Icons.check_rounded,
+                      size: 18,
+                      color: AppColors.green,
+                    ),
+                ],
+              ),
+            ),
+          )
           .toList(),
       child: SelectBox(
         value: _filterLabel(l, _filter),
@@ -1311,11 +1509,13 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
           child: MaxWidth(
             width: 1100,
             child: tablet
-                ? Row(children: [
-                    Expanded(flex: 3, child: search),
-                    const SizedBox(width: 10),
-                    Expanded(flex: 2, child: filter),
-                  ])
+                ? Row(
+                    children: [
+                      Expanded(flex: 3, child: search),
+                      const SizedBox(width: 10),
+                      Expanded(flex: 2, child: filter),
+                    ],
+                  )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [search, const SizedBox(height: 10), filter],
@@ -1326,9 +1526,11 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
           child: ordersAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (e, _) => Center(
-                child: Text(
-                    '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
-                    style: AppText.muted(14))),
+              child: Text(
+                '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
+                style: AppText.muted(14),
+              ),
+            ),
             data: (orders) {
               // Server-side filter via ownerOrdersCutoffProvider — the stream
               // already only returns docs within the window. The search query
@@ -1439,30 +1641,38 @@ class _OrderCard extends StatelessWidget {
   /// Payment pill: answers "how does the client pay" at a glance.
   Widget _paymentPill(AppLocalizations? l) {
     final isCard = order.paymentMethod == 'card';
-    final isPaid = order.paymentStatus == 'paid' ||
-        order.paymentStatus == 'deposit_paid';
+    final isPaid =
+        order.paymentStatus == 'paid' || order.paymentStatus == 'deposit_paid';
     if (isCard && isPaid) {
-      return Pill(l?.tr('order_pay_card_paid') ?? 'Payé par carte',
-          icon: Icons.check_circle,
-          bg: AppColors.greenLight,
-          fg: AppColors.greenOk);
+      return Pill(
+        l?.tr('order_pay_card_paid') ?? 'Payé par carte',
+        icon: Icons.check_circle,
+        bg: AppColors.greenLight,
+        fg: AppColors.greenOk,
+      );
     }
     if (isCard) {
-      return Pill(l?.tr('order_pay_card_pending') ?? 'Carte — en attente',
-          icon: Icons.credit_card,
-          bg: AppColors.amberBg,
-          fg: AppColors.amberFg);
+      return Pill(
+        l?.tr('order_pay_card_pending') ?? 'Carte — en attente',
+        icon: Icons.credit_card,
+        bg: AppColors.amberBg,
+        fg: AppColors.amberFg,
+      );
     }
     if (order.deliveryMethod == 'delivery') {
-      return Pill(l?.tr('order_pay_cod_delivery') ?? 'Paiement à la livraison',
-          icon: Icons.payments_outlined,
-          bg: AppColors.beige,
-          fg: AppColors.textMuted);
-    }
-    return Pill(l?.tr('order_pay_at_salon') ?? 'Paiement au salon',
+      return Pill(
+        l?.tr('order_pay_cod_delivery') ?? 'Paiement à la livraison',
         icon: Icons.payments_outlined,
         bg: AppColors.beige,
-        fg: AppColors.textMuted);
+        fg: AppColors.textMuted,
+      );
+    }
+    return Pill(
+      l?.tr('order_pay_at_salon') ?? 'Paiement au salon',
+      icon: Icons.payments_outlined,
+      bg: AppColors.beige,
+      fg: AppColors.textMuted,
+    );
   }
 
   @override
@@ -1531,8 +1741,10 @@ class _OrderCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(order.clientName,
-                        style: AppText.body(15, w: FontWeight.w800)),
+                    Text(
+                      order.clientName,
+                      style: AppText.body(15, w: FontWeight.w800),
+                    ),
                     const SizedBox(height: 2),
                     Text(
                       '${order.createdAt.day}/${order.createdAt.month}/${order.createdAt.year}',
@@ -1542,8 +1754,12 @@ class _OrderCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Pill(_statusLabelLocalized(l),
-                  bg: statusBg, fg: statusFg, dot: true),
+              Pill(
+                _statusLabelLocalized(l),
+                bg: statusBg,
+                fg: statusFg,
+                dot: true,
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1569,33 +1785,50 @@ class _OrderCard extends StatelessWidget {
           ),
           const Divider(height: 24, color: AppColors.divider),
           // Items
-          ...order.items.map((item) => Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  children: [
-                    Text('${item.quantity}×',
-                        style: AppText.body(13,
-                            w: FontWeight.w700, c: AppColors.textMuted)),
-                    const SizedBox(width: 8),
-                    Expanded(
-                        child: Text(item.name,
-                            style: AppText.body(13.5, w: FontWeight.w600))),
-                    const SizedBox(width: 8),
-                    Text(CurrencyHelper.format(item.total, currency),
-                        style: AppText.body(13.5, w: FontWeight.w700)),
-                  ],
-                ),
-              )),
+          ...order.items.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  Text(
+                    '${item.quantity}×',
+                    style: AppText.body(
+                      13,
+                      w: FontWeight.w700,
+                      c: AppColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item.name,
+                      style: AppText.body(13.5, w: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    CurrencyHelper.format(item.total, currency),
+                    style: AppText.body(13.5, w: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (order.deliveryFee > 0)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Row(
                 children: [
                   Expanded(
-                      child: Text(l?.tr('boutique_delivery') ?? 'Livraison',
-                          style: AppText.muted(12.5))),
-                  Text(CurrencyHelper.format(order.deliveryFee, currency),
-                      style: AppText.muted(12.5)),
+                    child: Text(
+                      l?.tr('boutique_delivery') ?? 'Livraison',
+                      style: AppText.muted(12.5),
+                    ),
+                  ),
+                  Text(
+                    CurrencyHelper.format(order.deliveryFee, currency),
+                    style: AppText.muted(12.5),
+                  ),
                 ],
               ),
             ),
@@ -1604,11 +1837,19 @@ class _OrderCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(l?.tr('boutique_total') ?? 'Total:',
-                  style: AppText.body(13, w: FontWeight.w700, c: AppColors.textMuted)),
+              Text(
+                l?.tr('boutique_total') ?? 'Total:',
+                style: AppText.body(
+                  13,
+                  w: FontWeight.w700,
+                  c: AppColors.textMuted,
+                ),
+              ),
               const Spacer(),
-              Text(CurrencyHelper.format(order.grandTotal, currency),
-                  style: AppText.display(20)),
+              Text(
+                CurrencyHelper.format(order.grandTotal, currency),
+                style: AppText.display(20),
+              ),
             ],
           ),
           if (actions.isNotEmpty) ...[
@@ -1624,19 +1865,23 @@ class _OrderCard extends StatelessWidget {
           ],
           const SizedBox(height: 12),
           // Address if delivery
-          if (order.deliveryMethod == 'delivery' &&
-              order.clientAddress != null)
+          if (order.deliveryMethod == 'delivery' && order.clientAddress != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.location_on_outlined,
-                      size: 15, color: AppColors.textMuted),
+                  const Icon(
+                    Icons.location_on_outlined,
+                    size: 15,
+                    color: AppColors.textMuted,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
-                    child: Text(order.clientAddress!,
-                        style: AppText.body(12.5, c: AppColors.textMuted)),
+                    child: Text(
+                      order.clientAddress!,
+                      style: AppText.body(12.5, c: AppColors.textMuted),
+                    ),
                   ),
                 ],
               ),
@@ -1644,11 +1889,16 @@ class _OrderCard extends StatelessWidget {
           // Phone
           Row(
             children: [
-              const Icon(Icons.phone_outlined,
-                  size: 15, color: AppColors.textMuted),
+              const Icon(
+                Icons.phone_outlined,
+                size: 15,
+                color: AppColors.textMuted,
+              ),
               const SizedBox(width: 6),
-              Text(order.clientPhone,
-                  style: AppText.body(12.5, c: AppColors.textMuted)),
+              Text(
+                order.clientPhone,
+                style: AppText.body(12.5, c: AppColors.textMuted),
+              ),
             ],
           ),
         ],
@@ -1689,9 +1939,11 @@ class _ReturnOrderDialogState extends State<_ReturnOrderDialog> {
     } catch (e) {
       if (mounted) {
         final l = AppLocalizations.of(context);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e'),
+          ),
+        );
         setState(() => _saving = false);
       }
     }
@@ -1712,11 +1964,13 @@ class _ReturnOrderDialogState extends State<_ReturnOrderDialog> {
             children: [
               Row(
                 children: [
-                  const IconTile(Icons.assignment_return_outlined,
-                      bg: AppColors.amberBg,
-                      fg: AppColors.amberFg,
-                      size: 42,
-                      radius: 21),
+                  const IconTile(
+                    Icons.assignment_return_outlined,
+                    bg: AppColors.amberBg,
+                    fg: AppColors.amberFg,
+                    size: 42,
+                    radius: 21,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
@@ -1742,80 +1996,95 @@ class _ReturnOrderDialogState extends State<_ReturnOrderDialog> {
                   children: widget.order.items
                       .where((i) => i.productId.isNotEmpty)
                       .map((item) {
-                    final checked = _returnedIds.contains(item.productId);
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Material(
-                        color: checked ? AppColors.greenSoft : AppColors.cream,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(
-                              color: checked
-                                  ? AppColors.green
-                                  : AppColors.border),
-                        ),
-                        child: InkWell(
-                          customBorder: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14)),
-                          onTap: () {
-                            setState(() {
-                              if (checked) {
-                                _returnedIds.remove(item.productId);
-                              } else {
-                                _returnedIds.add(item.productId);
-                              }
-                            });
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 11),
-                            child: Row(
-                              children: [
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 150),
-                                  width: 22,
-                                  height: 22,
-                                  decoration: BoxDecoration(
-                                    color: checked
-                                        ? AppColors.green
-                                        : Colors.white,
-                                    borderRadius: BorderRadius.circular(7),
-                                    border: checked
-                                        ? null
-                                        : Border.all(
-                                            color: const Color(0xFFCFC8BB),
-                                            width: 1.5),
-                                  ),
-                                  child: checked
-                                      ? const Icon(Icons.check_rounded,
-                                          size: 15, color: Colors.white)
-                                      : null,
+                        final checked = _returnedIds.contains(item.productId);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Material(
+                            color: checked
+                                ? AppColors.greenSoft
+                                : AppColors.cream,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: BorderSide(
+                                color: checked
+                                    ? AppColors.green
+                                    : AppColors.border,
+                              ),
+                            ),
+                            child: InkWell(
+                              customBorder: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              onTap: () {
+                                setState(() {
+                                  if (checked) {
+                                    _returnedIds.remove(item.productId);
+                                  } else {
+                                    _returnedIds.add(item.productId);
+                                  }
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 11,
                                 ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    '${item.quantity}× ${item.name}',
-                                    style: AppText.body(13.5,
-                                        w: FontWeight.w600),
-                                  ),
+                                child: Row(
+                                  children: [
+                                    AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 150,
+                                      ),
+                                      width: 22,
+                                      height: 22,
+                                      decoration: BoxDecoration(
+                                        color: checked
+                                            ? AppColors.green
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.circular(7),
+                                        border: checked
+                                            ? null
+                                            : Border.all(
+                                                color: const Color(0xFFCFC8BB),
+                                                width: 1.5,
+                                              ),
+                                      ),
+                                      child: checked
+                                          ? const Icon(
+                                              Icons.check_rounded,
+                                              size: 15,
+                                              color: Colors.white,
+                                            )
+                                          : null,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        '${item.quantity}× ${item.name}',
+                                        style: AppText.body(
+                                          13.5,
+                                          w: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
+                        );
+                      })
+                      .toList(),
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 _returnedIds.isEmpty
                     ? (l?.tr('boutique_return_dialog_none') ??
-                        'Aucun produit ne sera ré-attribué au stock.')
+                          'Aucun produit ne sera ré-attribué au stock.')
                     : (l?.tr('boutique_return_dialog_some') ??
-                            '{count} produit(s) seront ré-attribué(s) au stock.')
-                        .replaceAll('{count}', '${_returnedIds.length}'),
+                              '{count} produit(s) seront ré-attribué(s) au stock.')
+                          .replaceAll('{count}', '${_returnedIds.length}'),
                 style: AppText.muted(12.5),
               ),
               const SizedBox(height: 18),
@@ -1852,11 +2121,12 @@ Future<void> _confirmCancelOrder(BuildContext context, OrderModel order) async {
     title: l?.tr('boutique_cancel_confirm_title') ?? 'Annuler cette commande ?',
     text: paidByCard
         ? (l?.tr('boutique_cancel_paid_warning') ??
-            'Cette commande a été payée par carte : le remboursement n\'est pas automatique.')
+              'Cette commande a été payée par carte : le remboursement n\'est pas automatique.')
         : (l?.tr('boutique_cancel_confirm_body') ??
-            'La commande passera au statut « Annulée ».'),
+              'La commande passera au statut « Annulée ».'),
     confirm: l?.tr('common_confirm') ?? 'Confirmer',
     cancel: l?.tr('common_back') ?? 'Retour',
   );
-  if (ok == true) await DatabaseService().updateOrderStatus(order.id, 'cancelled');
+  if (ok == true)
+    await DatabaseService().updateOrderStatus(order.id, 'cancelled');
 }

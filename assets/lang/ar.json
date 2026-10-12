@@ -1806,5 +1806,21 @@
   "products_tab_sales": "للبيع",
   "products_tab_supplies": "المستهلكات",
   "products_menu_desc": "المنتجات للبيع والمستهلكات والطلبات",
-  "terms_last_updated": "آخر تحديث: 12 أكتوبر 2026"
+  "terms_last_updated": "آخر تحديث: 12 أكتوبر 2026",
+  "zayna_last_conversation": "آخر محادثة",
+  "zayna_see_all_n": "عرض الكل ({n})",
+  "zayna_conversations_title": "المحادثات",
+  "zayna_conv_latest_n": "أحدث {n} من أصل {total}",
+  "zayna_conv_status_transferred": "حُوّلت إلى الصالون",
+  "zayna_conv_status_ongoing": "جارية",
+  "zayna_conv_status_closed": "منتهية",
+  "zayna_conv_empty_title": "لا توجد محادثات بعد",
+  "zayna_conv_empty_body": "شاركي رابط زينة مع عميلاتك ليراسلنها عبر واتساب.",
+  "zayna_conv_no_messages": "لا توجد رسائل",
+  "zayna_conv_media": "مرفق",
+  "zayna_conv_salon": "الصالون",
+  "zayna_share": "مشاركة",
+  "zayna_rdv_by_zayna_one": "موعد واحد حجزته زينة",
+  "zayna_rdv_by_zayna_many": "{n} مواعيد حجزتها زينة",
+  "zayna_renewal_on": "يتجدد في {date}"
 }

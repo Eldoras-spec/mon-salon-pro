@@ -73,7 +73,6 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   List<AppointmentModel> _appointments = [];
   bool _loading = true;
   // Phone-only member filter (null = all columns).
-  String? _memberFilter;
 
   // Live Firestore subscription scoped to the SELECTED DAY only. We used
   // to load the full month and filter in memory (plus a parallel dots
@@ -153,6 +152,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   @override
   void dispose() {
     _selectedDaySub?.cancel();
+    _weekPager.dispose();
     _verticalController.dispose();
     _headerScrollController.dispose();
     _gridScrollController.dispose();
@@ -216,6 +216,12 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   void _selectDate(DateTime date) {
     setState(() => _selectedDate = date);
     _ensureSelectedDaySubscription(date);
+    // Picked from the month calendar → bring its week into the strip.
+    final page = _weekPageFor(date);
+    if (_weekPager.hasClients && (_weekPager.page?.round() ?? page) != page) {
+      _weekPager.animateToPage(page,
+          duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    }
   }
 
   // Total height of the timeline
@@ -352,10 +358,23 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
 
   void _toggleCalendar() => setState(() => _calendarOpen = !_calendarOpen);
 
-  void _shiftWeek(int days) {
-    final d = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day + days);
-    setState(() => _calendarMonth = DateTime(d.year, d.month));
-    _selectDate(d);
+  // Week strip pages: page [_kWeekBase] = the week of today; swiping
+  // moves one week at a time.
+  static const int _kWeekBase = 5000;
+  late final DateTime _anchorMonday = () {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day - (n.weekday - 1));
+  }();
+  late final PageController _weekPager =
+      PageController(initialPage: _weekPageFor(_selectedDate));
+
+  int _weekPageFor(DateTime d) {
+    final monday = DateTime(d.year, d.month, d.day - (d.weekday - 1));
+    // Calendar-day difference (DST-safe: compare UTC dates).
+    final days = DateTime.utc(monday.year, monday.month, monday.day)
+        .difference(DateTime.utc(_anchorMonday.year, _anchorMonday.month, _anchorMonday.day))
+        .inDays;
+    return _kWeekBase + (days / 7).round();
   }
 
   @override
@@ -474,13 +493,6 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                 child: _buildDayStrip(tablet),
               ),
 
-              // ── Member filter (phone) ──
-              if (!tablet && !_loading && _members.length > 1)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: _buildMemberChips(),
-                ),
-
               const SizedBox(height: 12),
 
               // ── Timeline grid ──
@@ -512,132 +524,82 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
     );
   }
 
-  // ── Day strip (week of the selected date) ──────────────────────
+  // ── Day strip: one week per page, swipe to change week ───────
   Widget _buildDayStrip(bool tablet) {
-    final monday = DateTime(_selectedDate.year, _selectedDate.month,
-        _selectedDate.day - (_selectedDate.weekday - 1));
     final now = DateTime.now();
     final loc = _intlLocale(context);
+    final h = tablet ? 70.0 : 64.0;
 
-    Widget arrow(IconData icon, int delta) => SizedBox(
-          width: 30,
-          height: tablet ? 70 : 64,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(15),
-            onTap: () => _shiftWeek(delta),
-            child: Icon(icon, size: 22, color: AppColors.textMuted),
+    Widget day(DateTime date) {
+      final selected = DateUtils.isSameDay(date, _selectedDate);
+      final today = DateUtils.isSameDay(date, now);
+      var wd = DateFormat('EEE', loc).format(date).replaceAll('.', '');
+      if (wd.isNotEmpty) wd = wd[0].toUpperCase() + wd.substring(1);
+      return GestureDetector(
+        onTap: () {
+          setState(() => _calendarMonth = DateTime(date.year, date.month));
+          _selectDate(date);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          height: h,
+          margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.greenDark : AppColors.white,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: selected ? AppShadows.hero : AppShadows.card,
           ),
-        );
-
-    return Row(
-      children: [
-        arrow(Icons.chevron_left_rounded, -7),
-        for (var i = 0; i < 7; i++)
-          Expanded(
-            child: Builder(builder: (_) {
-              final date = DateTime(monday.year, monday.month, monday.day + i);
-              final selected = DateUtils.isSameDay(date, _selectedDate);
-              final today = DateUtils.isSameDay(date, now);
-              var wd = DateFormat('EEE', loc).format(date).replaceAll('.', '');
-              if (wd.isNotEmpty) wd = wd[0].toUpperCase() + wd.substring(1);
-              return GestureDetector(
-                onTap: () {
-                  setState(() => _calendarMonth = DateTime(date.year, date.month));
-                  _selectDate(date);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  height: tablet ? 70 : 64,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  decoration: BoxDecoration(
-                    color: selected ? AppColors.greenDark : AppColors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: selected ? AppShadows.hero : AppShadows.card,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        wd,
-                        maxLines: 1,
-                        overflow: TextOverflow.clip,
-                        style: AppText.body(11, w: FontWeight.w600,
-                            c: selected ? const Color(0xFFA9C79B) : AppColors.textMuted),
-                      ),
-                      Text(
-                        '${date.day}',
-                        style: AppText.body(tablet ? 18 : 17, w: FontWeight.w700,
-                            c: selected ? AppColors.cream : AppColors.greenDeep),
-                      ),
-                      // Dot marks today.
-                      Container(
-                        width: 4,
-                        height: 4,
-                        margin: const EdgeInsets.only(top: 3),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: !today
-                              ? Colors.transparent
-                              : (selected ? AppColors.greenBar : AppColors.green),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ),
-        arrow(Icons.chevron_right_rounded, 7),
-      ],
-    );
-  }
-
-  // ── Member filter chips (phone) ────────────────────────────────
-  Widget _buildMemberChips() {
-    final l = AppLocalizations.of(context);
-    final active = _activeFilter;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: AppChip(
-              l?.tr('common_all') ?? 'Tous',
-              active: active == null,
-              onTap: () => setState(() => _memberFilter = null),
-            ),
-          ),
-          for (var i = 0; i < _members.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: AppChip(
-                _members[i].name.trim().split(RegExp(r'\s+')).first,
-                active: active == _members[i].id,
-                leading: MemberAvatar(
-                  name: _members[i].name,
-                  photoUrl: _members[i].photoUrl,
-                  radius: 14,
-                  fontSize: 10,
-                  backgroundColor: _memberColors[
-                      (_members[i].agendaColorIndex ?? i) % _memberColors.length],
-                ),
-                onTap: () => setState(() => _memberFilter = _members[i].id),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                wd,
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                style: AppText.body(11, w: FontWeight.w600,
+                    c: selected ? const Color(0xFFA9C79B) : AppColors.textMuted),
               ),
-            ),
-        ],
+              Text(
+                '${date.day}',
+                style: AppText.body(tablet ? 18 : 17, w: FontWeight.w700,
+                    c: selected ? AppColors.cream : AppColors.greenDeep),
+              ),
+              // Dot marks today.
+              Container(
+                width: 4,
+                height: 4,
+                margin: const EdgeInsets.only(top: 3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: !today
+                      ? Colors.transparent
+                      : (selected ? AppColors.greenBar : AppColors.green),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: h + 12,
+      child: PageView.builder(
+        controller: _weekPager,
+        // Card shadows overflow the page bounds.
+        clipBehavior: Clip.none,
+        itemBuilder: (_, page) {
+          final monday = DateTime(_anchorMonday.year, _anchorMonday.month,
+              _anchorMonday.day + (page - _kWeekBase) * 7);
+          return Row(children: [
+            for (var i = 0; i < 7; i++)
+              Expanded(child: day(DateTime(monday.year, monday.month, monday.day + i))),
+          ]);
+        },
       ),
     );
   }
 
-  /// Phone-only member filter; ignored on tablet or if the member left.
-  String? get _activeFilter {
-    if (_isTablet || _memberFilter == null) return null;
-    return _members.any((m) => m.id == _memberFilter) ? _memberFilter : null;
-  }
-
-  // ── Calendar overlay ──────────────────────────────────────────
   Widget _buildCalendarOverlay() {
     final now = DateTime.now();
     final firstDay = DateTime(_calendarMonth.year, _calendarMonth.month, 1);
@@ -794,18 +756,16 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   // ── Grid: member header + timeline ─────────────────────────────
   Widget _buildTimelineGrid(bool tablet) {
     final unassigned = _unassignedAppointments();
-    final filter = _activeFilter;
 
     // (memberId, colorIndex, appointments) per visible column.
     final cols = <(TeamMemberModel?, int, List<AppointmentModel>)>[
       for (var i = 0; i < _members.length; i++)
-        if (filter == null || _members[i].id == filter)
-          (
+        (
             _members[i],
             _members[i].agendaColorIndex ?? i,
             _appointmentsForMember(_members[i].id),
           ),
-      if (unassigned.isNotEmpty && filter == null)
+      if (unassigned.isNotEmpty)
         (null, _members.length, unassigned),
     ];
 
@@ -1290,7 +1250,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                             mode: LaunchMode.externalApplication,
                           );
                         },
-                        child: _detailRow(FontAwesomeIcons.whatsapp, wa,
+                        child: _detailRow(FontAwesomeIcons.whatsapp.data, wa,
                             iconColor: AppColors.whatsapp),
                       );
                     }),

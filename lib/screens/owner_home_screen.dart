@@ -38,8 +38,13 @@ class OwnerHomeScreen extends ConsumerStatefulWidget {
   // closures (closedDates) — the device clock was used before.
   static bool _isOpen(SalonModel salon) {
     const dayNames = [
-      'lundi', 'mardi', 'mercredi', 'jeudi',
-      'vendredi', 'samedi', 'dimanche',
+      'lundi',
+      'mardi',
+      'mercredi',
+      'jeudi',
+      'vendredi',
+      'samedi',
+      'dimanche',
     ];
     final hours = salon.workingHours;
     final now = TimezoneHelper.salonNow(salon.timezone);
@@ -93,24 +98,42 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
       body: SafeArea(
         bottom: false,
         child: userAsync.when(
-          loading: () =>
-              const Center(child: CircularProgressIndicator(color: AppColors.green)),
-          error: (e, _) => Center(child: Text((AppLocalizations.of(context)?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e'))),
+          loading: () => const Center(
+            child: CircularProgressIndicator(color: AppColors.green),
+          ),
+          error: (e, _) => Center(
+            child: Text(
+              (AppLocalizations.of(context)?.tr('common_error') ??
+                      'Erreur : {error}')
+                  .replaceAll('{error}', '$e'),
+            ),
+          ),
           data: (user) {
             final l = AppLocalizations.of(context);
             final tablet = isTablet(context);
             final lang = Localizations.localeOf(context).languageCode;
-            final userName = activeMember?.name ?? user?.fullName ?? (l?.tr('home_owner') ?? 'Propriétaire');
+            final userName =
+                activeMember?.name ??
+                user?.fullName ??
+                (l?.tr('home_owner') ?? 'Propriétaire');
             final salon = salonAsync.value;
             final appointments = appointmentsAsync.value ?? [];
             // Owner-only blocks (gérants don't see them).
             final isOwner = activeMember?.role != 'gerant';
             final currency = salon?.currency ?? 'MAD';
 
-            final todayUpcoming = appointments
-                .where((a) => OwnerHomeScreen._isToday(a.dateTime, salon?.timezone) && a.status == 'upcoming')
-                .toList()
-              ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
+            final todayUpcoming =
+                appointments
+                    .where(
+                      (a) =>
+                          OwnerHomeScreen._isToday(
+                            a.dateTime,
+                            salon?.timezone,
+                          ) &&
+                          a.status == 'upcoming',
+                    )
+                    .toList()
+                  ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
 
             // Current-month revenue + completed count come from dedicated
             // server-side providers (see ownerCurrentMonth* providers).
@@ -120,8 +143,11 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
             // which truncated toward zero and folded last Sunday into Monday.
             // Cancelled / no-show RDV are not activity.
             final now = TimezoneHelper.salonWallClockNow(salon?.timezone);
-            final weekStart = DateTime.utc(now.year, now.month, now.day)
-                .subtract(Duration(days: now.weekday - 1));
+            final weekStart = DateTime.utc(
+              now.year,
+              now.month,
+              now.day,
+            ).subtract(Duration(days: now.weekday - 1));
             final todayDay = DateTime.utc(now.year, now.month, now.day);
             final yesterdayDay = DateTime.utc(now.year, now.month, now.day - 1);
             final weekDayCounts = List.filled(7, 0);
@@ -132,7 +158,10 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
             for (final a in appointments) {
               if (a.status == 'cancelled' || a.status == 'no_show') continue;
               final day = DateTime.utc(
-                  a.dateTime.year, a.dateTime.month, a.dateTime.day);
+                a.dateTime.year,
+                a.dateTime.month,
+                a.dateTime.day,
+              );
               final diff = day.difference(weekStart).inHours ~/ 24;
               if (!day.isBefore(weekStart) && diff < 7) {
                 weekDayCounts[diff]++;
@@ -143,24 +172,29 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 if (day == yesterdayDay) yesterdayRevenue += a.price;
               }
             }
-            final weekRevenue =
-                weekDayRevenue.fold<double>(0, (s, v) => s + v);
-            final weekTotal =
-                weekDayCounts.fold<int>(0, (s, v) => s + v);
+            final weekRevenue = weekDayRevenue.fold<double>(0, (s, v) => s + v);
+            final weekTotal = weekDayCounts.fold<int>(0, (s, v) => s + v);
             final todayIndex = now.weekday - 1;
             // Narrow localized weekday names, Monday first (2024-01-01 = Mon).
             final dayLabels = List.generate(
-                7, (i) => DateFormat('EEEEE', lang).format(DateTime.utc(2024, 1, 1 + i)));
+              7,
+              (i) => DateFormat(
+                'EEEEE',
+                lang,
+              ).format(DateTime.utc(2024, 1, 1 + i)),
+            );
 
             final hasTasks = ref.watch(ownerTasksProvider).isNotEmpty;
-            final hasSetup = isOwner && ref.watch(setupTasksProvider).isNotEmpty;
+            final hasSetup =
+                isOwner && ref.watch(setupTasksProvider).isNotEmpty;
 
             // ── Today's appointments ────────────────────────────────
             final todaySection = Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SectionLabel(
-                  l?.tr('home_today_appointments') ?? "Rendez-vous d'aujourd'hui",
+                  l?.tr('home_today_appointments') ??
+                      "Rendez-vous d'aujourd'hui",
                   count: todayUpcoming.isEmpty ? null : todayUpcoming.length,
                 ),
                 const SizedBox(height: 8),
@@ -169,7 +203,9 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 else if (todayUpcoming.isEmpty)
                   EmptyState(
                     icon: Icons.calendar_today_outlined,
-                    title: l?.tr('home_no_appointments_today') ?? "Aucun rendez-vous prévu aujourd'hui",
+                    title:
+                        l?.tr('home_no_appointments_today') ??
+                        "Aucun rendez-vous prévu aujourd'hui",
                   )
                 else
                   // Same tile (and action sheet) as the RDV tab: tap
@@ -185,16 +221,23 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
               ],
             );
 
-            // Card order = product order (1 column phone, 2 on tablet).
+            // Card order (1 column phone, 2 on tablet).
+            // User choice: salon link + setup first, then the daily cards.
             final cards = <Widget>[
+              // Salon web link
+              if (salon != null) _SalonLinkCard(key: _linkKey, salon: salon),
+              // Setup card — owner only. Gerants don't need the
+              // onboarding tasks (salon setup is owner's responsibility).
+              if (hasSetup) OwnerSetupCard(key: _setupKey),
               todaySection,
               // Tasks to do (hidden when empty)
               if (hasTasks) OwnerTasksCard(key: _tasksKey),
               // Revenue card (current month)
               Consumer(
                 builder: (context, ref, _) {
-                  final revenueAsync =
-                      ref.watch(ownerCurrentMonthRevenueProvider);
+                  final revenueAsync = ref.watch(
+                    ownerCurrentMonthRevenueProvider,
+                  );
                   return _RevenueCard(
                     monthlyRevenue: revenueAsync.value ?? 0,
                     salon: salon,
@@ -219,12 +262,8 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 dayLabels: dayLabels,
               ),
               // AI Summary (hidden for new salons with no appointments)
-              if (salon != null && appointments.isNotEmpty) _AISummaryCard(key: _aiKey, salonId: salon.id),
-              // Setup card — owner only. Gerants don't need the
-              // onboarding tasks (salon setup is owner's responsibility).
-              if (hasSetup) OwnerSetupCard(key: _setupKey),
-              // Salon web link
-              if (salon != null) _SalonLinkCard(key: _linkKey, salon: salon),
+              if (salon != null && appointments.isNotEmpty)
+                _AISummaryCard(key: _aiKey, salonId: salon.id),
             ];
 
             final hPad = tablet ? 28.0 : 20.0;
@@ -264,48 +303,53 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                   ],
 
                   // ── Quick stats ──────────────────────────────────────
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: StatTile(
-                          icon: Icons.calendar_today_outlined,
-                          value: appointmentsAsync.isLoading
-                              ? '…'
-                              : '${todayUpcoming.length}',
-                          label: l?.tr('home_today') ?? "Aujourd'hui",
+                  // Same height for the 3 tiles (labels may wrap).
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: StatTile(
+                            icon: Icons.calendar_today_outlined,
+                            value: appointmentsAsync.isLoading
+                                ? '…'
+                                : '${todayUpcoming.length}',
+                            label: l?.tr('home_today') ?? "Aujourd'hui",
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Consumer(
-                          builder: (context, ref, _) {
-                            final countAsync = ref.watch(
-                                ownerCurrentMonthCompletedCountProvider);
-                            return StatTile(
-                              icon: Icons.check_rounded,
-                              value: countAsync.isLoading
-                                  ? '…'
-                                  : '${countAsync.value ?? 0}',
-                              label: l?.tr('home_completed_month') ??
-                                  'Terminés ce mois',
-                            );
-                          },
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Consumer(
+                            builder: (context, ref, _) {
+                              final countAsync = ref.watch(
+                                ownerCurrentMonthCompletedCountProvider,
+                              );
+                              return StatTile(
+                                icon: Icons.check_rounded,
+                                value: countAsync.isLoading
+                                    ? '…'
+                                    : '${countAsync.value ?? 0}',
+                                label:
+                                    l?.tr('home_completed_month') ??
+                                    'Terminés ce mois',
+                              );
+                            },
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: StatTile(
-                          icon: Icons.star_outline_rounded,
-                          iconBg: AppColors.goldBg,
-                          iconFg: AppColors.goldFg,
-                          value: salon?.rating != null
-                              ? salon!.rating.toStringAsFixed(1)
-                              : '—',
-                          label: l?.tr('home_rating') ?? 'Note',
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: StatTile(
+                            icon: Icons.star_outline_rounded,
+                            iconBg: AppColors.goldBg,
+                            iconFg: AppColors.goldFg,
+                            value: salon?.rating != null
+                                ? salon!.rating.toStringAsFixed(1)
+                                : '—',
+                            label: l?.tr('home_rating') ?? 'Note',
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 20),
 
@@ -317,11 +361,13 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                   if (salon != null && isOwner)
                     Consumer(
                       builder: (context, ref, _) {
-                        final team = ref.watch(ownerTeamProvider).value
-                            ?? const <TeamMemberModel>[];
+                        final team =
+                            ref.watch(ownerTeamProvider).value ??
+                            const <TeamMemberModel>[];
                         final now = DateTime.now();
                         final graceEnd = salon.freeCapGraceEndsAt;
-                        final inGrace = salon.isFree &&
+                        final inGrace =
+                            salon.isFree &&
                             graceEnd != null &&
                             now.isBefore(graceEnd) &&
                             team.length > PlanConfig.freeTeamMemberCap;
@@ -388,8 +434,10 @@ class _HomeHeader extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final tablet = isTablet(context);
     final codeSession = ref.watch(employeeSessionProvider).value != null;
-    final rawDate = DateFormat("EEEE d MMMM yyyy", Localizations.localeOf(context).languageCode)
-        .format(DateTime.now());
+    final rawDate = DateFormat(
+      "EEEE d MMMM yyyy",
+      Localizations.localeOf(context).languageCode,
+    ).format(DateTime.now());
     final date = rawDate.isEmpty
         ? rawDate
         : '${rawDate[0].toUpperCase()}${rawDate.substring(1)}';
@@ -404,7 +452,11 @@ class _HomeHeader extends ConsumerWidget {
                 date,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted),
+                style: AppText.body(
+                  13,
+                  w: FontWeight.w600,
+                  c: AppColors.textMuted,
+                ),
               ),
             ),
             if (!tablet) ...[
@@ -413,9 +465,12 @@ class _HomeHeader extends ConsumerWidget {
                 icon: Icons.notifications_none_rounded,
                 badge: ref.watch(unreadNotificationsCountProvider).value ?? 0,
                 onTap: () {
-                  Navigator.push(context, MaterialPageRoute(
-                    builder: (_) => const NotificationsScreen(),
-                  ));
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const NotificationsScreen(),
+                    ),
+                  );
                 },
               ),
               // Messages shortcut with unread badge (not for code sessions)
@@ -431,13 +486,16 @@ class _HomeHeader extends ConsumerWidget {
                     final s = salon;
                     if (s == null) return;
                     final uid = ref.read(authStateProvider).value?.uid ?? '';
-                    Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => ConversationsScreen(
-                        currentUserId: uid,
-                        isClient: false,
-                        salonId: s.id,
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ConversationsScreen(
+                          currentUserId: uid,
+                          isClient: false,
+                          salonId: s.id,
+                        ),
                       ),
-                    ));
+                    );
                   },
                 ),
               ],
@@ -448,8 +506,10 @@ class _HomeHeader extends ConsumerWidget {
                 onTap: codeSession
                     ? null
                     : () {
-                        ref.read(activeTeamMemberProvider.notifier).state = null;
-                        ref.read(profileSelectedProvider.notifier).state = false;
+                        ref.read(activeTeamMemberProvider.notifier).state =
+                            null;
+                        ref.read(profileSelectedProvider.notifier).state =
+                            false;
                       },
                 child: Container(
                   padding: const EdgeInsets.all(2.5),
@@ -468,11 +528,15 @@ class _HomeHeader extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 4),
-        Text(
-          '${(l?.tr('home_hello_name') ?? 'Bonjour {name}').replaceAll('{name}', userName)} 👋',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: AppText.title(tablet ? 34 : 30),
+        // One line: the font shrinks for long salon names.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            '${(l?.tr('home_hello_name') ?? 'Bonjour {name}').replaceAll('{name}', userName)} 👋',
+            maxLines: 1,
+            style: AppText.title(tablet ? 34 : 30),
+          ),
         ),
       ],
     );
@@ -530,14 +594,18 @@ class _HeroCard extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      (l?.tr('home_hero_collected_today') ?? "Encaissé aujourd'hui").toUpperCase(),
+                      (l?.tr('home_hero_collected_today') ??
+                              "Encaissé aujourd'hui")
+                          .toUpperCase(),
                       style: AppText.label(c: const Color(0xFFA9C79B)),
                     ),
                     if (pct != null)
                       Pill(
                         (l?.tr('home_hero_vs_yesterday') ?? '{pct} % vs hier')
                             .replaceAll('{pct}', '${pct >= 0 ? '+' : ''}$pct'),
-                        icon: pct >= 0 ? Icons.trending_up : Icons.trending_down,
+                        icon: pct >= 0
+                            ? Icons.trending_up
+                            : Icons.trending_down,
                         bg: const Color(0x29A9C79B),
                         fg: AppColors.greenMint,
                       ),
@@ -548,16 +616,22 @@ class _HeroCard extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   alignment: AlignmentDirectional.centerStart,
                   child: Text(
-                    loading ? '…' : CurrencyHelper.format(todayRevenue, currency),
+                    loading
+                        ? '…'
+                        : CurrencyHelper.format(todayRevenue, currency),
                     style: AppText.display(42, c: AppColors.cream),
                   ),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  (l?.tr('home_hero_sub') ?? '{paid} RDV terminé(s) · {upcoming} à venir')
+                  (l?.tr('home_hero_sub') ??
+                          '{paid} RDV terminé(s) · {upcoming} à venir')
                       .replaceAll('{paid}', '$todayCompleted')
                       .replaceAll('{upcoming}', '$upcoming'),
-                  style: AppText.body(13, c: AppColors.cream.withValues(alpha: .75)),
+                  style: AppText.body(
+                    13,
+                    c: AppColors.cream.withValues(alpha: .75),
+                  ),
                 ),
               ],
             ),
@@ -589,11 +663,13 @@ class _HeroCard extends StatelessWidget {
                         const SizedBox(height: 6),
                         Text(
                           dayLabels[i],
-                          style: AppText.body(10,
-                              w: FontWeight.w700,
-                              c: i == todayIndex
-                                  ? AppColors.cream
-                                  : AppColors.cream.withValues(alpha: .6)),
+                          style: AppText.body(
+                            10,
+                            w: FontWeight.w700,
+                            c: i == todayIndex
+                                ? AppColors.cream
+                                : AppColors.cream.withValues(alpha: .6),
+                          ),
                         ),
                       ],
                     ),
@@ -648,8 +724,11 @@ class _RevenueByEmployeeCardState
       case _RevenuePeriod.week:
         // ISO week: Monday → next Monday
         final weekday = now.weekday; // 1 = Monday
-        final monday = DateTime.utc(now.year, now.month, now.day)
-            .subtract(Duration(days: weekday - 1));
+        final monday = DateTime.utc(
+          now.year,
+          now.month,
+          now.day,
+        ).subtract(Duration(days: weekday - 1));
         return (start: monday, end: monday.add(const Duration(days: 7)));
       case _RevenuePeriod.month:
         final start = DateTime.utc(now.year, now.month, 1);
@@ -688,7 +767,8 @@ class _RevenueByEmployeeCardState
     double total = 0;
     for (final a in filtered) {
       final mid = a.assignedMemberId ?? '_unassigned';
-      final mname = a.assignedMemberName ??
+      final mname =
+          a.assignedMemberName ??
           (l?.tr('home_revenue_unassigned') ?? 'Non assigné');
       final cur = byMember[mid];
       final newRev = (cur?.revenue ?? 0) + a.price;
@@ -701,7 +781,8 @@ class _RevenueByEmployeeCardState
     // alphabetically. Pull all active members from the team so the
     // owner sees who's at 0 in the period (useful signal).
     final activeMembers = team.where((m) => m.isActive).toList();
-    final lines = <({String name, double revenue, int count, String? photoUrl})>[];
+    final lines =
+        <({String name, double revenue, int count, String? photoUrl})>[];
     for (final m in activeMembers) {
       final agg = byMember.remove(m.id);
       lines.add((
@@ -776,7 +857,9 @@ class _RevenueByEmployeeCardState
             )
           else
             ...lines.map((line) {
-              final pct = total > 0 ? (line.revenue / total).clamp(0.0, 1.0) : 0.0;
+              final pct = total > 0
+                  ? (line.revenue / total).clamp(0.0, 1.0)
+                  : 0.0;
               return Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Row(
@@ -811,8 +894,10 @@ class _RevenueByEmployeeCardState
                           style: AppText.body(14.5, w: FontWeight.w800),
                         ),
                         Text(
-                          (l?.tr('home_rdv_count') ?? '{n} RDV')
-                              .replaceAll('{n}', '${line.count}'),
+                          (l?.tr('home_rdv_count') ?? '{n} RDV').replaceAll(
+                            '{n}',
+                            '${line.count}',
+                          ),
                           style: AppText.muted(11.5),
                         ),
                       ],
@@ -856,27 +941,33 @@ class _AddOnServicesSection extends StatelessWidget {
         icon: Icons.campaign_rounded,
         tone: (AppColors.plumBg, AppColors.plumFg),
         title: l?.tr('addon_social_campaign_title') ?? 'Campagne social media',
-        subtitle: l?.tr('addon_social_campaign_sub') ??
+        subtitle:
+            l?.tr('addon_social_campaign_sub') ??
             'Instagram & TikTok clé en main',
-        message: l?.tr('addon_social_campaign_msg') ??
+        message:
+            l?.tr('addon_social_campaign_msg') ??
             "Bonjour, je souhaite être accompagné pour créer une campagne publicitaire Instagram/TikTok pour mon salon.",
       ),
       _AddOnService(
         icon: Icons.language_rounded,
         tone: (AppColors.blueBg, AppColors.blueFg),
         title: l?.tr('addon_custom_website_title') ?? 'Site web sur mesure',
-        subtitle: l?.tr('addon_custom_website_sub') ??
+        subtitle:
+            l?.tr('addon_custom_website_sub') ??
             'Vitrine pro & booking intégré',
-        message: l?.tr('addon_custom_website_msg') ??
+        message:
+            l?.tr('addon_custom_website_msg') ??
             "Bonjour, je suis intéressé par la création d'un site web personnalisé pour mon salon.",
       ),
       _AddOnService(
         icon: Icons.tune_rounded,
         tone: (AppColors.greenLight, AppColors.greenOk),
         title: l?.tr('addon_custom_option_title') ?? 'Option sur mesure',
-        subtitle: l?.tr('addon_custom_option_sub') ??
+        subtitle:
+            l?.tr('addon_custom_option_sub') ??
             'Feature dédiée pour votre salon',
-        message: l?.tr('addon_custom_option_msg') ??
+        message:
+            l?.tr('addon_custom_option_msg') ??
             "Bonjour, j'aimerais discuter d'une option sur mesure pour mon salon (intégration, feature spécifique…).",
       ),
       _AddOnService(
@@ -884,7 +975,8 @@ class _AddOnServicesSection extends StatelessWidget {
         tone: (AppColors.terraBg, AppColors.terraFg),
         title: l?.tr('addon_photo_title') ?? 'Shooting photo pro',
         subtitle: l?.tr('addon_photo_sub') ?? 'Salon, équipe & prestations',
-        message: l?.tr('addon_photo_msg') ??
+        message:
+            l?.tr('addon_photo_msg') ??
             "Bonjour, je souhaite faire un shooting photo professionnel de mon salon et de mes prestations.",
       ),
       _AddOnService(
@@ -892,34 +984,39 @@ class _AddOnServicesSection extends StatelessWidget {
         tone: (AppColors.redBg, AppColors.redFg),
         title: l?.tr('addon_video_title') ?? 'Vidéos TikTok / Reels',
         subtitle: l?.tr('addon_video_sub') ?? 'Contenu régulier viral',
-        message: l?.tr('addon_video_msg') ??
+        message:
+            l?.tr('addon_video_msg') ??
             "Bonjour, je cherche un accompagnement pour créer du contenu vidéo (TikTok/Reels) pour mon salon.",
       ),
       _AddOnService(
         icon: Icons.location_on_rounded,
         tone: (AppColors.goldBg, AppColors.goldFg),
         title: l?.tr('addon_google_seo_title') ?? 'Google & SEO local',
-        subtitle: l?.tr('addon_google_seo_sub') ??
-            'Fiche Google + gestion des avis',
-        message: l?.tr('addon_google_seo_msg') ??
+        subtitle:
+            l?.tr('addon_google_seo_sub') ?? 'Fiche Google + gestion des avis',
+        message:
+            l?.tr('addon_google_seo_msg') ??
             "Bonjour, j'aimerais optimiser ma fiche Google + gérer les avis pour attirer plus de clients locaux.",
       ),
       _AddOnService(
         icon: Icons.school_rounded,
         tone: (AppColors.amberBg, AppColors.amberFg),
         title: l?.tr('addon_training_title') ?? 'Formation équipe',
-        subtitle: l?.tr('addon_training_sub') ??
+        subtitle:
+            l?.tr('addon_training_sub') ??
             'Service client & techniques de vente',
-        message: l?.tr('addon_training_msg') ??
+        message:
+            l?.tr('addon_training_msg') ??
             "Bonjour, je suis intéressé par une formation pour mon équipe (service client, techniques de vente).",
       ),
       _AddOnService(
         icon: Icons.palette_rounded,
         tone: (AppColors.plumBg, AppColors.plumFg),
         title: l?.tr('addon_branding_title') ?? 'Logo & identité visuelle',
-        subtitle: l?.tr('addon_branding_sub') ??
-            'Création ou rebranding complet',
-        message: l?.tr('addon_branding_msg') ??
+        subtitle:
+            l?.tr('addon_branding_sub') ?? 'Création ou rebranding complet',
+        message:
+            l?.tr('addon_branding_msg') ??
             "Bonjour, je souhaite créer/refaire le logo et l'identité visuelle de mon salon.",
       ),
     ];
@@ -970,7 +1067,11 @@ class _AddOnService {
 }
 
 class _AddOnCard extends StatefulWidget {
-  const _AddOnCard({required this.service, required this.onTap, this.dark = false});
+  const _AddOnCard({
+    required this.service,
+    required this.onTap,
+    this.dark = false,
+  });
   final _AddOnService service;
   final VoidCallback onTap;
   final bool dark;
@@ -1019,16 +1120,24 @@ class _AddOnCardState extends State<_AddOnCard> {
                   child: Icon(s.icon, color: AppColors.greenMint, size: 19),
                 )
               else
-                IconTile(s.icon, bg: s.tone.$1, fg: s.tone.$2, size: 40, radius: 20),
+                IconTile(
+                  s.icon,
+                  bg: s.tone.$1,
+                  fg: s.tone.$2,
+                  size: 40,
+                  radius: 20,
+                ),
               const SizedBox(height: 10),
               Text(
                 s.title,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.body(15,
-                    w: FontWeight.w700,
-                    c: dark ? AppColors.cream : AppColors.greenDeep,
-                    h: 1.25),
+                style: AppText.body(
+                  15,
+                  w: FontWeight.w700,
+                  c: dark ? AppColors.cream : AppColors.greenDeep,
+                  h: 1.25,
+                ),
               ),
               const SizedBox(height: 3),
               Text(
@@ -1036,7 +1145,11 @@ class _AddOnCardState extends State<_AddOnCard> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: dark
-                    ? AppText.body(12.5, c: AppColors.cream.withValues(alpha: .8), h: 1.3)
+                    ? AppText.body(
+                        12.5,
+                        c: AppColors.cream.withValues(alpha: .8),
+                        h: 1.3,
+                      )
                     : AppText.body(12.5, c: AppColors.textMuted, h: 1.3),
               ),
               const Spacer(),
@@ -1142,14 +1255,23 @@ class _SalonLinkCardState extends State<_SalonLinkCard> {
           const SizedBox(height: 12),
           Row(
             children: [
-              const IconTile(Icons.link_rounded, bg: AppColors.greenSoft, fg: AppColors.green, size: 40),
+              const IconTile(
+                Icons.link_rounded,
+                bg: AppColors.greenSoft,
+                fg: AppColors.green,
+                size: 40,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   _currentUrl,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: AppText.body(13.5, w: FontWeight.w700, c: AppColors.greenOk),
+                  style: AppText.body(
+                    13.5,
+                    w: FontWeight.w700,
+                    c: AppColors.greenOk,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1160,7 +1282,10 @@ class _SalonLinkCardState extends State<_SalonLinkCard> {
                 expand: false,
                 onTap: () {
                   Clipboard.setData(ClipboardData(text: _currentUrl));
-                  showToast(context, l?.tr('home_link_copied') ?? 'Lien copié !');
+                  showToast(
+                    context,
+                    l?.tr('home_link_copied') ?? 'Lien copié !',
+                  );
                 },
               ),
             ],
@@ -1191,8 +1316,7 @@ class _RevenueCard extends StatelessWidget {
         ? '${(monthlyRevenue / 1000).toStringAsFixed(1)}k ${CurrencyHelper.symbol(currency)}'
         : CurrencyHelper.format(monthlyRevenue, currency);
 
-    final open =
-        salon != null ? OwnerHomeScreen._isOpen(salon!) : false;
+    final open = salon != null ? OwnerHomeScreen._isOpen(salon!) : false;
 
     return AppCard(
       padding: const EdgeInsets.all(18),
@@ -1208,7 +1332,9 @@ class _RevenueCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Pill(
-                        open ? (l?.tr('home_open') ?? 'Ouvert') : (l?.tr('home_closed') ?? 'Fermé'),
+                        open
+                            ? (l?.tr('home_open') ?? 'Ouvert')
+                            : (l?.tr('home_closed') ?? 'Fermé'),
                         dot: true,
                         bg: open ? AppColors.greenLight : AppColors.redBg,
                         fg: open ? AppColors.greenOk : AppColors.redFg,
@@ -1230,22 +1356,22 @@ class _RevenueCard extends StatelessWidget {
                   ),
           ),
           const SizedBox(height: 10),
-          Text(
-            loading ? '…' : revenueStr,
-            style: AppText.display(38),
-          ),
+          Text(loading ? '…' : revenueStr, style: AppText.display(38)),
         ],
       ),
     );
   }
 
   Widget _placeholder() => Container(
-        width: 32,
-        height: 32,
-        color: AppColors.greenDark,
-        child: const Icon(Icons.storefront_outlined,
-            color: AppColors.cream, size: 16),
-      );
+    width: 32,
+    height: 32,
+    color: AppColors.greenDark,
+    child: const Icon(
+      Icons.storefront_outlined,
+      color: AppColors.cream,
+      size: 16,
+    ),
+  );
 }
 
 // ── Weekly chart ─────────────────────────────────────────────────────────────
@@ -1287,12 +1413,22 @@ class _WeeklyChart extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  (l?.tr('home_rdv_count') ?? '{n} RDV')
-                      .replaceAll('{n}', '$weekTotal'),
-                  style: AppText.body(12.5, w: FontWeight.w600, c: AppColors.textMuted),
+                  (l?.tr('home_rdv_count') ?? '{n} RDV').replaceAll(
+                    '{n}',
+                    '$weekTotal',
+                  ),
+                  style: AppText.body(
+                    12.5,
+                    w: FontWeight.w600,
+                    c: AppColors.textMuted,
+                  ),
                 ),
                 const SizedBox(width: 8),
-                Pill(revenueStr, bg: AppColors.greenLight, fg: AppColors.greenOk),
+                Pill(
+                  revenueStr,
+                  bg: AppColors.greenLight,
+                  fg: AppColors.greenOk,
+                ),
               ],
             ),
           ),
@@ -1304,8 +1440,7 @@ class _WeeklyChart extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: List.generate(7, (i) {
-                final ratio =
-                    maxCount > 0 ? dayCounts[i] / maxCount : 0.0;
+                final ratio = maxCount > 0 ? dayCounts[i] / maxCount : 0.0;
                 final isToday = i == todayIndex;
                 final barHeight = 4.0 + (ratio * 76);
 
@@ -1315,9 +1450,11 @@ class _WeeklyChart extends StatelessWidget {
                     children: [
                       Text(
                         dayCounts[i] > 0 ? '${dayCounts[i]}' : '',
-                        style: AppText.body(11,
-                            w: FontWeight.w700,
-                            c: isToday ? AppColors.greenOk : AppColors.textMuted),
+                        style: AppText.body(
+                          11,
+                          w: FontWeight.w700,
+                          c: isToday ? AppColors.greenOk : AppColors.textMuted,
+                        ),
                       ),
                       const SizedBox(height: 6),
                       AnimatedContainer(
@@ -1329,17 +1466,21 @@ class _WeeklyChart extends StatelessWidget {
                           color: isToday
                               ? AppColors.green
                               : (dayCounts[i] > 0
-                                  ? AppColors.border
-                                  : AppColors.beige),
+                                    ? AppColors.border
+                                    : AppColors.beige),
                           borderRadius: BorderRadius.circular(8),
                         ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         dayLabels[i],
-                        style: AppText.body(11,
-                            w: isToday ? FontWeight.w800 : FontWeight.w600,
-                            c: isToday ? AppColors.greenDeep : AppColors.textMuted),
+                        style: AppText.body(
+                          11,
+                          w: isToday ? FontWeight.w800 : FontWeight.w600,
+                          c: isToday
+                              ? AppColors.greenDeep
+                              : AppColors.textMuted,
+                        ),
                       ),
                     ],
                   ),
@@ -1364,7 +1505,9 @@ class _LoadingCard extends StatelessWidget {
       padding: EdgeInsets.symmetric(vertical: 28),
       child: Center(
         child: CircularProgressIndicator(
-            color: AppColors.green, strokeWidth: 2),
+          color: AppColors.green,
+          strokeWidth: 2,
+        ),
       ),
     );
   }
@@ -1398,7 +1541,10 @@ class _AISummaryCardState extends State<_AISummaryCard> {
   }
 
   Future<void> _loadCachedOrFetch() async {
-    setState(() { _loading = true; _error = false; });
+    setState(() {
+      _loading = true;
+      _error = false;
+    });
     try {
       final doc = await FirebaseFirestore.instance
           .collection('salons')
@@ -1411,7 +1557,9 @@ class _AISummaryCardState extends State<_AISummaryCard> {
       if (!mounted) return;
       final cachedLang = data?['aiSummaryLang'] as String?;
       final currentLang = Localizations.localeOf(context).languageCode;
-      if (cachedDate == today && data?['aiSummary'] != null && cachedLang == currentLang) {
+      if (cachedDate == today &&
+          data?['aiSummary'] != null &&
+          cachedLang == currentLang) {
         _applyCache(data!);
         return;
       }
@@ -1435,14 +1583,20 @@ class _AISummaryCardState extends State<_AISummaryCard> {
 
   Future<void> _fetchFromGemini() async {
     if (!mounted) return;
-    setState(() { _loading = true; _error = false; });
+    setState(() {
+      _loading = true;
+      _error = false;
+    });
     try {
       final callable = FirebaseFunctions.instance.httpsCallable(
         'generateDailySummary',
         options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
       );
       final lang = Localizations.localeOf(context).languageCode;
-      final result = await callable.call({'salonId': widget.salonId, 'lang': lang});
+      final result = await callable.call({
+        'salonId': widget.salonId,
+        'lang': lang,
+      });
       if (!mounted) return;
       final data = result.data as Map<String, dynamic>;
 
@@ -1462,18 +1616,21 @@ class _AISummaryCardState extends State<_AISummaryCard> {
           .collection('salons')
           .doc(widget.salonId)
           .update({
-        'aiSummary': _summary,
-        'aiSummaryDate': today,
-        'aiSummaryLang': lang,
-        'aiNoShowAlerts': _noShowAlerts,
-        'aiPriceSuggestions': _priceSuggestions,
-        'aiActionSuggestions': _actionSuggestions,
-        'aiMonthlyComparison': _monthlyComparison,
-        'aiFinancialInsights': _financialInsights,
-      });
+            'aiSummary': _summary,
+            'aiSummaryDate': today,
+            'aiSummaryLang': lang,
+            'aiNoShowAlerts': _noShowAlerts,
+            'aiPriceSuggestions': _priceSuggestions,
+            'aiActionSuggestions': _actionSuggestions,
+            'aiMonthlyComparison': _monthlyComparison,
+            'aiFinancialInsights': _financialInsights,
+          });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = true; });
+      setState(() {
+        _loading = false;
+        _error = true;
+      });
     }
   }
 
@@ -1510,7 +1667,11 @@ class _AISummaryCardState extends State<_AISummaryCard> {
                   color: AppColors.greenDark,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.auto_awesome, size: 18, color: AppColors.greenMint),
+                child: const Icon(
+                  Icons.auto_awesome,
+                  size: 18,
+                  color: AppColors.greenMint,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1534,8 +1695,12 @@ class _AISummaryCardState extends State<_AISummaryCard> {
               padding: EdgeInsets.symmetric(vertical: 18),
               child: Center(
                 child: SizedBox(
-                  width: 24, height: 24,
-                  child: CircularProgressIndicator(color: AppColors.green, strokeWidth: 2),
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    color: AppColors.green,
+                    strokeWidth: 2,
+                  ),
                 ),
               ),
             )
@@ -1545,7 +1710,10 @@ class _AISummaryCardState extends State<_AISummaryCard> {
               child: GestureDetector(
                 onTap: _fetchFromGemini,
                 child: Text(
-                  _t('home_ai_error', 'Impossible de générer le résumé. Touchez pour réessayer.'),
+                  _t(
+                    'home_ai_error',
+                    'Impossible de générer le résumé. Touchez pour réessayer.',
+                  ),
                   style: AppText.body(13.5, c: AppColors.textMuted, h: 1.5),
                 ),
               ),
@@ -1571,12 +1739,21 @@ class _AISummaryCardState extends State<_AISummaryCard> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.warning_amber_rounded, size: 13, color: AppColors.redFg),
+                        const Icon(
+                          Icons.warning_amber_rounded,
+                          size: 13,
+                          color: AppColors.redFg,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            _t('home_ai_noshow', 'Risque no-show').toUpperCase(),
-                            style: AppText.label(c: AppColors.redFg).copyWith(fontSize: 11),
+                            _t(
+                              'home_ai_noshow',
+                              'Risque no-show',
+                            ).toUpperCase(),
+                            style: AppText.label(
+                              c: AppColors.redFg,
+                            ).copyWith(fontSize: 11),
                           ),
                         ),
                       ],
@@ -1587,7 +1764,11 @@ class _AISummaryCardState extends State<_AISummaryCard> {
                         padding: const EdgeInsets.only(bottom: 2),
                         child: Text(
                           alert,
-                          style: AppText.body(13.5, c: const Color(0xFF5A2A20), h: 1.45),
+                          style: AppText.body(
+                            13.5,
+                            c: const Color(0xFF5A2A20),
+                            h: 1.45,
+                          ),
                         ),
                       ),
                   ],
@@ -1599,19 +1780,31 @@ class _AISummaryCardState extends State<_AISummaryCard> {
             if (_expanded) ...[
               // ── Action suggestions ──
               if (_actionSuggestions.isNotEmpty)
-                _AISection(label: _t('home_ai_suggestions', 'Suggestions'), texts: _actionSuggestions),
+                _AISection(
+                  label: _t('home_ai_suggestions', 'Suggestions'),
+                  texts: _actionSuggestions,
+                ),
 
               // ── Price suggestions ──
               if (_priceSuggestions.isNotEmpty)
-                _AISection(label: _t('home_ai_price', 'Suggestions de prix'), texts: _priceSuggestions),
+                _AISection(
+                  label: _t('home_ai_price', 'Suggestions de prix'),
+                  texts: _priceSuggestions,
+                ),
 
               // ── Monthly comparison ──
               if ((_monthlyComparison ?? '').isNotEmpty)
-                _AISection(label: _t('home_ai_monthly', 'Comparaison mensuelle'), texts: [_monthlyComparison!]),
+                _AISection(
+                  label: _t('home_ai_monthly', 'Comparaison mensuelle'),
+                  texts: [_monthlyComparison!],
+                ),
 
               // ── Financial insights ──
               if ((_financialInsights ?? '').isNotEmpty)
-                _AISection(label: _t('home_ai_finance', 'Insights financiers'), texts: [_financialInsights!]),
+                _AISection(
+                  label: _t('home_ai_finance', 'Insights financiers'),
+                  texts: [_financialInsights!],
+                ),
             ],
 
             if (_hasSections || _expanded) ...[
@@ -1647,7 +1840,10 @@ class _AISection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label.toUpperCase(), style: AppText.label().copyWith(fontSize: 11)),
+          Text(
+            label.toUpperCase(),
+            style: AppText.label().copyWith(fontSize: 11),
+          ),
           const SizedBox(height: 4),
           for (var i = 0; i < texts.length; i++)
             Padding(
@@ -1708,7 +1904,14 @@ class _CapBanner extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: AppText.body(14, w: FontWeight.w700, c: titleColor)),
+                    Text(
+                      title,
+                      style: AppText.body(
+                        14,
+                        w: FontWeight.w700,
+                        c: titleColor,
+                      ),
+                    ),
                     const SizedBox(height: 3),
                     Text(body, style: AppText.body(12.5, c: bodyColor, h: 1.4)),
                   ],
@@ -1742,10 +1945,7 @@ class _CapBanner extends StatelessWidget {
 class _TeamCapGraceBanner extends StatelessWidget {
   final DateTime graceEnd;
   final int teamCount;
-  const _TeamCapGraceBanner({
-    required this.graceEnd,
-    required this.teamCount,
-  });
+  const _TeamCapGraceBanner({required this.graceEnd, required this.teamCount});
 
   @override
   Widget build(BuildContext context) {
@@ -1754,12 +1954,14 @@ class _TeamCapGraceBanner extends StatelessWidget {
     final excess = teamCount - PlanConfig.freeTeamMemberCap;
     return _CapBanner(
       icon: Icons.timer_outlined,
-      title: (l?.tr('team_cap_grace_title') ??
-              'Plan Free : {days} jour(s) avant désactivation')
-          .replaceAll('{days}', daysLeft.toString()),
-      body: (l?.tr('team_cap_grace_body') ??
-              'Équipe limitée à 5 membres sur Free. {excess} membre(s) seront désactivés à la fin du délai. Passez en Essentiel pour tout conserver.')
-          .replaceAll('{excess}', excess.toString()),
+      title:
+          (l?.tr('team_cap_grace_title') ??
+                  'Plan Free : {days} jour(s) avant désactivation')
+              .replaceAll('{days}', daysLeft.toString()),
+      body:
+          (l?.tr('team_cap_grace_body') ??
+                  'Équipe limitée à 5 membres sur Free. {excess} membre(s) seront désactivés à la fin du délai. Passez en Essentiel pour tout conserver.')
+              .replaceAll('{excess}', excess.toString()),
       cta: l?.tr('team_cap_grace_cta') ?? 'Passer en Essentiel',
       ctaIcon: Icons.arrow_upward,
       bg: const Color(0xFFFBE7D3),
@@ -1783,10 +1985,12 @@ class _TeamCapDeactivatedBanner extends StatelessWidget {
     final l = AppLocalizations.of(context);
     return _CapBanner(
       icon: Icons.person_off_outlined,
-      title: (l?.tr('team_cap_deactivated_title') ??
-              '{count} membre(s) désactivé(s)')
-          .replaceAll('{count}', deactivatedCount.toString()),
-      body: l?.tr('team_cap_deactivated_body') ??
+      title:
+          (l?.tr('team_cap_deactivated_title') ??
+                  '{count} membre(s) désactivé(s)')
+              .replaceAll('{count}', deactivatedCount.toString()),
+      body:
+          l?.tr('team_cap_deactivated_body') ??
           'Limite Free atteinte. Leurs données sont conservées. Passez en Essentiel pour les réactiver instantanément.',
       cta: l?.tr('team_cap_deactivated_cta') ?? 'Réactiver via Essentiel',
       ctaIcon: Icons.restart_alt_rounded,

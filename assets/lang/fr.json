@@ -1806,5 +1806,21 @@
   "products_tab_sales": "Vente",
   "products_tab_supplies": "Consommables",
   "products_menu_desc": "Vente, consommables et commandes",
-  "terms_last_updated": "Dernière mise à jour : 12 octobre 2026"
+  "terms_last_updated": "Dernière mise à jour : 12 octobre 2026",
+  "zayna_last_conversation": "Dernière conversation",
+  "zayna_see_all_n": "Voir les {n}",
+  "zayna_conversations_title": "Conversations",
+  "zayna_conv_latest_n": "Les {n} plus récentes sur {total}",
+  "zayna_conv_status_transferred": "Transférée au salon",
+  "zayna_conv_status_ongoing": "En cours",
+  "zayna_conv_status_closed": "Terminée",
+  "zayna_conv_empty_title": "Aucune conversation pour l'instant",
+  "zayna_conv_empty_body": "Partagez le lien de Zayna à vos clientes pour qu'elles lui écrivent sur WhatsApp.",
+  "zayna_conv_no_messages": "Aucun message",
+  "zayna_conv_media": "Pièce jointe",
+  "zayna_conv_salon": "Salon",
+  "zayna_share": "Partager",
+  "zayna_rdv_by_zayna_one": "1 RDV pris par Zayna",
+  "zayna_rdv_by_zayna_many": "{n} RDV pris par Zayna",
+  "zayna_renewal_on": "Renouvellement le {date}"
 }

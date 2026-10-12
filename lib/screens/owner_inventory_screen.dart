@@ -41,10 +41,17 @@ String _unitLabel(AppLocalizations? l, String unit) {
 }
 
 /// Short form: bottom sheet on phone, centered dialog (max 600 px) on tablet.
-Future<void> _showFormSheet(BuildContext context,
-    {required String title, required Widget child}) {
+Future<void> _showFormSheet(
+  BuildContext context, {
+  required String title,
+  required Widget child,
+}) {
   if (isTablet(context)) {
-    return showAdaptiveSheet<void>(context, title: title, builder: (_) => child);
+    return showAdaptiveSheet<void>(
+      context,
+      title: title,
+      builder: (_) => child,
+    );
   }
   return showModalBottomSheet<void>(
     context: context,
@@ -58,15 +65,17 @@ Future<void> _showFormSheet(BuildContext context,
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [
-              Expanded(child: Text(title, style: AppText.title(23))),
-              RoundIconButton(
-                icon: Icons.close_rounded,
-                bg: AppColors.beige,
-                size: 40,
-                onTap: () => Navigator.pop(ctx),
-              ),
-            ]),
+            Row(
+              children: [
+                Expanded(child: Text(title, style: AppText.title(23))),
+                RoundIconButton(
+                  icon: Icons.close_rounded,
+                  bg: AppColors.beige,
+                  size: 40,
+                  onTap: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
             const SizedBox(height: 16),
             child,
           ],
@@ -81,17 +90,18 @@ class _BusyButton extends StatelessWidget {
   const _BusyButton();
   @override
   Widget build(BuildContext context) => Container(
-        height: 54,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-            color: AppColors.green.withValues(alpha: .7),
-            borderRadius: BorderRadius.circular(27)),
-        child: const SizedBox(
-            width: 22,
-            height: 22,
-            child: CircularProgressIndicator(
-                color: Colors.white, strokeWidth: 2)),
-      );
+    height: 54,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: AppColors.green.withValues(alpha: .7),
+      borderRadius: BorderRadius.circular(27),
+    ),
+    child: const SizedBox(
+      width: 22,
+      height: 22,
+      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+    ),
+  );
 }
 
 /// Former standalone "Stock" screen: consumables now live in the
@@ -113,7 +123,11 @@ class OwnerInventoryTab extends ConsumerWidget {
   static void openAdd(BuildContext context, WidgetRef ref) {
     final salon = ref.read(ownerSalonProvider).value;
     if (salon == null) return;
-    const OwnerInventoryTab()._showAddItemSheet(context, salon.id, salon.currency);
+    const OwnerInventoryTab()._showAddItemSheet(
+      context,
+      salon.id,
+      salon.currency,
+    );
   }
 
   @override
@@ -130,90 +144,103 @@ class OwnerInventoryTab extends ConsumerWidget {
       child: MaxWidth(
         width: 1100,
         child: inventoryAsync.when(
-                  loading: () => const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 60),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                  error: (e, _) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 60),
-                    child: Center(
-                        child: Text(
-                            '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
-                            style: AppText.muted(14))),
-                  ),
-                  data: (items) {
-                    final lowCount = items.where((i) => i.isLow).length;
+          loading: () => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 60),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          error: (e, _) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 60),
+            child: Center(
+              child: Text(
+                '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
+                style: AppText.muted(14),
+              ),
+            ),
+          ),
+          data: (items) {
+            final lowCount = items.where((i) => i.isLow).length;
 
-                    final inventorySection = items.isEmpty
-                        ? _EmptySection(
-                            icon: Icons.inventory_2_outlined,
-                            title: l?.tr('inventory_empty_title') ?? 'Aucun produit ajouté',
-                            subtitle: l?.tr('inventory_empty_subtitle') ??
-                                'Gérez vos produits et consommables en ajoutant des articles à votre inventaire.',
-                            actionLabel: l?.tr('inventory_add_product') ?? 'Ajouter un produit',
-                            onAction: openAdd,
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SectionLabel(
-                                l?.tr('inventory_section_title') ?? 'Inventaire',
-                                count: items.length,
-                              ),
-                              const SizedBox(height: 8),
-                              DividedList(
-                                children: [
-                                  for (final item in items)
-                                    _InventoryTile(
-                                      item: item,
-                                      onEdit: () =>
-                                          _showEditQuantitySheet(context, item),
-                                      onDelete: () =>
-                                          _confirmDelete(context, item.id),
-                                    ),
-                                ],
-                              ),
-                            ],
-                          );
+            final inventorySection = items.isEmpty
+                ? _EmptySection(
+                    icon: Icons.inventory_2_outlined,
+                    title:
+                        l?.tr('inventory_empty_title') ??
+                        'Aucun produit ajouté',
+                    subtitle:
+                        l?.tr('inventory_empty_subtitle') ??
+                        'Gérez vos produits et consommables en ajoutant des articles à votre inventaire.',
+                    actionLabel:
+                        l?.tr('inventory_add_product') ?? 'Ajouter un produit',
+                    onAction: openAdd,
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SectionLabel(
+                        l?.tr('inventory_section_title') ?? 'Inventaire',
+                        count: items.length,
+                      ),
+                      const SizedBox(height: 8),
+                      DividedList(
+                        children: [
+                          for (final item in items)
+                            _InventoryTile(
+                              item: item,
+                              onEdit: () =>
+                                  _showEditQuantitySheet(context, item),
+                              onDelete: () => _confirmDelete(context, item.id),
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
 
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Summary cards
-                        Row(
-                          children: [
-                            Expanded(
-                              child: StatTile(
-                                icon: Icons.inventory_2_outlined,
-                                label: l?.tr('inventory_products_tab') ?? 'Produits',
-                                value: '${items.length}',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: StatTile(
-                                icon: Icons.warning_amber_rounded,
-                                iconBg: AppColors.orangeBg,
-                                iconFg: AppColors.orangeFg,
-                                valueColor:
-                                    lowCount > 0 ? AppColors.orangeFg : null,
-                                label: l?.tr('inventory_low_stock_tab') ?? 'Stock faible',
-                                value: '$lowCount',
-                              ),
-                            ),
-                          ],
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Summary cards
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: StatTile(
+                          icon: Icons.inventory_2_outlined,
+                          label: l?.tr('inventory_products_tab') ?? 'Produits',
+                          value: '${items.length}',
                         ),
-                        const SizedBox(height: 22),
-                        inventorySection,
-                      ],
-                    );
-                  },
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: StatTile(
+                          icon: Icons.warning_amber_rounded,
+                          iconBg: AppColors.orangeBg,
+                          iconFg: AppColors.orangeFg,
+                          valueColor: lowCount > 0 ? AppColors.orangeFg : null,
+                          label:
+                              l?.tr('inventory_low_stock_tab') ??
+                              'Stock faible',
+                          value: '$lowCount',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(height: 22),
+                inventorySection,
+              ],
+            );
+          },
+        ),
       ),
     );
   }
 
-  void _showAddItemSheet(BuildContext context, String salonId, String currency) {
+  void _showAddItemSheet(
+    BuildContext context,
+    String salonId,
+    String currency,
+  ) {
     final l = AppLocalizations.of(context);
     _showFormSheet(
       context,
@@ -237,7 +264,8 @@ class OwnerInventoryTab extends ConsumerWidget {
       context,
       icon: Icons.delete_outline,
       title: l?.tr('inventory_delete_title') ?? 'Supprimer ce produit ?',
-      text: l?.tr('inventory_delete_message') ?? 'Cette action est irréversible.',
+      text:
+          l?.tr('inventory_delete_message') ?? 'Cette action est irréversible.',
       confirm: l?.tr('common_delete') ?? 'Supprimer',
       cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
@@ -288,24 +316,29 @@ class _AddItemSheetState extends State<_AddItemSheet> {
 
     setState(() => _saving = true);
     try {
-      await _db.addInventoryItem(InventoryModel(
-        id: '',
-        salonId: widget.salonId,
-        name: name,
-        category: _category,
-        quantity: qty,
-        minQuantity: min,
-        unit: _unit,
-        price: price,
-        createdAt: DateTime.now(),
-      ));
+      await _db.addInventoryItem(
+        InventoryModel(
+          id: '',
+          salonId: widget.salonId,
+          name: name,
+          category: _category,
+          quantity: qty,
+          minQuantity: min,
+          unit: _unit,
+          price: price,
+          createdAt: DateTime.now(),
+        ),
+      );
       if (mounted) Navigator.pop(context);
     } catch (e) {
       debugPrint('❌ addInventoryItem error: $e');
       if (mounted) {
         final l = AppLocalizations.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e'), backgroundColor: AppColors.redFg),
+          SnackBar(
+            content: Text('${l?.tr('common_error_short') ?? 'Erreur'}: $e'),
+            backgroundColor: AppColors.redFg,
+          ),
         );
       }
     } finally {
@@ -320,7 +353,10 @@ class _AddItemSheetState extends State<_AddItemSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Field(label: l?.tr('inventory_product_name') ?? 'Nom du produit', controller: _nameCtrl),
+        _Field(
+          label: l?.tr('inventory_product_name') ?? 'Nom du produit',
+          controller: _nameCtrl,
+        ),
         const SizedBox(height: 14),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -361,26 +397,33 @@ class _AddItemSheetState extends State<_AddItemSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-                child: _Field(
-                    label: l?.tr('inventory_quantity') ?? 'Quantité',
-                    controller: _qtyCtrl,
-                    keyboard: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly])),
+              child: _Field(
+                label: l?.tr('inventory_quantity') ?? 'Quantité',
+                controller: _qtyCtrl,
+                keyboard: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
-                child: _Field(
-                    label: l?.tr('inventory_alert_threshold') ?? 'Alerte stock (min)',
-                    controller: _minCtrl,
-                    keyboard: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly])),
+              child: _Field(
+                label:
+                    l?.tr('inventory_alert_threshold') ?? 'Alerte stock (min)',
+                controller: _minCtrl,
+                keyboard: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 14),
         _Field(
-            label: l?.tr('inventory_unit_price') ?? 'Prix unitaire (${CurrencyHelper.symbol(widget.currency)}, optionnel)',
-            controller: _priceCtrl,
-            keyboard:
-                const TextInputType.numberWithOptions(decimal: true)),
+          label:
+              l?.tr('inventory_unit_price') ??
+              'Prix unitaire (${CurrencyHelper.symbol(widget.currency)}, optionnel)',
+          controller: _priceCtrl,
+          keyboard: const TextInputType.numberWithOptions(decimal: true),
+        ),
         const SizedBox(height: 22),
         _saving
             ? const _BusyButton()
@@ -411,8 +454,7 @@ class _EditQuantitySheetState extends State<_EditQuantitySheet> {
   @override
   void initState() {
     super.initState();
-    _qtyCtrl =
-        TextEditingController(text: widget.item.quantity.toString());
+    _qtyCtrl = TextEditingController(text: widget.item.quantity.toString());
   }
 
   @override
@@ -442,19 +484,24 @@ class _EditQuantitySheetState extends State<_EditQuantitySheet> {
       children: [
         Row(
           children: [
-            IconTile(Icons.inventory_2_outlined,
-                bg: widget.item.isLow ? AppColors.orangeBg : AppColors.greenSoft,
-                fg: widget.item.isLow ? AppColors.orangeFg : AppColors.green),
+            IconTile(
+              Icons.inventory_2_outlined,
+              bg: widget.item.isLow ? AppColors.orangeBg : AppColors.greenSoft,
+              fg: widget.item.isLow ? AppColors.orangeFg : AppColors.green,
+            ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(widget.item.name,
-                  style: AppText.body(15, w: FontWeight.w700)),
+              child: Text(
+                widget.item.name,
+                style: AppText.body(15, w: FontWeight.w700),
+              ),
             ),
           ],
         ),
         const SizedBox(height: 18),
         _Field(
-          label: '${l?.tr('inventory_new_quantity') ?? 'Nouvelle quantité'} (${_unitLabel(l, widget.item.unit)})',
+          label:
+              '${l?.tr('inventory_new_quantity') ?? 'Nouvelle quantité'} (${_unitLabel(l, widget.item.unit)})',
           controller: _qtyCtrl,
           keyboard: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -507,20 +554,24 @@ class _InventoryTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(item.name,
-                        style: AppText.body(14.5, w: FontWeight.w700)),
+                    Text(
+                      item.name,
+                      style: AppText.body(14.5, w: FontWeight.w700),
+                    ),
                     const SizedBox(height: 3),
                     Wrap(
                       spacing: 6,
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text('${item.quantity} ${_unitLabel(l, item.unit)}',
-                            style: AppText.body(12.5,
-                                w: isLow ? FontWeight.w700 : FontWeight.w500,
-                                c: isLow
-                                    ? AppColors.orangeFg
-                                    : AppColors.textMuted)),
+                        Text(
+                          '${item.quantity} ${_unitLabel(l, item.unit)}',
+                          style: AppText.body(
+                            12.5,
+                            w: isLow ? FontWeight.w700 : FontWeight.w500,
+                            c: isLow ? AppColors.orangeFg : AppColors.textMuted,
+                          ),
+                        ),
                         Pill(_categoryLabel(l, item.category), height: 20),
                         if (isLow)
                           Pill(
@@ -537,14 +588,20 @@ class _InventoryTile extends StatelessWidget {
               ),
               IconButton(
                 tooltip: l?.tr('inventory_edit_stock') ?? 'Modifier le stock',
-                icon: const Icon(Icons.edit_outlined,
-                    size: 19, color: AppColors.textMuted),
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  size: 19,
+                  color: AppColors.textMuted,
+                ),
                 onPressed: onEdit,
               ),
               IconButton(
                 tooltip: l?.tr('common_delete') ?? 'Supprimer',
-                icon: const Icon(Icons.delete_outline,
-                    size: 19, color: AppColors.redFg),
+                icon: const Icon(
+                  Icons.delete_outline,
+                  size: 19,
+                  color: AppColors.redFg,
+                ),
                 onPressed: onDelete,
               ),
             ],
@@ -649,14 +706,13 @@ class _DropdownField<T> extends StatelessWidget {
           value: value,
           isExpanded: true,
           borderRadius: BorderRadius.circular(16),
-          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-              color: AppColors.textMuted),
+          icon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: AppColors.textMuted,
+          ),
           style: AppText.body(14.5, w: FontWeight.w600),
           items: items
-              .map((e) => DropdownMenuItem<T>(
-                    value: e,
-                    child: Text(label(e)),
-                  ))
+              .map((e) => DropdownMenuItem<T>(value: e, child: Text(label(e))))
               .toList(),
           onChanged: onChanged,
         ),
@@ -666,4 +722,3 @@ class _DropdownField<T> extends StatelessWidget {
 }
 
 // ─── Boutique Products in Stock View ─────────────────────────────────────────
-

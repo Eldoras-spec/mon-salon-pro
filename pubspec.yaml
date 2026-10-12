@@ -37,7 +37,7 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   google_fonts: ^8.0.2
-  font_awesome_flutter: ^10.12.0
+  font_awesome_flutter: ^11.0.0
   firebase_core: ^4.7.0
   firebase_auth: ^6.4.0
   firebase_app_check: ^0.4.3
@@ -72,11 +72,25 @@ dependencies:
   facebook_app_events: ^0.27.2
   app_tracking_transparency: ^2.0.6+1
 
-flutter_launcher_icons: 
-  ios : true
+flutter_launcher_icons:
+  image_path: "assets/icon/pro/icon.png"
   android: true
-  remove_alpha_ios : true
-  image_path : "assets/icone.png"
+  ios: true
+  remove_alpha_ios: true
+  adaptive_icon_background: "#2E3A28"
+  adaptive_icon_foreground: "assets/icon/pro/foreground.png"
+  web:
+    generate: true
+    image_path: "assets/icon/pro/icon.png"
+    background_color: "#2E3A28"
+    theme_color: "#2E3A28"
+  windows:
+    generate: true
+    image_path: "assets/icon/pro/icon.png"
+    icon_size: 256
+  macos:
+    generate: true
+    image_path: "assets/icon/pro/icon.png"
 
 dev_dependencies:
   flutter_test:

@@ -60,23 +60,33 @@ Future<T?> _showProfileSheet<T>(
     useSafeArea: true,
     backgroundColor: AppColors.white,
     shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.sheet))),
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppRadius.sheet),
+      ),
+    ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.fromLTRB(
-          22, 18, 22, 24 + MediaQuery.viewInsetsOf(ctx).bottom),
+        22,
+        18,
+        22,
+        24 + MediaQuery.viewInsetsOf(ctx).bottom,
+      ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [
-              Expanded(child: Text(title, style: AppText.title(23))),
-              RoundIconButton(
+            Row(
+              children: [
+                Expanded(child: Text(title, style: AppText.title(23))),
+                RoundIconButton(
                   icon: Icons.close_rounded,
                   bg: AppColors.beige,
                   size: 40,
-                  onTap: () => Navigator.pop(ctx)),
-            ]),
+                  onTap: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
             const SizedBox(height: 14),
             builder(ctx),
           ],
@@ -88,8 +98,11 @@ Future<T?> _showProfileSheet<T>(
 
 /// Primary button that shows a spinner while [loading].
 class _BusyPrimaryButton extends StatelessWidget {
-  const _BusyPrimaryButton(this.label,
-      {required this.loading, required this.onTap});
+  const _BusyPrimaryButton(
+    this.label, {
+    required this.loading,
+    required this.onTap,
+  });
   final String label;
   final bool loading;
   final VoidCallback? onTap;
@@ -107,9 +120,10 @@ class _BusyPrimaryButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(26),
       ),
       child: const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)),
+        width: 20,
+        height: 20,
+        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+      ),
     );
   }
 }
@@ -133,31 +147,49 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
     if (picked == null || !mounted) return;
 
     // Compress image before upload
-    final overlay = MediaCompressor.showCompressionOverlay(context, isVideo: false);
+    final overlay = MediaCompressor.showCompressionOverlay(
+      context,
+      isVideo: false,
+    );
     final result = await MediaCompressor.compressImage(File(picked.path));
     overlay.remove();
     if (!mounted) return;
 
     if (result == null) {
-      await MediaCompressor.showSizeErrorDialog(context, isVideo: false, afterCompression: false);
+      await MediaCompressor.showSizeErrorDialog(
+        context,
+        isVideo: false,
+        afterCompression: false,
+      );
       return;
     }
     if (result.compressedSize > MediaCompressor.maxImageSizeBytes) {
-      await MediaCompressor.showSizeErrorDialog(context, isVideo: false, afterCompression: true);
+      await MediaCompressor.showSizeErrorDialog(
+        context,
+        isVideo: false,
+        afterCompression: true,
+      );
       return;
     }
 
     setState(() => _uploadingPhoto = true);
     try {
-      final url = await AuthService()
-          .uploadProfilePicture(user.id, result.file);
+      final url = await AuthService().uploadProfilePicture(
+        user.id,
+        result.file,
+      );
       await AuthService().updateProfileImageUrl(user.id, url);
       // userStreamProvider auto-updates — no invalidation needed
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-              content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+            content: Text(
+              AppLocalizations.of(context)?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } finally {
@@ -168,8 +200,10 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
   Future<void> _signOut() async {
     await signOutAll(ref);
     if (mounted) {
-      Navigator.of(context, rootNavigator: true)
-          .popUntil((route) => route.isFirst);
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).popUntil((route) => route.isFirst);
     }
   }
 
@@ -183,16 +217,26 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
       backgroundColor: AppColors.cream,
       body: userAsync.when(
         loading: () => const Center(
-            child: CircularProgressIndicator(color: AppColors.green)),
-        error: (e, _) => Center(child: Text((l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e'))),
+          child: CircularProgressIndicator(color: AppColors.green),
+        ),
+        error: (e, _) => Center(
+          child: Text(
+            (l?.tr('common_error') ?? 'Erreur : {error}').replaceAll(
+              '{error}',
+              '$e',
+            ),
+          ),
+        ),
         data: (user) {
           if (user == null) {
             return Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(l?.tr('profile_not_found') ?? 'Profil introuvable',
-                      style: AppText.body(15, w: FontWeight.w700)),
+                  Text(
+                    l?.tr('profile_not_found') ?? 'Profil introuvable',
+                    style: AppText.body(15, w: FontWeight.w700),
+                  ),
                   const SizedBox(height: 8),
                   LinkText(
                     l?.tr('profile_retry') ?? 'Réessayer',
@@ -208,13 +252,19 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
             bottom: false,
             child: SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
-                  AppSpace.screen, tablet ? 24 : 16, AppSpace.screen, 40),
+                AppSpace.screen,
+                tablet ? 24 : 16,
+                AppSpace.screen,
+                40,
+              ),
               child: MaxWidth(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(l?.tr('profile_title') ?? 'Profil',
-                        style: AppText.title(28)),
+                    Text(
+                      l?.tr('profile_title') ?? 'Profil',
+                      style: AppText.title(28),
+                    ),
                     const SizedBox(height: 18),
 
                     // ── Avatar + identity ──────────────────────────────────
@@ -224,7 +274,8 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
                       // Staff sessions have no users/{uid} doc to write the
                       // photo to: no photo editing there.
                       onPickPhoto: staff ? null : () => _pickPhoto(user),
-                      staffRole: ref.watch(activeTeamMemberProvider)?.role ??
+                      staffRole:
+                          ref.watch(activeTeamMemberProvider)?.role ??
                           ref.watch(employeeSessionProvider).value?.role,
                     ),
 
@@ -319,7 +370,11 @@ class _SettingsScreen extends ConsumerWidget {
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
-              AppSpace.screen, tablet ? 24 : 12, AppSpace.screen, 40),
+            AppSpace.screen,
+            tablet ? 24 : 12,
+            AppSpace.screen,
+            40,
+          ),
           child: MaxWidth(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -376,15 +431,19 @@ class _AvatarSection extends StatelessWidget {
                           color: AppColors.greenSoft,
                           child: const Center(
                             child: CircularProgressIndicator(
-                                color: AppColors.green, strokeWidth: 2),
+                              color: AppColors.green,
+                              strokeWidth: 2,
+                            ),
                           ),
                         )
                       : user.profileImageUrl != null
-                          ? Image.network(user.profileImageUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) =>
-                                  _avatarFallback(user.fullName))
-                          : _avatarFallback(user.fullName),
+                      ? Image.network(
+                          user.profileImageUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) =>
+                              _avatarFallback(user.fullName),
+                        )
+                      : _avatarFallback(user.fullName),
                 ),
               ),
               if (onPickPhoto != null)
@@ -401,8 +460,11 @@ class _AvatarSection extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(color: AppColors.cream, width: 3),
                       ),
-                      child: const Icon(Icons.photo_camera_outlined,
-                          color: Colors.white, size: 16),
+                      child: const Icon(
+                        Icons.photo_camera_outlined,
+                        color: Colors.white,
+                        size: 16,
+                      ),
                     ),
                   ),
                 ),
@@ -417,8 +479,11 @@ class _AvatarSection extends StatelessWidget {
         ),
         if (user.email.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Text(user.email,
-              textAlign: TextAlign.center, style: AppText.muted(13)),
+          Text(
+            user.email,
+            textAlign: TextAlign.center,
+            style: AppText.muted(13),
+          ),
         ],
         const SizedBox(height: 10),
         Wrap(
@@ -430,10 +495,10 @@ class _AvatarSection extends StatelessWidget {
               staffRole == 'gerant'
                   ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
                   : staffRole != null
-                      ? (l?.tr('team_role_member') ?? 'Employé(e)')
-                      : isOwner
-                          ? (l?.tr('profile_owner') ?? 'Propriétaire')
-                          : (l?.tr('profile_client') ?? 'Client'),
+                  ? (l?.tr('team_role_member') ?? 'Employé(e)')
+                  : isOwner
+                  ? (l?.tr('profile_owner') ?? 'Propriétaire')
+                  : (l?.tr('profile_client') ?? 'Client'),
               icon: isOwner
                   ? Icons.storefront_outlined
                   : Icons.person_outline_rounded,
@@ -442,7 +507,8 @@ class _AvatarSection extends StatelessWidget {
               height: 26,
             ),
             Pill(
-              (l?.tr('profile_member_since') ?? 'Membre depuis {year}').replaceAll('{year}', memberYear),
+              (l?.tr('profile_member_since') ?? 'Membre depuis {year}')
+                  .replaceAll('{year}', memberYear),
               icon: Icons.calendar_today_outlined,
               height: 26,
             ),
@@ -453,11 +519,11 @@ class _AvatarSection extends StatelessWidget {
   }
 
   Widget _avatarFallback(String name) => Avatar(
-        name,
-        size: 96,
-        serif: true,
-        initials: name.trim().isEmpty ? '?' : null,
-      );
+    name,
+    size: 96,
+    serif: true,
+    initials: name.trim().isEmpty ? '?' : null,
+  );
 }
 
 // ── Account card (editable) ───────────────────────────────────────────────────
@@ -489,10 +555,14 @@ class _AccountCard extends StatelessWidget {
         children: [
           KvRow(l?.tr('profile_full_name') ?? 'Nom complet', user.fullName),
           KvRow(l?.tr('profile_email') ?? 'Email', user.email),
-          KvRow(l?.tr('profile_whatsapp') ?? 'WhatsApp',
-              user.whatsapp.isNotEmpty ? user.whatsapp : '—'),
-          KvRow(l?.tr('profile_city') ?? 'Ville',
-              user.city.isNotEmpty ? user.city : '—'),
+          KvRow(
+            l?.tr('profile_whatsapp') ?? 'WhatsApp',
+            user.whatsapp.isNotEmpty ? user.whatsapp : '—',
+          ),
+          KvRow(
+            l?.tr('profile_city') ?? 'Ville',
+            user.city.isNotEmpty ? user.city : '—',
+          ),
         ],
       ),
     );
@@ -512,39 +582,42 @@ class _ClientStatsCard extends StatelessWidget {
       title: l?.tr('profile_my_activity') ?? 'Mon activité',
       child: Padding(
         padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: StatTile(
-                flat: true,
-                icon: Icons.favorite_border_rounded,
-                value: '${user.favorites.length}',
-                label: l?.tr('profile_favorites') ?? 'Favoris',
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: StatTile(
+                  flat: true,
+                  icon: Icons.favorite_border_rounded,
+                  value: '${user.favorites.length}',
+                  label: l?.tr('profile_favorites') ?? 'Favoris',
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: StatTile(
-                flat: true,
-                icon: Icons.calendar_today_outlined,
-                iconBg: AppColors.blueBg,
-                iconFg: AppColors.blueFg,
-                value: '—',
-                label: l?.tr('profile_bookings') ?? 'Réservations',
+              const SizedBox(width: 8),
+              Expanded(
+                child: StatTile(
+                  flat: true,
+                  icon: Icons.calendar_today_outlined,
+                  iconBg: AppColors.blueBg,
+                  iconFg: AppColors.blueFg,
+                  value: '—',
+                  label: l?.tr('profile_bookings') ?? 'Réservations',
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: StatTile(
-                flat: true,
-                icon: Icons.star_outline_rounded,
-                iconBg: AppColors.goldBg,
-                iconFg: AppColors.goldFg,
-                value: '—',
-                label: l?.tr('profile_reviews') ?? 'Avis',
+              const SizedBox(width: 8),
+              Expanded(
+                child: StatTile(
+                  flat: true,
+                  icon: Icons.star_outline_rounded,
+                  iconBg: AppColors.goldBg,
+                  iconFg: AppColors.goldFg,
+                  value: '—',
+                  label: l?.tr('profile_reviews') ?? 'Avis',
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -583,11 +656,13 @@ class _OwnerSalonCard extends ConsumerWidget {
                         ClipRRect(
                           borderRadius: BorderRadius.circular(14),
                           child: salon.logoUrl != null
-                              ? Image.network(salon.logoUrl!,
+                              ? Image.network(
+                                  salon.logoUrl!,
                                   width: 48,
                                   height: 48,
                                   fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => _logoFallback())
+                                  errorBuilder: (_, _, _) => _logoFallback(),
+                                )
                               : _logoFallback(),
                         ),
                         const SizedBox(width: 12),
@@ -595,15 +670,19 @@ class _OwnerSalonCard extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(salon.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppText.body(15, w: FontWeight.w700)),
+                              Text(
+                                salon.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.body(15, w: FontWeight.w700),
+                              ),
                               const SizedBox(height: 2),
-                              Text('${salon.city} · ${salon.category}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppText.muted(12.5)),
+                              Text(
+                                '${salon.city} · ${salon.category}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.muted(12.5),
+                              ),
                             ],
                           ),
                         ),
@@ -611,12 +690,18 @@ class _OwnerSalonCard extends ConsumerWidget {
                     ),
                   ),
                   const Divider(height: 1, color: AppColors.divider),
-                  KvRow(l?.tr('profile_services') ?? 'Services',
-                      '${salon.services.length}'),
-                  KvRow(l?.tr('profile_reviews') ?? 'Avis',
-                      '${salon.reviewCount}'),
-                  KvRow(l?.tr('home_rating') ?? 'Note',
-                      '${salon.rating.toStringAsFixed(1)} / 5'),
+                  KvRow(
+                    l?.tr('profile_services') ?? 'Services',
+                    '${salon.services.length}',
+                  ),
+                  KvRow(
+                    l?.tr('profile_reviews') ?? 'Avis',
+                    '${salon.reviewCount}',
+                  ),
+                  KvRow(
+                    l?.tr('home_rating') ?? 'Note',
+                    '${salon.rating.toStringAsFixed(1)} / 5',
+                  ),
                 ],
               ),
       ),
@@ -624,12 +709,15 @@ class _OwnerSalonCard extends ConsumerWidget {
   }
 
   Widget _logoFallback() => Container(
-        width: 48,
-        height: 48,
-        color: AppColors.greenSoft,
-        child: const Icon(Icons.storefront_outlined,
-            color: AppColors.green, size: 22),
-      );
+    width: 48,
+    height: 48,
+    color: AppColors.greenSoft,
+    child: const Icon(
+      Icons.storefront_outlined,
+      color: AppColors.green,
+      size: 22,
+    ),
+  );
 }
 
 // ── Social links card ────────────────────────────────────────────────────────
@@ -676,16 +764,17 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
       // keeps showing a working WhatsApp without the owner managing two
       // values. user.whatsapp stays the SoT (OTP-verified, used by bot,
       // alerts, etc.) — the social-links copy is a denormalised read.
-      final ownerWhatsapp =
-          ref.read(userStreamProvider).value?.whatsapp ?? '';
-      await FirebaseFirestore.instance.collection('salons').doc(salonId).update({
-        'socialLinks': {
-          'instagram': _instagramCtrl.text.trim().replaceAll('@', ''),
-          'facebook': _facebookCtrl.text.trim().replaceAll('@', ''),
-          'tiktok': _tiktokCtrl.text.trim().replaceAll('@', ''),
-          'whatsapp': ownerWhatsapp,
+      final ownerWhatsapp = ref.read(userStreamProvider).value?.whatsapp ?? '';
+      await FirebaseFirestore.instance.collection('salons').doc(salonId).update(
+        {
+          'socialLinks': {
+            'instagram': _instagramCtrl.text.trim().replaceAll('@', ''),
+            'facebook': _facebookCtrl.text.trim().replaceAll('@', ''),
+            'tiktok': _tiktokCtrl.text.trim().replaceAll('@', ''),
+            'whatsapp': ownerWhatsapp,
+          },
         },
-      });
+      );
       ref.invalidate(ownerSalonProvider);
       if (mounted) {
         setState(() {
@@ -693,14 +782,22 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
           _saving = false;
         });
         final l = AppLocalizations.of(context);
-        showToast(context,
-            l?.tr('profile_social_updated') ?? 'Réseaux sociaux mis à jour');
+        showToast(
+          context,
+          l?.tr('profile_social_updated') ?? 'Réseaux sociaux mis à jour',
+        );
       }
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -726,7 +823,9 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(
-                      strokeWidth: 2, color: AppColors.green),
+                    strokeWidth: 2,
+                    color: AppColors.green,
+                  ),
                 ),
               )
             : _CardAction(
@@ -781,7 +880,7 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
   }
 
   Widget _socialRow({
-    required IconData icon,
+    required FaIconData icon,
     required Color color,
     required String label,
     required TextEditingController controller,
@@ -827,14 +926,19 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
           Expanded(
             child: Text(
               empty
-                  ? (AppLocalizations.of(context)?.tr('profile_social_not_set') ?? 'Non renseigné')
+                  ? (AppLocalizations.of(
+                          context,
+                        )?.tr('profile_social_not_set') ??
+                        'Non renseigné')
                   : controller.text,
               textAlign: TextAlign.right,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.body(13.5,
-                  w: FontWeight.w600,
-                  c: empty ? AppColors.textDisabled : AppColors.greenDeep),
+              style: AppText.body(
+                13.5,
+                w: FontWeight.w600,
+                c: empty ? AppColors.textDisabled : AppColors.greenDeep,
+              ),
             ),
           ),
         ],
@@ -922,7 +1026,9 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
       context,
       icon: Icons.warning_amber_rounded,
       title: l?.tr('profile_delete_title') ?? 'Supprimer votre compte ?',
-      text: l?.tr('profile_delete_message') ?? 'Cette action est irréversible. Toutes vos données, réservations et conversations seront définitivement supprimées.',
+      text:
+          l?.tr('profile_delete_message') ??
+          'Cette action est irréversible. Toutes vos données, réservations et conversations seront définitivement supprimées.',
       confirm: l?.tr('common_delete') ?? 'Supprimer',
       cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
@@ -931,9 +1037,13 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
     final confirm2 = await showConfirm(
       context,
       icon: Icons.delete_forever_outlined,
-      title: l?.tr('profile_delete_confirm_title') ?? 'Êtes-vous vraiment sûr ?',
-      text: l?.tr('profile_delete_confirm_message') ?? 'Votre compte et toutes vos données seront supprimés de façon permanente. Cette action ne peut pas être annulée.',
-      confirm: l?.tr('profile_delete_confirm') ?? 'Oui, supprimer définitivement',
+      title:
+          l?.tr('profile_delete_confirm_title') ?? 'Êtes-vous vraiment sûr ?',
+      text:
+          l?.tr('profile_delete_confirm_message') ??
+          'Votre compte et toutes vos données seront supprimés de façon permanente. Cette action ne peut pas être annulée.',
+      confirm:
+          l?.tr('profile_delete_confirm') ?? 'Oui, supprimer définitivement',
       cancel: l?.tr('profile_delete_keep') ?? 'Non, garder mon compte',
     );
     if (confirm2 != true || !mounted) return;
@@ -951,34 +1061,45 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
       }
     } on FirebaseAuthException catch (e) {
       if (!mounted) return;
-      String msg = l?.tr('profile_delete_error') ?? 'Erreur lors de la suppression.';
+      String msg =
+          l?.tr('profile_delete_error') ?? 'Erreur lors de la suppression.';
       if (e.code == 'requires-recent-login') {
-        msg = l?.tr('profile_delete_relogin') ?? 'Veuillez vous reconnecter puis réessayer la suppression.';
+        msg =
+            l?.tr('profile_delete_relogin') ??
+            'Veuillez vous reconnecter puis réessayer la suppression.';
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), backgroundColor: Colors.red),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(msg), backgroundColor: Colors.red));
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text((l?.tr('common_error') ?? 'Erreur : {error}').replaceAll('{error}', '$e')), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text(
+            (l?.tr('common_error') ?? 'Erreur : {error}').replaceAll(
+              '{error}',
+              '$e',
+            ),
+          ),
+          backgroundColor: Colors.red,
+        ),
       );
     }
   }
 
   Widget _group(String title, List<Widget> rows) => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 8, top: 4),
-              child: Text(title.toUpperCase(), style: AppText.label()),
-            ),
-            DividedList(children: rows),
-          ],
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8, top: 4),
+          child: Text(title.toUpperCase(), style: AppText.label()),
         ),
-      );
+        DividedList(children: rows),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -986,37 +1107,40 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
     final locale = ref.watch(localeProvider);
     final staff = _isStaffSession(ref);
     final codeSession = ref.watch(employeeSessionProvider).value != null;
-    final ownerAccount =
-        widget.user.userType == UserType.owner && !staff;
+    final ownerAccount = widget.user.userType == UserType.owner && !staff;
 
     final salonRows = <Widget>[
       // ── Abonnement (propriétaire uniquement — pas pour les gérants
       // qui partagent la session owner via custom token) ──────────
       if (ownerAccount && !codeSession)
         ListRow(
-          leading: const IconTile(Icons.workspace_premium_outlined,
-              bg: AppColors.goldBg, fg: AppColors.goldFg, size: 36),
+          leading: const IconTile(
+            Icons.workspace_premium_outlined,
+            bg: AppColors.goldBg,
+            fg: AppColors.goldFg,
+            size: 36,
+          ),
           title: l?.tr('menu_subscription') ?? 'Mon abonnement',
           chevron: true,
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => const OwnerSubscriptionScreen(),
-            ),
+            MaterialPageRoute(builder: (_) => const OwnerSubscriptionScreen()),
           ),
         ),
       // ── Assistant BOT (propriétaire uniquement, gate Business in-screen) ─
       if (ownerAccount)
         ListRow(
-          leading: const IconTile(Icons.smart_toy_outlined,
-              bg: AppColors.greenDark, fg: AppColors.greenMint, size: 36),
+          leading: const IconTile(
+            Icons.smart_toy_outlined,
+            bg: AppColors.greenDark,
+            fg: AppColors.greenMint,
+            size: 36,
+          ),
           title: l?.tr('menu_bot_settings') ?? 'Assistant BOT',
           chevron: true,
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (_) => const OwnerBotSettingsScreen(),
-            ),
+            MaterialPageRoute(builder: (_) => const OwnerBotSettingsScreen()),
           ),
         ),
     ];
@@ -1025,8 +1149,12 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
       // ── Sécurité (owner only: resets the OWNER's password) ───────
       if (!staff)
         ListRow(
-          leading: const IconTile(Icons.lock_outline_rounded,
-              bg: AppColors.blueBg, fg: AppColors.blueFg, size: 36),
+          leading: const IconTile(
+            Icons.lock_outline_rounded,
+            bg: AppColors.blueBg,
+            fg: AppColors.blueFg,
+            size: 36,
+          ),
           title: l?.tr('login_password_label') ?? 'Mot de passe',
           chevron: true,
           onTap: _openSecurity,
@@ -1034,12 +1162,18 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
       // ── PIN de profil (propriétaire uniquement) ───────────────────
       if (ownerAccount)
         ListRow(
-          leading: const IconTile(Icons.pin_outlined,
-              bg: AppColors.goldBg, fg: AppColors.goldFg, size: 36),
+          leading: const IconTile(
+            Icons.pin_outlined,
+            bg: AppColors.goldBg,
+            fg: AppColors.goldFg,
+            size: 36,
+          ),
           title: widget.user.pinHash != null
               ? (l?.tr('profile_change_pin') ?? 'Changer le PIN de profil')
               : (l?.tr('profile_set_pin') ?? 'Définir un PIN de profil'),
-          subtitle: l?.tr('profile_pin_subtitle') ?? 'Demandé sur un appareil partagé',
+          subtitle:
+              l?.tr('profile_pin_subtitle') ??
+              'Demandé sur un appareil partagé',
           chevron: true,
           onTap: _openChangePin,
         ),
@@ -1060,8 +1194,12 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
       // which doesn't exist for them (the write always failed).
       if (!codeSession)
         ListRow(
-          leading: const IconTile(Icons.notifications_none_rounded,
-              bg: AppColors.greenLight, fg: AppColors.greenOk, size: 36),
+          leading: const IconTile(
+            Icons.notifications_none_rounded,
+            bg: AppColors.greenLight,
+            fg: AppColors.greenOk,
+            size: 36,
+          ),
           title: l?.tr('profile_notifications') ?? 'Notifications',
           trailing: AppToggle(
             value: _notifs,
@@ -1074,15 +1212,23 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(children: [
-              const IconTile(Icons.language_rounded,
-                  bg: AppColors.plumBg, fg: AppColors.plumFg, size: 36),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(l?.tr('profile_language') ?? 'Langue',
-                    style: AppText.body(14.5, w: FontWeight.w700)),
-              ),
-            ]),
+            Row(
+              children: [
+                const IconTile(
+                  Icons.language_rounded,
+                  bg: AppColors.plumBg,
+                  fg: AppColors.plumFg,
+                  size: 36,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    l?.tr('profile_language') ?? 'Langue',
+                    style: AppText.body(14.5, w: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 10),
             ChipRow(
               items: langLabels,
@@ -1099,18 +1245,30 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
       for (final cat in _supportCategories)
         ListRow(
           leading: cat == 'Bug'
-              ? const IconTile(Icons.bug_report_outlined,
-                  bg: AppColors.redBg, fg: AppColors.redFg, size: 36)
+              ? const IconTile(
+                  Icons.bug_report_outlined,
+                  bg: AppColors.redBg,
+                  fg: AppColors.redFg,
+                  size: 36,
+                )
               : cat == 'Suggestion'
-                  ? const IconTile(Icons.lightbulb_outline_rounded,
-                      bg: AppColors.greenLight, fg: AppColors.greenOk, size: 36)
-                  : const IconTile(Icons.help_outline_rounded,
-                      bg: AppColors.terraBg, fg: AppColors.terraFg, size: 36),
+              ? const IconTile(
+                  Icons.lightbulb_outline_rounded,
+                  bg: AppColors.greenLight,
+                  fg: AppColors.greenOk,
+                  size: 36,
+                )
+              : const IconTile(
+                  Icons.help_outline_rounded,
+                  bg: AppColors.terraBg,
+                  fg: AppColors.terraFg,
+                  size: 36,
+                ),
           title: cat == 'Bug'
               ? (l?.tr('profile_support_category_bug') ?? 'Bug')
               : cat == 'Suggestion'
-                  ? (l?.tr('profile_support_category_suggestion') ?? 'Suggestion')
-                  : (l?.tr('profile_support_category_question') ?? 'Question'),
+              ? (l?.tr('profile_support_category_suggestion') ?? 'Suggestion')
+              : (l?.tr('profile_support_category_question') ?? 'Question'),
           chevron: true,
           onTap: () => _openSupport(cat),
         ),
@@ -1129,10 +1287,16 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
         if (!staff)
           _group(l?.tr('profile_group_danger') ?? 'Zone sensible', [
             ListRow(
-              leading: const IconTile(Icons.delete_outline_rounded,
-                  bg: AppColors.redBg, fg: AppColors.redFg, size: 36),
+              leading: const IconTile(
+                Icons.delete_outline_rounded,
+                bg: AppColors.redBg,
+                fg: AppColors.redFg,
+                size: 36,
+              ),
               title: l?.tr('profile_delete_account') ?? 'Supprimer mon compte',
-              subtitle: l?.tr('profile_delete_subtitle') ?? 'Double confirmation demandée',
+              subtitle:
+                  l?.tr('profile_delete_subtitle') ??
+                  'Double confirmation demandée',
               titleColor: AppColors.redFg,
               chevron: true,
               onTap: _deleteAccount,
@@ -1160,14 +1324,25 @@ class _SecuritySheetState extends State<_SecuritySheet> {
   Future<void> _resetPassword() async {
     setState(() => _loading = true);
     try {
-      await FirebaseAuth.instance
-          .sendPasswordResetEmail(email: widget.userEmail);
-      if (mounted) setState(() { _sent = true; _loading = false; });
+      await FirebaseAuth.instance.sendPasswordResetEmail(
+        email: widget.userEmail,
+      );
+      if (mounted)
+        setState(() {
+          _sent = true;
+          _loading = false;
+        });
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -1185,7 +1360,10 @@ class _SecuritySheetState extends State<_SecuritySheet> {
             icon: Icons.check_circle_outline_rounded,
             bg: AppColors.greenLight,
             fg: AppColors.greenOk,
-            text: (l?.tr('profile_security_reset_sent') ?? 'Un email de réinitialisation a été envoyé à {email}').replaceAll('{email}', widget.userEmail),
+            text:
+                (l?.tr('profile_security_reset_sent') ??
+                        'Un email de réinitialisation a été envoyé à {email}')
+                    .replaceAll('{email}', widget.userEmail),
           ),
           const SizedBox(height: 20),
           PrimaryButton(
@@ -1196,11 +1374,15 @@ class _SecuritySheetState extends State<_SecuritySheet> {
         ] else ...[
           InfoBox(
             icon: Icons.lock_outline_rounded,
-            text: (l?.tr('profile_security_reset_hint') ?? 'Un lien de réinitialisation sera envoyé à\n{email}').replaceAll('{email}', widget.userEmail),
+            text:
+                (l?.tr('profile_security_reset_hint') ??
+                        'Un lien de réinitialisation sera envoyé à\n{email}')
+                    .replaceAll('{email}', widget.userEmail),
           ),
           const SizedBox(height: 20),
           _BusyPrimaryButton(
-            l?.tr('profile_security_reset_button') ?? 'Réinitialiser le mot de passe',
+            l?.tr('profile_security_reset_button') ??
+                'Réinitialiser le mot de passe',
             loading: _loading,
             onTap: _resetPassword,
           ),
@@ -1244,7 +1426,9 @@ class _SupportSheetState extends State<_SupportSheet> {
     try {
       await FirebaseFirestore.instance.collection('contactMessages').add({
         'profile': 'pro',
-        'name': widget.user.fullName.isNotEmpty ? widget.user.fullName : 'Utilisateur',
+        'name': widget.user.fullName.isNotEmpty
+            ? widget.user.fullName
+            : 'Utilisateur',
         'email': widget.user.email,
         'salon': '',
         'subject': '[$_category] (via app)',
@@ -1254,12 +1438,22 @@ class _SupportSheetState extends State<_SupportSheet> {
         'userAgent': 'mon_salon_pro',
         'lang': Localizations.localeOf(context).languageCode,
       });
-      if (mounted) setState(() { _sent = true; _loading = false; });
+      if (mounted)
+        setState(() {
+          _sent = true;
+          _loading = false;
+        });
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -1271,8 +1465,8 @@ class _SupportSheetState extends State<_SupportSheet> {
     String catLabel(String cat) => cat == 'Bug'
         ? (l?.tr('profile_support_category_bug') ?? 'Bug')
         : cat == 'Suggestion'
-            ? (l?.tr('profile_support_category_suggestion') ?? 'Suggestion')
-            : (l?.tr('profile_support_category_question') ?? 'Question');
+        ? (l?.tr('profile_support_category_suggestion') ?? 'Suggestion')
+        : (l?.tr('profile_support_category_question') ?? 'Question');
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1284,17 +1478,26 @@ class _SupportSheetState extends State<_SupportSheet> {
               width: 64,
               height: 64,
               decoration: const BoxDecoration(
-                  color: AppColors.greenSoft, shape: BoxShape.circle),
-              child: const Icon(Icons.check_rounded,
-                  color: AppColors.green, size: 30),
+                color: AppColors.greenSoft,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.check_rounded,
+                color: AppColors.green,
+                size: 30,
+              ),
             ),
           ),
           const SizedBox(height: 12),
-          Text(l?.tr('profile_support_sent_title') ?? 'Rapport envoyé !',
-              textAlign: TextAlign.center, style: AppText.title(21)),
+          Text(
+            l?.tr('profile_support_sent_title') ?? 'Rapport envoyé !',
+            textAlign: TextAlign.center,
+            style: AppText.title(21),
+          ),
           const SizedBox(height: 6),
           Text(
-            l?.tr('profile_support_sent_message') ?? 'Merci pour votre retour. Nous traiterons votre demande dans les meilleurs délais.',
+            l?.tr('profile_support_sent_message') ??
+                'Merci pour votre retour. Nous traiterons votre demande dans les meilleurs délais.',
             textAlign: TextAlign.center,
             style: AppText.muted(13.5),
           ),
@@ -1305,8 +1508,11 @@ class _SupportSheetState extends State<_SupportSheet> {
             onTap: () => Navigator.pop(context),
           ),
         ] else ...[
-          Text(l?.tr('profile_support_subtitle') ?? 'Décrivez votre problème ou suggestion',
-              style: AppText.muted(13.5)),
+          Text(
+            l?.tr('profile_support_subtitle') ??
+                'Décrivez votre problème ou suggestion',
+            style: AppText.muted(13.5),
+          ),
           const SizedBox(height: 14),
           Segmented(
             items: [for (final c in _categories) catLabel(c)],
@@ -1318,10 +1524,13 @@ class _SupportSheetState extends State<_SupportSheet> {
             controller: _messageController,
             maxLines: 5,
             hint: _category == 'Bug'
-                ? (l?.tr('profile_support_bug_hint') ?? 'Décrivez le problème rencontré...')
+                ? (l?.tr('profile_support_bug_hint') ??
+                      'Décrivez le problème rencontré...')
                 : _category == 'Suggestion'
-                    ? (l?.tr('profile_support_suggestion_hint') ?? 'Décrivez votre suggestion...')
-                    : (l?.tr('profile_support_question_hint') ?? 'Posez votre question...'),
+                ? (l?.tr('profile_support_suggestion_hint') ??
+                      'Décrivez votre suggestion...')
+                : (l?.tr('profile_support_question_hint') ??
+                      'Posez votre question...'),
             fill: AppColors.cream,
           ),
           const SizedBox(height: 18),
@@ -1372,11 +1581,19 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
 
     final l = AppLocalizations.of(context);
     if (newPin.length != 6) {
-      setState(() => _errorText = l?.tr('profile_pin_error_length') ?? 'Le PIN doit contenir exactement 6 chiffres');
+      setState(
+        () => _errorText =
+            l?.tr('profile_pin_error_length') ??
+            'Le PIN doit contenir exactement 6 chiffres',
+      );
       return;
     }
     if (newPin != confirmPin) {
-      setState(() => _errorText = l?.tr('profile_pin_error_mismatch') ?? 'Les PINs ne correspondent pas');
+      setState(
+        () => _errorText =
+            l?.tr('profile_pin_error_mismatch') ??
+            'Les PINs ne correspondent pas',
+      );
       return;
     }
 
@@ -1384,7 +1601,10 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
     if (_hasPinSet) {
       final currentHash = _hashPin(_currentCtrl.text.trim());
       if (currentHash != widget.user.pinHash) {
-        setState(() => _errorText = l?.tr('profile_pin_error_wrong') ?? 'PIN actuel incorrect');
+        setState(
+          () => _errorText =
+              l?.tr('profile_pin_error_wrong') ?? 'PIN actuel incorrect',
+        );
         return;
       }
     }
@@ -1396,12 +1616,22 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
           .collection('users')
           .doc(widget.user.id)
           .update({'pinHash': _hashPin(newPin)});
-      if (mounted) setState(() { _success = true; _loading = false; });
+      if (mounted)
+        setState(() {
+          _success = true;
+          _loading = false;
+        });
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -1412,7 +1642,10 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
     // Verify current PIN before removing
     final currentHash = _hashPin(_currentCtrl.text.trim());
     if (currentHash != widget.user.pinHash) {
-      setState(() => _errorText = l?.tr('profile_pin_error_wrong') ?? 'PIN actuel incorrect');
+      setState(
+        () => _errorText =
+            l?.tr('profile_pin_error_wrong') ?? 'PIN actuel incorrect',
+      );
       return;
     }
     setState(() => _errorText = null);
@@ -1423,12 +1656,22 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
           .collection('users')
           .doc(widget.user.id)
           .update({'pinHash': FieldValue.delete()});
-      if (mounted) setState(() { _removed = true; _loading = false; });
+      if (mounted)
+        setState(() {
+          _removed = true;
+          _loading = false;
+        });
     } catch (e) {
       if (mounted) {
         setState(() => _loading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -1442,7 +1685,8 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          l?.tr('profile_pin_description') ?? 'Ce PIN sera demandé lors de la sélection de votre profil.',
+          l?.tr('profile_pin_description') ??
+              'Ce PIN sera demandé lors de la sélection de votre profil.',
           style: AppText.muted(13.5),
         ),
         const SizedBox(height: 18),
@@ -1452,10 +1696,13 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
             bg: AppColors.greenLight,
             fg: AppColors.greenOk,
             text: _removed
-                ? (l?.tr('profile_pin_success_remove') ?? 'PIN supprimé avec succès !')
+                ? (l?.tr('profile_pin_success_remove') ??
+                      'PIN supprimé avec succès !')
                 : _hasPinSet
-                    ? (l?.tr('profile_pin_success_change') ?? 'PIN modifié avec succès !')
-                    : (l?.tr('profile_pin_success_set') ?? 'PIN défini avec succès !'),
+                ? (l?.tr('profile_pin_success_change') ??
+                      'PIN modifié avec succès !')
+                : (l?.tr('profile_pin_success_set') ??
+                      'PIN défini avec succès !'),
           ),
           const SizedBox(height: 20),
           PrimaryButton(
@@ -1479,10 +1726,13 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
             label: l?.tr('profile_pin_new') ?? 'Nouveau PIN (6 chiffres)',
             showPin: _showNew,
             suffixIcon: IconButton(
-              icon: Icon(_showNew
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-                  size: 18, color: AppColors.textMuted),
+              icon: Icon(
+                _showNew
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 18,
+                color: AppColors.textMuted,
+              ),
               onPressed: () => setState(() => _showNew = !_showNew),
             ),
           ),
@@ -1504,7 +1754,9 @@ class _ChangePinSheetState extends State<_ChangePinSheet> {
           ],
           const SizedBox(height: 22),
           _BusyPrimaryButton(
-            _hasPinSet ? (l?.tr('profile_change_pin') ?? 'Changer le PIN de profil') : (l?.tr('profile_set_pin') ?? 'Définir un PIN de profil'),
+            _hasPinSet
+                ? (l?.tr('profile_change_pin') ?? 'Changer le PIN de profil')
+                : (l?.tr('profile_set_pin') ?? 'Définir un PIN de profil'),
             loading: _loading,
             onTap: _save,
           ),
@@ -1551,12 +1803,17 @@ class _PinInputField extends StatelessWidget {
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(6),
           ],
-          style: AppText.body(22, w: FontWeight.w700).copyWith(letterSpacing: 12),
+          style: AppText.body(
+            22,
+            w: FontWeight.w700,
+          ).copyWith(letterSpacing: 12),
           decoration: InputDecoration(
             suffixIcon: suffixIcon,
             fillColor: AppColors.cream,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 14,
+            ),
           ),
         ),
       ],
@@ -1647,10 +1904,7 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
       await FirebaseFirestore.instance
           .collection('users')
           .doc(widget.user.id)
-          .update({
-        'fullName': _name.text.trim(),
-        'city': _city.text.trim(),
-      });
+          .update({'fullName': _name.text.trim(), 'city': _city.text.trim()});
 
       // Mirror the salon contact phone to salons/{ownerId}.phone so the
       // public website can render the "call" button. Owners only — for
@@ -1674,7 +1928,13 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } finally {
@@ -1748,10 +2008,12 @@ class _Card extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(title.toUpperCase(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.label()),
+                  child: Text(
+                    title.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.label(),
+                  ),
                 ),
                 ?trailing,
               ],
@@ -1771,13 +2033,15 @@ class _CardAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton(
-        onPressed: onTap,
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          minimumSize: const Size(0, 36),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        child: Text(label,
-            style: AppText.body(13, w: FontWeight.w700, c: AppColors.green)),
-      );
+    onPressed: onTap,
+    style: TextButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      minimumSize: const Size(0, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    child: Text(
+      label,
+      style: AppText.body(13, w: FontWeight.w700, c: AppColors.green),
+    ),
+  );
 }

@@ -644,7 +644,7 @@ class _OwnerOnboardingStep1ScreenState
     required TextEditingController controller,
     required String hint,
     required String prefix,
-    required IconData icon,
+    required FaIconData icon,
     required Color color,
   }) {
     return TextField(

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import '../theme/app_colors.dart';
 
 class CustomButton extends StatelessWidget {
@@ -83,7 +82,7 @@ class CustomButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[
-                FaIcon(icon, size: 18, color: AppColors.secondary800),
+                Icon(icon, size: 18, color: AppColors.secondary800),
                 const SizedBox(width: 8),
               ],
               Text(

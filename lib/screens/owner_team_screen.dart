@@ -51,27 +51,33 @@ Widget _grid(List<Widget> children, int cols, {double gap = 14}) {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final c in children)
-          Padding(padding: EdgeInsets.only(bottom: gap), child: c),
+          Padding(
+            padding: EdgeInsets.only(bottom: gap),
+            child: c,
+          ),
       ],
     );
   }
   final rows = <Widget>[];
   for (var i = 0; i < children.length; i += cols) {
-    rows.add(Padding(
-      padding: EdgeInsets.only(bottom: gap),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var j = 0; j < cols; j++) ...[
-            if (j > 0) SizedBox(width: gap),
-            Expanded(
+    rows.add(
+      Padding(
+        padding: EdgeInsets.only(bottom: gap),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var j = 0; j < cols; j++) ...[
+              if (j > 0) SizedBox(width: gap),
+              Expanded(
                 child: i + j < children.length
                     ? children[i + j]
-                    : const SizedBox()),
+                    : const SizedBox(),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
-    ));
+    );
   }
   return Column(children: rows);
 }
@@ -81,9 +87,8 @@ void _showBlockingSpinner(BuildContext context) {
   showDialog(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const Center(
-      child: CircularProgressIndicator(color: AppColors.green),
-    ),
+    builder: (_) =>
+        const Center(child: CircularProgressIndicator(color: AppColors.green)),
   );
 }
 
@@ -177,7 +182,8 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
                       ref,
                       salonAsync.value,
                       salonAsync.value?.services ?? [],
-                      teamAsync.value!.length)
+                      teamAsync.value!.length,
+                    )
                   : null,
             ),
           ),
@@ -187,9 +193,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
     final Widget body = teamAsync.when(
       loading: () => const SizedBox(
         height: 200,
-        child: Center(
-          child: CircularProgressIndicator(color: AppColors.green),
-        ),
+        child: Center(child: CircularProgressIndicator(color: AppColors.green)),
       ),
       error: (e, _) => Padding(
         padding: const EdgeInsets.only(top: 24),
@@ -203,8 +207,9 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
       data: (members) {
         // "Available today" = active and not off today (recurring weekday
         // or specific date), evaluated on the salon's wall-clock date.
-        final now =
-            TimezoneHelper.salonWallClockNow(salonAsync.value?.timezone);
+        final now = TimezoneHelper.salonWallClockNow(
+          salonAsync.value?.timezone,
+        );
         final today = DateTime.utc(now.year, now.month, now.day);
         final availableToday = members
             .where((m) => m.isActive && !m.isUnavailableOnDate(today))
@@ -216,30 +221,35 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: ConstrainedBox(
-                constraints:
-                    BoxConstraints(maxWidth: tablet ? 460 : double.infinity),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: StatTile(
-                        icon: Icons.groups_outlined,
-                        value: '${members.length}',
-                        label: l?.tr('team_members_tab') ?? 'Membres',
+                constraints: BoxConstraints(
+                  maxWidth: tablet ? 460 : double.infinity,
+                ),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: StatTile(
+                          icon: Icons.groups_outlined,
+                          value: '${members.length}',
+                          label: l?.tr('team_members_tab') ?? 'Membres',
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: StatTile(
-                        icon: Icons.event_available_outlined,
-                        iconBg: AppColors.greenLight,
-                        iconFg: AppColors.greenOk,
-                        valueColor: AppColors.greenOk,
-                        value: '$availableToday',
-                        label: l?.tr('team_available_today_stat') ??
-                            'Disponibles aujourd\'hui',
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: StatTile(
+                          icon: Icons.event_available_outlined,
+                          iconBg: AppColors.greenLight,
+                          iconFg: AppColors.greenOk,
+                          valueColor: AppColors.greenOk,
+                          value: '$availableToday',
+                          label:
+                              l?.tr('team_available_today_stat') ??
+                              'Disponibles aujourd\'hui',
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -252,11 +262,20 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
               isGerant: isGerant,
               showByService: _showByService,
               onToggle: (v) => setState(() => _showByService = v),
-              onAddMember: () => _showAddMemberSheet(context, ref,
-                  salonAsync.value, salonAsync.value?.services ?? [],
-                  members.length),
-              onEditMember: (m) => _showEditMemberSheet(context, ref, m,
-                  salonAsync.value?.id, salonAsync.value?.services ?? []),
+              onAddMember: () => _showAddMemberSheet(
+                context,
+                ref,
+                salonAsync.value,
+                salonAsync.value?.services ?? [],
+                members.length,
+              ),
+              onEditMember: (m) => _showEditMemberSheet(
+                context,
+                ref,
+                m,
+                salonAsync.value?.id,
+                salonAsync.value?.services ?? [],
+              ),
               onDeleteMember: (m) =>
                   _confirmDelete(context, ref, m, salonAsync.value?.id),
             ),
@@ -272,16 +291,16 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
         child: SingleChildScrollView(
           controller: _scrollController,
           padding: EdgeInsets.fromLTRB(
-              tablet ? 28 : 20, tablet ? 24 : 12, tablet ? 28 : 20, 32),
+            tablet ? 28 : 20,
+            tablet ? 24 : 12,
+            tablet ? 28 : 20,
+            32,
+          ),
           child: MaxWidth(
             width: tablet ? 1100 : 720,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                header,
-                const SizedBox(height: 16),
-                body,
-              ],
+              children: [header, const SizedBox(height: 16), body],
             ),
           ),
         ),
@@ -290,8 +309,12 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
   }
 
   void _showAddMemberSheet(
-      BuildContext context, WidgetRef ref, SalonModel? salon,
-      List<Map<String, dynamic>> services, int currentCount) {
+    BuildContext context,
+    WidgetRef ref,
+    SalonModel? salon,
+    List<Map<String, dynamic>> services,
+    int currentCount,
+  ) {
     if (salon == null) return;
     // Free plan team cap: block at `freeTeamMemberCap` members, redirect
     // to the subscription screen so owner can upgrade.
@@ -303,8 +326,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
     showAdaptiveSheet(
       context,
       title: l?.tr('team_add_title') ?? 'Ajouter un membre',
-      builder: (_) =>
-          _MemberFormSheet(salonId: salon.id, services: services),
+      builder: (_) => _MemberFormSheet(salonId: salon.id, services: services),
     );
   }
 
@@ -316,7 +338,8 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
       tone: AppColors.green,
       toneBg: AppColors.goldBg,
       title: l?.tr('team_cap_title') ?? 'Limite du plan Free',
-      text: l?.tr('team_cap_body') ??
+      text:
+          l?.tr('team_cap_body') ??
           'Le plan Free autorise jusqu\'à 5 employés. Passez au plan Essentiel pour une équipe illimitée (1 mois offert).',
       confirm: l?.tr('team_cap_upgrade_cta') ?? 'Passer en Essentiel',
       cancel: l?.tr('common_cancel') ?? 'Annuler',
@@ -324,28 +347,37 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
     if (ok && context.mounted) {
       Navigator.push(
         context,
-        MaterialPageRoute(
-          builder: (_) => const OwnerSubscriptionScreen(),
-        ),
+        MaterialPageRoute(builder: (_) => const OwnerSubscriptionScreen()),
       );
     }
   }
 
-  void _showEditMemberSheet(BuildContext context, WidgetRef ref,
-      TeamMemberModel member, String? salonId,
-      List<Map<String, dynamic>> services) {
+  void _showEditMemberSheet(
+    BuildContext context,
+    WidgetRef ref,
+    TeamMemberModel member,
+    String? salonId,
+    List<Map<String, dynamic>> services,
+  ) {
     if (salonId == null) return;
     final l = AppLocalizations.of(context);
     showAdaptiveSheet(
       context,
       title: l?.tr('team_edit_title') ?? 'Modifier le membre',
       builder: (_) => _MemberFormSheet(
-          salonId: salonId, existing: member, services: services),
+        salonId: salonId,
+        existing: member,
+        services: services,
+      ),
     );
   }
 
-  Future<void> _confirmDelete(BuildContext context, WidgetRef ref,
-      TeamMemberModel member, String? salonId) async {
+  Future<void> _confirmDelete(
+    BuildContext context,
+    WidgetRef ref,
+    TeamMemberModel member,
+    String? salonId,
+  ) async {
     if (salonId == null) return;
     final l = AppLocalizations.of(context);
 
@@ -354,23 +386,30 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
 
     final List<AppointmentModel> upcoming;
     try {
-      upcoming = await DatabaseService()
-          .getUpcomingAppointmentsForMember(salonId, member.id);
+      upcoming = await DatabaseService().getUpcomingAppointmentsForMember(
+        salonId,
+        member.id,
+      );
     } catch (_) {
       // Don't leave the blocking spinner up forever on a failed read.
       if (context.mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(l?.tr('common_load_error') ??
-              'Impossible de charger les données. Vérifiez votre connexion.'),
-          backgroundColor: AppColors.redFg,
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              l?.tr('common_load_error') ??
+                  'Impossible de charger les données. Vérifiez votre connexion.',
+            ),
+            backgroundColor: AppColors.redFg,
+          ),
+        );
       }
       return;
     }
     final allMembers = ref.read(ownerTeamProvider).value ?? [];
-    final otherMembers =
-        allMembers.where((m) => m.id != member.id && m.isActive).toList();
+    final otherMembers = allMembers
+        .where((m) => m.id != member.id && m.isActive)
+        .toList();
 
     if (!context.mounted) return;
     Navigator.pop(context); // close loading
@@ -396,22 +435,42 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
     }
 
     if (blockedAppointments.isNotEmpty) {
-      _showBlockedDialog(context, member, blockedServices, blockedAppointments.length, l);
+      _showBlockedDialog(
+        context,
+        member,
+        blockedServices,
+        blockedAppointments.length,
+        l,
+      );
       return;
     }
 
     _showReassignChoiceDialog(
-        context, ref, member, salonId, upcoming, otherMembers, l);
+      context,
+      ref,
+      member,
+      salonId,
+      upcoming,
+      otherMembers,
+      l,
+    );
   }
 
-  Future<void> _showSimpleDeleteConfirm(BuildContext context,
-      TeamMemberModel member, String salonId, AppLocalizations? l) async {
+  Future<void> _showSimpleDeleteConfirm(
+    BuildContext context,
+    TeamMemberModel member,
+    String salonId,
+    AppLocalizations? l,
+  ) async {
     final ok = await showConfirm(
       context,
       icon: Icons.delete_outline_rounded,
-      title: (l?.tr('team_delete_title') ?? 'Supprimer {name} ?')
-          .replaceAll('{name}', member.name),
-      text: l?.tr('team_delete_message_alt') ??
+      title: (l?.tr('team_delete_title') ?? 'Supprimer {name} ?').replaceAll(
+        '{name}',
+        member.name,
+      ),
+      text:
+          l?.tr('team_delete_message_alt') ??
           'Cette action est irréversible. Le membre sera supprimé définitivement.',
       confirm: l?.tr('common_delete') ?? 'Supprimer',
       cancel: l?.tr('common_cancel') ?? 'Annuler',
@@ -422,26 +481,39 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text((l?.tr('team_deleted') ?? '{name} supprimé')
-                .replaceAll('{name}', member.name)),
+            content: Text(
+              (l?.tr('team_deleted') ?? '{name} supprimé').replaceAll(
+                '{name}',
+                member.name,
+              ),
+            ),
             behavior: SnackBarBehavior.floating,
           ),
         );
       }
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(l?.tr('common_error_retry') ??
-              'Une erreur est survenue. Réessayez.'),
-          backgroundColor: AppColors.redFg,
-          behavior: SnackBarBehavior.floating,
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              l?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: AppColors.redFg,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
       }
     }
   }
 
-  void _showBlockedDialog(BuildContext context, TeamMemberModel member,
-      Set<String> blockedServices, int blockedCount, AppLocalizations? l) {
+  void _showBlockedDialog(
+    BuildContext context,
+    TeamMemberModel member,
+    Set<String> blockedServices,
+    int blockedCount,
+    AppLocalizations? l,
+  ) {
     showDialog(
       context: context,
       builder: (ctx) => _toneDialog(
@@ -462,7 +534,8 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
             ),
             const SizedBox(height: 14),
             Text(
-              l?.tr('team_delete_blocked_services') ?? 'Prestations concernées :',
+              l?.tr('team_delete_blocked_services') ??
+                  'Prestations concernées :',
               textAlign: TextAlign.center,
               style: AppText.body(13, w: FontWeight.w700),
             ),
@@ -490,13 +563,14 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
   }
 
   void _showReassignChoiceDialog(
-      BuildContext context,
-      WidgetRef ref,
-      TeamMemberModel member,
-      String salonId,
-      List<AppointmentModel> upcoming,
-      List<TeamMemberModel> otherMembers,
-      AppLocalizations? l) {
+    BuildContext context,
+    WidgetRef ref,
+    TeamMemberModel member,
+    String salonId,
+    List<AppointmentModel> upcoming,
+    List<TeamMemberModel> otherMembers,
+    AppLocalizations? l,
+  ) {
     showDialog(
       context: context,
       builder: (ctx) => _toneDialog(
@@ -520,7 +594,14 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
             onTap: () async {
               Navigator.pop(ctx);
               await _performAutoReassignAndDelete(
-                  context, ref, member, salonId, upcoming, otherMembers, l);
+                context,
+                ref,
+                member,
+                salonId,
+                upcoming,
+                otherMembers,
+                l,
+              );
             },
           ),
           OutlineButton(
@@ -529,11 +610,15 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
             // Manual path: explain how instead of silently closing.
             onTap: () {
               Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                duration: const Duration(seconds: 6),
-                content: Text(l?.tr('team_delete_reassign_manual_hint') ??
-                    'Onglet RDV → filtrez sur ce membre → ouvrez chaque RDV → « Assigner ». Supprimez ensuite le membre.'),
-              ));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  duration: const Duration(seconds: 6),
+                  content: Text(
+                    l?.tr('team_delete_reassign_manual_hint') ??
+                        'Onglet RDV → filtrez sur ce membre → ouvrez chaque RDV → « Assigner ». Supprimez ensuite le membre.',
+                  ),
+                ),
+              );
             },
           ),
           SoftButton(
@@ -546,13 +631,14 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
   }
 
   Future<void> _performAutoReassignAndDelete(
-      BuildContext context,
-      WidgetRef ref,
-      TeamMemberModel member,
-      String salonId,
-      List<AppointmentModel> upcoming,
-      List<TeamMemberModel> otherMembers,
-      AppLocalizations? l) async {
+    BuildContext context,
+    WidgetRef ref,
+    TeamMemberModel member,
+    String salonId,
+    List<AppointmentModel> upcoming,
+    List<TeamMemberModel> otherMembers,
+    AppLocalizations? l,
+  ) async {
     _showBlockingSpinner(context);
 
     try {
@@ -587,10 +673,12 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
       for (final appt in upcoming) {
         // Candidates = other members who can perform this service
         var candidates = otherMembers
-            .where((m) =>
-                m.isActive &&
-                m.assignedServiceNames.contains(appt.serviceName) &&
-                !m.isUnavailableOnDate(appt.dateTime))
+            .where(
+              (m) =>
+                  m.isActive &&
+                  m.assignedServiceNames.contains(appt.serviceName) &&
+                  !m.isUnavailableOnDate(appt.dateTime),
+            )
             .toList();
         if (candidates.isEmpty) continue; // blocker — already filtered earlier
 
@@ -630,9 +718,10 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
         }
 
         // Track this assignment so the next RDV sees it as a conflict source
-        busyRanges
-            .putIfAbsent(picked.id, () => [])
-            .add([appt.dateTime, appt.dateTime.add(Duration(minutes: duration))]);
+        busyRanges.putIfAbsent(picked.id, () => []).add([
+          appt.dateTime,
+          appt.dateTime.add(Duration(minutes: duration)),
+        ]);
 
         assignments[appt.id] = {
           'memberId': picked.id,
@@ -700,18 +789,26 @@ class _MemberCard extends StatelessWidget {
     final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
     if (picked == null || !context.mounted) return;
 
-    final overlay = MediaCompressor.showCompressionOverlay(context, isVideo: false);
+    final overlay = MediaCompressor.showCompressionOverlay(
+      context,
+      isVideo: false,
+    );
     final result = await MediaCompressor.compressImage(File(picked.path));
     overlay.remove();
     if (!context.mounted) return;
     if (result == null) {
-      await MediaCompressor.showSizeErrorDialog(context, isVideo: false, afterCompression: false);
+      await MediaCompressor.showSizeErrorDialog(
+        context,
+        isVideo: false,
+        afterCompression: false,
+      );
       return;
     }
 
     try {
-      final ref = FirebaseStorage.instance.ref()
-          .child('salons/$salonId/team/${member.id}_${DateTime.now().millisecondsSinceEpoch}.jpg');
+      final ref = FirebaseStorage.instance.ref().child(
+        'salons/$salonId/team/${member.id}_${DateTime.now().millisecondsSinceEpoch}.jpg',
+      );
       await ref.putFile(
         result.file,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
@@ -720,22 +817,34 @@ class _MemberCard extends StatelessWidget {
 
       // Delete old photo if exists
       if (member.photoUrl != null && member.photoUrl!.isNotEmpty) {
-        try { await FirebaseStorage.instance.refFromURL(member.photoUrl!).delete(); } catch (_) {}
+        try {
+          await FirebaseStorage.instance.refFromURL(member.photoUrl!).delete();
+        } catch (_) {}
       }
 
-      await DatabaseService().updateTeamMember(salonId, member.id, {'photoUrl': url});
+      await DatabaseService().updateTeamMember(salonId, member.id, {
+        'photoUrl': url,
+      });
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(AppLocalizations.of(context)?.tr('team_photo_updated') ??
-                'Photo mise à jour'),
+            content: Text(
+              AppLocalizations.of(context)?.tr('team_photo_updated') ??
+                  'Photo mise à jour',
+            ),
           ),
         );
       }
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)?.tr('common_error_retry') ?? 'Une erreur est survenue. Réessayez.'), backgroundColor: AppColors.redFg),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context)?.tr('common_error_retry') ??
+                  'Une erreur est survenue. Réessayez.',
+            ),
+            backgroundColor: AppColors.redFg,
+          ),
         );
       }
     }
@@ -767,7 +876,9 @@ class _MemberCard extends StatelessWidget {
               children: [
                 // Avatar with photo support (disabled when cap-deactivated)
                 GestureDetector(
-                  onTap: isCapDeactivated ? null : () => _pickMemberPhoto(context),
+                  onTap: isCapDeactivated
+                      ? null
+                      : () => _pickMemberPhoto(context),
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -787,9 +898,16 @@ class _MemberCard extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: AppColors.green,
                               shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 1.5),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.5,
+                              ),
                             ),
-                            child: const Icon(Icons.camera_alt, size: 10, color: Colors.white),
+                            child: const Icon(
+                              Icons.camera_alt,
+                              size: 10,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                     ],
@@ -825,8 +943,12 @@ class _MemberCard extends StatelessWidget {
                         children: [
                           Pill(
                             roleLabel,
-                            bg: isManager ? AppColors.orangeBg : AppColors.greenLight,
-                            fg: isManager ? AppColors.orangeFg : AppColors.greenOk,
+                            bg: isManager
+                                ? AppColors.orangeBg
+                                : AppColors.greenLight,
+                            fg: isManager
+                                ? AppColors.orangeFg
+                                : AppColors.greenOk,
                             height: 22,
                           ),
                           if (hasPhone) ...[
@@ -845,7 +967,10 @@ class _MemberCard extends StatelessWidget {
                   ),
                 ),
                 if (canTap)
-                  const Icon(Icons.chevron_right_rounded, color: AppColors.textMuted),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: AppColors.textMuted,
+                  ),
               ],
             ),
             if (services.isNotEmpty) ...[
@@ -892,7 +1017,8 @@ class _MemberCard extends StatelessWidget {
               if (!isCapDeactivated) ...[
                 const SizedBox(height: 8),
                 OutlineButton(
-                  l?.tr('selector_share_code') ?? 'Partager le code de connexion',
+                  l?.tr('selector_share_code') ??
+                      'Partager le code de connexion',
                   icon: Icons.key_rounded,
                   height: 44,
                   onTap: () => showEmployeeCodeSheet(
@@ -931,7 +1057,8 @@ class _EmptyTeam extends StatelessWidget {
             icon: Icons.groups_outlined,
             boxed: false,
             title: l?.tr('team_empty_title') ?? 'Aucun membre pour l\'instant',
-            text: l?.tr('team_empty_subtitle_alt') ??
+            text:
+                l?.tr('team_empty_subtitle_alt') ??
                 'Ajoutez les membres de votre équipe pour\ngérer leurs horaires et leurs services.',
           ),
           if (!isGerant)
@@ -951,10 +1078,11 @@ class _EmptyTeam extends StatelessWidget {
 // ─── Add / Edit Member form (adaptive sheet / centered dialog) ──────────────
 
 class _MemberFormSheet extends StatefulWidget {
-  const _MemberFormSheet(
-      {required this.salonId,
-      required this.services,
-      this.existing});
+  const _MemberFormSheet({
+    required this.salonId,
+    required this.services,
+    this.existing,
+  });
   final String salonId;
   final List<Map<String, dynamic>> services;
   final TeamMemberModel? existing;
@@ -966,6 +1094,7 @@ class _MemberFormSheet extends StatefulWidget {
 class _MemberFormSheetState extends State<_MemberFormSheet> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
+
   /// E.164 phone emitted by [CountryPhoneField] (e.g. "+212612345678").
   /// `null` when the local part is empty — saved as null on the doc.
   String? _phoneE164;
@@ -1010,11 +1139,15 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
     // forcing it would block name/role updates for them.
     if (!_isEditing && (_phoneE164 == null || _phoneE164!.length < 6)) {
       final l = AppLocalizations.of(context);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(l?.tr('team_phone_required') ??
-            'Le numéro WhatsApp est obligatoire pour envoyer le code de connexion à l\'employé.'),
-        backgroundColor: AppColors.redFg,
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            l?.tr('team_phone_required') ??
+                'Le numéro WhatsApp est obligatoire pour envoyer le code de connexion à l\'employé.',
+          ),
+          backgroundColor: AppColors.redFg,
+        ),
+      );
       return;
     }
     setState(() => _saving = true);
@@ -1034,8 +1167,7 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
         // code; no PIN is collected at edit time. An existing (legacy)
         // profile PIN is left untouched — wiping it on every edit silently
         // removed the shared-device lock.
-        await db.updateTeamMember(
-            widget.salonId, widget.existing!.id, updates);
+        await db.updateTeamMember(widget.salonId, widget.existing!.id, updates);
       } else {
         final member = TeamMemberModel(
           id: '',
@@ -1100,8 +1232,9 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
             controller: _nameCtrl,
             style: AppText.body(14.5, w: FontWeight.w600),
             decoration: const InputDecoration(hintText: 'Ex: Sophie Martin'),
-            validator: (v) =>
-                v == null || v.trim().isEmpty ? (l?.tr('team_required') ?? 'Requis') : null,
+            validator: (v) => v == null || v.trim().isEmpty
+                ? (l?.tr('team_required') ?? 'Requis')
+                : null,
           ),
           const SizedBox(height: 16),
 
@@ -1124,9 +1257,12 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
           // E.164 ("+212612345678"), regardless of how the owner
           // typed it. Required at creation (used to wa.me the
           // login code), optional on edit.
-          FieldLabel(_isEditing
-              ? (l?.tr('team_phone_label_edit') ?? 'Téléphone WhatsApp (optionnel)')
-              : (l?.tr('team_phone_label_create') ?? 'Téléphone WhatsApp *')),
+          FieldLabel(
+            _isEditing
+                ? (l?.tr('team_phone_label_edit') ??
+                      'Téléphone WhatsApp (optionnel)')
+                : (l?.tr('team_phone_label_create') ?? 'Téléphone WhatsApp *'),
+          ),
           CountryPhoneField(
             initialE164: _phoneE164,
             hintText: '612345678',
@@ -1137,7 +1273,11 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
               padding: const EdgeInsets.only(top: 6),
               child: Row(
                 children: [
-                  const Icon(Icons.chat_outlined, size: 14, color: AppColors.whatsapp),
+                  const Icon(
+                    Icons.chat_outlined,
+                    size: 14,
+                    color: AppColors.whatsapp,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -1164,8 +1304,13 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
               l?.tr('team_services_label') ?? 'Services maîtrisés *',
               trailing: _servicesError
                   ? Text(
-                      l?.tr('team_services_hint') ?? 'Sélectionnez au moins un service',
-                      style: AppText.body(11.5, w: FontWeight.w700, c: AppColors.redFg),
+                      l?.tr('team_services_hint') ??
+                          'Sélectionnez au moins un service',
+                      style: AppText.body(
+                        11.5,
+                        w: FontWeight.w700,
+                        c: AppColors.redFg,
+                      ),
                     )
                   : null,
             ),
@@ -1177,83 +1322,97 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
                 style: AppText.body(12.5, c: AppColors.textMuted, h: 1.4),
               ),
             ),
-            Builder(builder: (ctx) {
-              final categories = widget.services
-                  .map((s) => (s['category'] as String? ?? '').trim())
-                  .where((c) => c.isNotEmpty)
-                  .toSet()
-                  .toList()
-                ..sort();
-              final visibleServices = widget.services.where((s) {
-                if (_serviceCategoryFilter == null) return true;
-                final cat = (s['category'] as String? ?? '').trim();
-                return cat == _serviceCategoryFilter;
-              }).toList();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (categories.length > 1) ...[
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(children: [
-                        _categoryChip(
-                          l?.tr('common_all') ?? 'Tous',
-                          _serviceCategoryFilter == null,
-                          () => setState(() => _serviceCategoryFilter = null),
+            Builder(
+              builder: (ctx) {
+                final categories =
+                    widget.services
+                        .map((s) => (s['category'] as String? ?? '').trim())
+                        .where((c) => c.isNotEmpty)
+                        .toSet()
+                        .toList()
+                      ..sort();
+                final visibleServices = widget.services.where((s) {
+                  if (_serviceCategoryFilter == null) return true;
+                  final cat = (s['category'] as String? ?? '').trim();
+                  return cat == _serviceCategoryFilter;
+                }).toList();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (categories.length > 1) ...[
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _categoryChip(
+                              l?.tr('common_all') ?? 'Tous',
+                              _serviceCategoryFilter == null,
+                              () =>
+                                  setState(() => _serviceCategoryFilter = null),
+                            ),
+                            ...categories.map(
+                              (c) => _categoryChip(
+                                c,
+                                _serviceCategoryFilter == c,
+                                () =>
+                                    setState(() => _serviceCategoryFilter = c),
+                              ),
+                            ),
+                          ],
                         ),
-                        ...categories.map((c) => _categoryChip(
-                              c,
-                              _serviceCategoryFilter == c,
-                              () => setState(() => _serviceCategoryFilter = c),
-                            )),
-                      ]),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.cream,
-                      borderRadius: BorderRadius.circular(AppRadius.field),
-                      border: Border.all(
-                        color: _servicesError ? AppColors.redFg : AppColors.border,
-                        width: _servicesError ? 1.5 : 1,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.cream,
+                        borderRadius: BorderRadius.circular(AppRadius.field),
+                        border: Border.all(
+                          color: _servicesError
+                              ? AppColors.redFg
+                              : AppColors.border,
+                          width: _servicesError ? 1.5 : 1,
+                        ),
+                      ),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: visibleServices.map((s) {
+                          final name = s['name'] as String? ?? '';
+                          final selected = _selectedServices.contains(name);
+                          return AppChip(
+                            name,
+                            active: selected,
+                            leading: selected
+                                ? const Padding(
+                                    padding: EdgeInsets.only(left: 6),
+                                    child: Icon(
+                                      Icons.check_rounded,
+                                      size: 16,
+                                      color: AppColors.cream,
+                                    ),
+                                  )
+                                : null,
+                            onTap: () {
+                              setState(() {
+                                if (selected) {
+                                  _selectedServices.remove(name);
+                                } else {
+                                  _selectedServices.add(name);
+                                }
+                                _servicesError = false;
+                              });
+                            },
+                          );
+                        }).toList(),
                       ),
                     ),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: visibleServices.map((s) {
-                        final name = s['name'] as String? ?? '';
-                        final selected = _selectedServices.contains(name);
-                        return AppChip(
-                          name,
-                          active: selected,
-                          leading: selected
-                              ? const Padding(
-                                  padding: EdgeInsets.only(left: 6),
-                                  child: Icon(Icons.check_rounded,
-                                      size: 16, color: AppColors.cream),
-                                )
-                              : null,
-                          onTap: () {
-                            setState(() {
-                              if (selected) {
-                                _selectedServices.remove(name);
-                              } else {
-                                _selectedServices.add(name);
-                              }
-                              _servicesError = false;
-                            });
-                          },
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ],
-              );
-            }),
+                  ],
+                );
+              },
+            ),
             const SizedBox(height: 18),
           ],
 
@@ -1287,8 +1446,11 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
                           width: _agendaColorIndex == null ? 3 : 1,
                         ),
                       ),
-                      child: const Icon(Icons.auto_awesome_rounded,
-                          size: 16, color: AppColors.textMuted),
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 16,
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ),
                   for (int i = 0; i < _agendaPalette.length; i++)
@@ -1309,8 +1471,11 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
                           ),
                         ),
                         child: _agendaColorIndex == i
-                            ? const Icon(Icons.check_rounded,
-                                size: 18, color: Colors.black54)
+                            ? const Icon(
+                                Icons.check_rounded,
+                                size: 18,
+                                color: Colors.black54,
+                              )
                             : null,
                       ),
                     ),
@@ -1332,7 +1497,9 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
                 width: 20,
                 height: 20,
                 child: CircularProgressIndicator(
-                    color: Colors.white, strokeWidth: 2),
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
               ),
             )
           else
@@ -1340,7 +1507,9 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
               _isEditing
                   ? (l?.tr('team_save') ?? 'Enregistrer')
                   : (l?.tr('team_add_button') ?? 'Ajouter le membre'),
-              icon: _isEditing ? Icons.check_rounded : Icons.person_add_alt_1_rounded,
+              icon: _isEditing
+                  ? Icons.check_rounded
+                  : Icons.person_add_alt_1_rounded,
               onTap: _save,
             ),
         ],
@@ -1394,8 +1563,12 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
   bool get _showByService => widget.showByService;
 
   List<Map<String, dynamic>> get _services {
-    if (_localServices != null) return _localServices!.where((s) => s['visibleTo'] == null).toList();
-    return (widget.salon?.services ?? []).cast<Map<String, dynamic>>().where((s) => s['visibleTo'] == null).toList();
+    if (_localServices != null)
+      return _localServices!.where((s) => s['visibleTo'] == null).toList();
+    return (widget.salon?.services ?? [])
+        .cast<Map<String, dynamic>>()
+        .where((s) => s['visibleTo'] == null)
+        .toList();
   }
 
   @override
@@ -1421,7 +1594,9 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
     final salonId = widget.salon?.id;
     if (salonId != null) {
       DatabaseService().updateServicePriorities(
-          salonId, Map<String, List<String>>.from(_pendingPriorities));
+        salonId,
+        Map<String, List<String>>.from(_pendingPriorities),
+      );
     }
     _pendingPriorities.clear();
     _hasPendingChanges = false;
@@ -1460,8 +1635,9 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: ConstrainedBox(
-            constraints:
-                BoxConstraints(maxWidth: tablet ? 460 : double.infinity),
+            constraints: BoxConstraints(
+              maxWidth: tablet ? 460 : double.infinity,
+            ),
             child: Segmented(
               items: [
                 l?.tr('team_by_member') ?? 'Par membre',
@@ -1482,32 +1658,32 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
           ),
           const SizedBox(height: 8),
           if (widget.members.isEmpty)
-            _EmptyTeam(
-              isGerant: widget.isGerant,
-              onAdd: widget.onAddMember,
-            )
+            _EmptyTeam(isGerant: widget.isGerant, onAdd: widget.onAddMember)
           else
-            LayoutBuilder(builder: (context, c) {
-              final cols = !tablet ? 1 : (c.maxWidth >= 860 ? 3 : 2);
-              return _grid([
-                for (final m in widget.members)
-                  _MemberCard(
-                    member: m,
-                    isGerant: widget.isGerant,
-                    salonId: widget.salon?.id ?? '',
-                    onEdit: () => widget.onEditMember(m),
-                    onDelete: () => widget.onDeleteMember(m),
-                    onTap: widget.salon == null || widget.isGerant
-                        ? null
-                        : () => _openDetail(context, m),
-                  ),
-              ], cols);
-            }),
+            LayoutBuilder(
+              builder: (context, c) {
+                final cols = !tablet ? 1 : (c.maxWidth >= 860 ? 3 : 2);
+                return _grid([
+                  for (final m in widget.members)
+                    _MemberCard(
+                      member: m,
+                      isGerant: widget.isGerant,
+                      salonId: widget.salon?.id ?? '',
+                      onEdit: () => widget.onEditMember(m),
+                      onDelete: () => widget.onDeleteMember(m),
+                      onTap: widget.salon == null || widget.isGerant
+                          ? null
+                          : () => _openDetail(context, m),
+                    ),
+                ], cols);
+              },
+            ),
         ] else ...[
           // Service priority view
           SectionLabel(l?.tr('team_priority_title') ?? 'Priorité par service'),
           Text(
-            l?.tr('team_priority_hint') ?? 'Classez les employés par ordre de priorité pour l\'auto-assignation.',
+            l?.tr('team_priority_hint') ??
+                'Classez les employés par ordre de priorité pour l\'auto-assignation.',
             style: AppText.muted(13),
           ),
           const SizedBox(height: 14),
@@ -1536,7 +1712,9 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
 
       // Get members assigned to this service
       final assignedMembers = widget.members
-          .where((m) => m.isActive && (m.assignedServiceNames).contains(svcName))
+          .where(
+            (m) => m.isActive && (m.assignedServiceNames).contains(svcName),
+          )
           .toList();
 
       if (assignedMembers.isEmpty) continue;
@@ -1555,91 +1733,116 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
         return 0;
       });
 
-      cards.add(AppCard(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Service header
-            Row(
-              children: [
-                const IconTile(Icons.content_cut,
-                    bg: AppColors.greenSoft, fg: AppColors.green, size: 36),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      cards.add(
+        AppCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Service header
+              Row(
+                children: [
+                  const IconTile(
+                    Icons.content_cut,
+                    bg: AppColors.greenSoft,
+                    fg: AppColors.green,
+                    size: 36,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          svcName,
+                          style: AppText.body(15, w: FontWeight.w700),
+                        ),
+                        Text(
+                          '$category · $duration min',
+                          style: AppText.muted(12.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  CountBadge(
+                    sortedMembers.length,
+                    bg: AppColors.greenLight,
+                    fg: AppColors.greenOk,
+                  ),
+                ],
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Divider(height: 1, color: AppColors.divider),
+              ),
+
+              // Members with priority arrows
+              ...sortedMembers.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final member = entry.value;
+                final isFirst = idx == 0;
+                final isLast = idx == sortedMembers.length - 1;
+
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
                     children: [
-                      Text(svcName, style: AppText.body(15, w: FontWeight.w700)),
-                      Text('$category · $duration min', style: AppText.muted(12.5)),
+                      // Priority number
+                      Container(
+                        width: 26,
+                        height: 26,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: isFirst
+                              ? AppColors.greenDark
+                              : AppColors.beige,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          '${idx + 1}',
+                          style: AppText.body(
+                            12,
+                            w: FontWeight.w800,
+                            c: isFirst ? AppColors.cream : AppColors.textMuted,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      // Member name
+                      Expanded(
+                        child: Text(
+                          member.name,
+                          style: AppText.body(
+                            14,
+                            w: isFirst ? FontWeight.w700 : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      // Up arrow
+                      if (!isFirst)
+                        _arrowButton(
+                          Icons.keyboard_arrow_up_rounded,
+                          () => _moveMember(svcName, sortedMembers, idx, -1),
+                        )
+                      else
+                        const SizedBox(width: 36),
+                      const SizedBox(width: 4),
+                      // Down arrow
+                      if (!isLast)
+                        _arrowButton(
+                          Icons.keyboard_arrow_down_rounded,
+                          () => _moveMember(svcName, sortedMembers, idx, 1),
+                        )
+                      else
+                        const SizedBox(width: 36),
                     ],
                   ),
-                ),
-                CountBadge(sortedMembers.length,
-                    bg: AppColors.greenLight, fg: AppColors.greenOk),
-              ],
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 10),
-              child: Divider(height: 1, color: AppColors.divider),
-            ),
-
-            // Members with priority arrows
-            ...sortedMembers.asMap().entries.map((entry) {
-              final idx = entry.key;
-              final member = entry.value;
-              final isFirst = idx == 0;
-              final isLast = idx == sortedMembers.length - 1;
-
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  children: [
-                    // Priority number
-                    Container(
-                      width: 26,
-                      height: 26,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: isFirst ? AppColors.greenDark : AppColors.beige,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        '${idx + 1}',
-                        style: AppText.body(12,
-                            w: FontWeight.w800,
-                            c: isFirst ? AppColors.cream : AppColors.textMuted),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    // Member name
-                    Expanded(
-                      child: Text(
-                        member.name,
-                        style: AppText.body(14,
-                            w: isFirst ? FontWeight.w700 : FontWeight.w500),
-                      ),
-                    ),
-                    // Up arrow
-                    if (!isFirst)
-                      _arrowButton(Icons.keyboard_arrow_up_rounded,
-                          () => _moveMember(svcName, sortedMembers, idx, -1))
-                    else
-                      const SizedBox(width: 36),
-                    const SizedBox(width: 4),
-                    // Down arrow
-                    if (!isLast)
-                      _arrowButton(Icons.keyboard_arrow_down_rounded,
-                          () => _moveMember(svcName, sortedMembers, idx, 1))
-                    else
-                      const SizedBox(width: 36),
-                  ],
-                ),
-              );
-            }),
-          ],
+                );
+              }),
+            ],
+          ),
         ),
-      ));
+      );
     }
     return cards;
   }
@@ -1660,7 +1863,12 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
     );
   }
 
-  Future<void> _moveMember(String serviceName, List<TeamMemberModel> currentOrder, int fromIdx, int direction) async {
+  Future<void> _moveMember(
+    String serviceName,
+    List<TeamMemberModel> currentOrder,
+    int fromIdx,
+    int direction,
+  ) async {
     final toIdx = fromIdx + direction;
     if (toIdx < 0 || toIdx >= currentOrder.length) return;
 

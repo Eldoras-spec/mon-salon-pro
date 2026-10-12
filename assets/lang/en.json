@@ -1806,5 +1806,21 @@
   "products_tab_sales": "For sale",
   "products_tab_supplies": "Supplies",
   "products_menu_desc": "Products for sale, supplies and orders",
-  "terms_last_updated": "Last updated: October 12, 2026"
+  "terms_last_updated": "Last updated: October 12, 2026",
+  "zayna_last_conversation": "Latest conversation",
+  "zayna_see_all_n": "See all {n}",
+  "zayna_conversations_title": "Conversations",
+  "zayna_conv_latest_n": "Latest {n} of {total}",
+  "zayna_conv_status_transferred": "Handed to salon",
+  "zayna_conv_status_ongoing": "Ongoing",
+  "zayna_conv_status_closed": "Closed",
+  "zayna_conv_empty_title": "No conversations yet",
+  "zayna_conv_empty_body": "Share Zayna's link with your clients so they can message her on WhatsApp.",
+  "zayna_conv_no_messages": "No messages",
+  "zayna_conv_media": "Attachment",
+  "zayna_conv_salon": "Salon",
+  "zayna_share": "Share",
+  "zayna_rdv_by_zayna_one": "1 appointment booked by Zayna",
+  "zayna_rdv_by_zayna_many": "{n} appointments booked by Zayna",
+  "zayna_renewal_on": "Renews on {date}"
 }
