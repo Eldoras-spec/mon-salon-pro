@@ -72,7 +72,17 @@ class OrderModel {
     required this.createdAt,
   });
 
-  double get grandTotal => totalPrice + deliveryFee;
+  /// Convention (client app, Pro app and website all write it this way):
+  /// `totalPrice` is the GRAND TOTAL, delivery fee INCLUDED — it is also
+  /// mirrored to `price`, which the Stripe CF charges. Never add
+  /// `deliveryFee` on top of it again.
+  double get grandTotal => totalPrice;
+
+  /// Items subtotal (grand total minus the delivery fee).
+  double get subtotal {
+    final s = totalPrice - deliveryFee;
+    return s < 0 ? 0 : s;
+  }
 
   String get statusLabel {
     switch (status) {
