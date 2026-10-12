@@ -21,12 +21,23 @@ class CurrencyHelper {
   /// Returns e.g. "300 MAD", "$25.00", "15 000 CFA"
   static String format(double amount, [String currencyCode = 'MAD']) {
     final info = _currencies[currencyCode] ?? _currencies['MAD']!;
-    final formatted = info.decimals == 0
-        ? amount.toStringAsFixed(0)
-        : amount.toStringAsFixed(info.decimals);
+    final fixed = amount.abs().toStringAsFixed(info.decimals);
+    final dot = fixed.indexOf('.');
+    final intPart = dot < 0 ? fixed : fixed.substring(0, dot);
+    final decPart = dot < 0 ? '' : fixed.substring(dot + 1);
+    // Thousands grouping: "28,650.00" for symbol-first currencies,
+    // "15 000" (non-breaking space) otherwise; euro uses a decimal comma.
+    final sep = info.symbolBefore ? ',' : ' ';
+    final grouped = intPart.replaceAllMapped(
+        RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => sep);
+    final decimalMark = info.code == 'EUR' ? ',' : '.';
+    final formatted = '${amount < 0 ? '-' : ''}$grouped'
+        '${decPart.isEmpty ? '' : '$decimalMark$decPart'}';
 
     if (info.symbolBefore) {
-      return '${info.symbol}$formatted';
+      return amount < 0
+          ? '-${info.symbol}${formatted.substring(1)}'
+          : '${info.symbol}$formatted';
     }
     return '$formatted ${info.symbol}';
   }

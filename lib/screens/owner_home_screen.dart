@@ -311,9 +311,11 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                         Expanded(
                           child: StatTile(
                             icon: Icons.calendar_today_outlined,
-                            value: appointmentsAsync.isLoading
-                                ? '…'
-                                : '${todayUpcoming.length}',
+                            // All of today's bookings (done + to come), not
+                            // only the upcoming ones: it read 0 by evening.
+                            value: appointmentsAsync.hasValue
+                                ? '${appointments.where((a) => OwnerHomeScreen._isToday(a.dateTime, salon?.timezone) && a.status != 'cancelled' && a.status != 'no_show').length}'
+                                : '…',
                             label: l?.tr('home_today') ?? "Aujourd'hui",
                           ),
                         ),
@@ -326,9 +328,10 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                               );
                               return StatTile(
                                 icon: Icons.check_rounded,
-                                value: countAsync.isLoading
-                                    ? '…'
-                                    : '${countAsync.valueOrNull ?? 0}',
+                                // Keep the last count while it refreshes.
+                                value: countAsync.hasValue
+                                    ? '${countAsync.valueOrNull ?? 0}'
+                                    : (countAsync.hasError ? '—' : '…'),
                                 label:
                                     l?.tr('home_completed_month') ??
                                     'Terminés ce mois',
@@ -463,7 +466,9 @@ class _HomeHeader extends ConsumerWidget {
               // Notifications bell with unread badge
               RoundIconButton(
                 icon: Icons.notifications_none_rounded,
-                badge: ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0,
+                badge:
+                    ref.watch(unreadNotificationsCountProvider).valueOrNull ??
+                    0,
                 onTap: () {
                   Navigator.push(
                     context,
@@ -478,14 +483,16 @@ class _HomeHeader extends ConsumerWidget {
                 const SizedBox(width: 8),
                 RoundIconButton(
                   icon: Icons.chat_bubble_outline_rounded,
-                  badge: ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0,
+                  badge:
+                      ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0,
                   onTap: () {
                     // ConversationsScreen needs the salon id
                     // (it force-unwraps it): ignore taps until
                     // the salon is loaded instead of crashing.
                     final s = salon;
                     if (s == null) return;
-                    final uid = ref.read(authStateProvider).valueOrNull?.uid ?? '';
+                    final uid =
+                        ref.read(authStateProvider).valueOrNull?.uid ?? '';
                     Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -576,7 +583,8 @@ class _HeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final maxV = weekRevenue.fold<double>(0, (m, v) => v > m ? v : m);
-    final int? pct = (!loading && yesterdayRevenue > 0)
+    // Only once something was earned today: a morning "-100 %" means nothing.
+    final int? pct = (!loading && yesterdayRevenue > 0 && todayRevenue > 0)
         ? ((todayRevenue - yesterdayRevenue) / yesterdayRevenue * 100).round()
         : null;
 
@@ -746,7 +754,8 @@ class _RevenueByEmployeeCardState
     // fit in the existing ±7d home stream (no extra reads). Month needs
     // the dedicated calendar-month stream.
     final List<AppointmentModel> source = _period == _RevenuePeriod.month
-        ? (ref.watch(ownerCurrentMonthAppointmentsProvider).valueOrNull ?? const [])
+        ? (ref.watch(ownerCurrentMonthAppointmentsProvider).valueOrNull ??
+              const [])
         : widget.homeAppointments;
 
     // Salon-TZ wall-clock "now" so period bounds match the

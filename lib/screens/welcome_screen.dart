@@ -26,6 +26,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     Icons.trending_up_rounded,
   ];
 
+  // Real app screens (demo salon) composed into phone mockups.
+  static const _pageImages = [
+    'assets/illustrations/welcome_agenda.webp',
+    'assets/illustrations/welcome_booking.webp',
+    'assets/illustrations/welcome_revenue.webp',
+  ];
+
   static const _titleKeys = [
     'welcome_title_1',
     'welcome_title_2',
@@ -104,6 +111,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                     onPageChanged: (i) => setState(() => _currentPage = i),
                     itemBuilder: (_, i) => _buildPage(
                       icon: _pageIcons[i],
+                      image: _pageImages[i],
                       title: l?.tr(_titleKeys[i]) ?? _titleFallbacks[i],
                       subtitle: l?.tr(_descKeys[i]) ?? _descFallbacks[i],
                     ),
@@ -176,12 +184,13 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   Widget _buildPage({
     required IconData icon,
+    required String image,
     required String title,
     required String subtitle,
   }) {
     return Column(
       children: [
-        Expanded(child: _IllustrationSlot(icon: icon)),
+        Expanded(child: _IllustrationSlot(icon: icon, image: image)),
         const SizedBox(height: 22),
         Text(
           title,
@@ -206,8 +215,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 /// with demo data) once produced — one per slide (agenda, online booking,
 /// revenue tracking). Until then, a soft placeholder with the slide icon.
 class _IllustrationSlot extends StatelessWidget {
-  const _IllustrationSlot({required this.icon});
+  const _IllustrationSlot({required this.icon, required this.image});
   final IconData icon;
+  final String image;
 
   @override
   Widget build(BuildContext context) {
@@ -226,15 +236,20 @@ class _IllustrationSlot extends StatelessWidget {
             border: Border.all(color: AppColors.greenLight),
           ),
           alignment: Alignment.center,
-          child: Container(
-            width: badge,
-            height: badge,
-            decoration: const BoxDecoration(
-              color: AppColors.white,
-              shape: BoxShape.circle,
-              boxShadow: AppShadows.card,
+          padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
+          child: Image.asset(
+            image,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => Container(
+              width: badge,
+              height: badge,
+              decoration: const BoxDecoration(
+                color: AppColors.white,
+                shape: BoxShape.circle,
+                boxShadow: AppShadows.card,
+              ),
+              child: Icon(icon, size: badge * .44, color: AppColors.green),
             ),
-            child: Icon(icon, size: badge * .44, color: AppColors.green),
           ),
         );
       },

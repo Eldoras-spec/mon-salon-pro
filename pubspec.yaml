@@ -116,6 +116,7 @@ flutter:
 
   assets:
     - assets/icone.png
+    - assets/illustrations/
     - assets/lang/
 
   # An image asset can refer to one or more resolution-specific "variants", see
