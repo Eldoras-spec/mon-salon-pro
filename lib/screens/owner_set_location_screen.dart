@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../constants/map_tiles.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geocoding/geocoding.dart';
@@ -257,11 +258,14 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
                                 ),
                                 children: [
                                   TileLayer(
-                                    urlTemplate:
-                                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                                    urlTemplate: MapTiles.urlTemplate,
+                                    retinaMode:
+                                        RetinaMode.isHighDensity(context),
                                     userAgentPackageName:
                                         'com.blagence.monsalon',
                                   ),
+                                  const SimpleAttributionWidget(
+                                      source: Text(MapTiles.attribution)),
                                   MarkerLayer(markers: [
                                     Marker(
                                       point: LatLng(_latitude!, _longitude!),

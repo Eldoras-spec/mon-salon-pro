@@ -2,9 +2,10 @@ import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue, Timestamp
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../constants/map_tiles.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart'
-    show FlutterMap, MapOptions, InteractionOptions, InteractiveFlag, TileLayer, MarkerLayer, Marker;
+    show FlutterMap, MapOptions, InteractionOptions, InteractiveFlag, TileLayer, MarkerLayer, Marker, RetinaMode, SimpleAttributionWidget;
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
@@ -625,9 +626,11 @@ class _SalonMiniMap extends StatelessWidget {
                   ),
                   children: [
                     TileLayer(
-                      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                      urlTemplate: MapTiles.urlTemplate,
+                      retinaMode: RetinaMode.isHighDensity(context),
                       userAgentPackageName: 'com.blagence.monsalon',
                     ),
+                    const SimpleAttributionWidget(source: Text(MapTiles.attribution)),
                     MarkerLayer(markers: [
                       Marker(
                         point: LatLng(lat!, lng!),
