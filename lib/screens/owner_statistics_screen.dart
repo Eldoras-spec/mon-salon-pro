@@ -23,7 +23,7 @@ class OwnerStatisticsScreen extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final appointmentsAsync = ref.watch(ownerStatisticsAppointmentsProvider);
     final ordersAsync = ref.watch(ownerStatisticsOrdersProvider);
-    final salon = ref.watch(ownerSalonProvider).value;
+    final salon = ref.watch(ownerSalonProvider).valueOrNull;
     final currency = salon?.currency ?? 'MAD';
     final period = ref.watch(statisticsPeriodProvider);
     final range = resolveStatisticsRange(period, salon?.timezone);
@@ -196,7 +196,7 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
     final completed = items.where((a) => a.status == 'completed').toList();
     final cancelled = items.where((a) => a.status == 'cancelled').toList();
     final noShows = items.where((a) => a.status == 'no_show').toList();
-    final salonTz = ref.watch(ownerSalonProvider).value?.timezone;
+    final salonTz = ref.watch(ownerSalonProvider).valueOrNull?.timezone;
     final wallNow = TimezoneHelper.salonWallClockNow(salonTz);
     // Truly upcoming only (past RDV not closed yet are not "to come").
     final upcoming = items
@@ -325,7 +325,7 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
     // not first visit inside the loaded period.
     final thisMonthStart = DateTime.utc(now.year, now.month, 1);
     final newClientsThisMonth =
-        (ref.watch(ownerClientSummariesProvider).value ?? const [])
+        (ref.watch(ownerClientSummariesProvider).valueOrNull ?? const [])
             .where((s) => !s.firstVisit.isBefore(thisMonthStart))
             .toList();
 

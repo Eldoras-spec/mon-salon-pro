@@ -516,7 +516,7 @@ class _ClientDetailSheetState extends ConsumerState<ClientDetailSheet> {
   }
 
   void _openBookNow() {
-    final team = ref.read(ownerTeamProvider).value ?? <TeamMemberModel>[];
+    final team = ref.read(ownerTeamProvider).valueOrNull ?? <TeamMemberModel>[];
     final phone = widget.client.clientPhone;
     final phoneE164 = phone.isNotEmpty
         ? (phone.startsWith('+') ? phone : '+${phone.replaceAll(RegExp(r'\D'), '')}')

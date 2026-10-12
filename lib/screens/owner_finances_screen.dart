@@ -114,8 +114,8 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
     final l = AppLocalizations.of(context);
     final tablet = isTablet(context);
     final salonAsync = ref.watch(ownerSalonProvider);
-    final salonId = salonAsync.value?.id;
-    final currency = salonAsync.value?.currency ?? 'MAD';
+    final salonId = salonAsync.valueOrNull?.id;
+    final currency = salonAsync.valueOrNull?.currency ?? 'MAD';
     final months = _getLocalizedMonths(l);
 
     final header = ScreenTitle(
@@ -150,8 +150,8 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
       final key = (salonId, _selectedYear, _selectedMonth);
       final revenueAsync = ref.watch(_financeRevenueProvider(key));
       final loadingRevenue = revenueAsync.isLoading;
-      final revenue = revenueAsync.value ?? 0.0;
-      final charges = ref.watch(_financeChargesProvider(key)).value ??
+      final revenue = revenueAsync.valueOrNull ?? 0.0;
+      final charges = ref.watch(_financeChargesProvider(key)).valueOrNull ??
           const <ChargeModel>[];
       final totalCharges =
           charges.fold<double>(0, (acc, c) => acc + c.amount);
@@ -331,7 +331,7 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
         salonId: salonId,
         month: _selectedMonth,
         year: _selectedYear,
-        currency: ref.read(ownerSalonProvider).value?.currency ?? 'MAD',
+        currency: ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD',
       ),
     );
   }

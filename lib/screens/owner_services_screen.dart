@@ -96,7 +96,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
       final hasAssignments = _services.any((s) =>
           (s['assignedMembers'] as List?)?.isNotEmpty == true);
       if (hasAssignments) {
-        final teamMembers = ref.read(ownerTeamProvider).value ?? [];
+        final teamMembers = ref.read(ownerTeamProvider).valueOrNull ?? [];
         for (final member in teamMembers) {
           final assignedServices = _services
               .where((s) {
@@ -133,7 +133,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final salonAsync = ref.watch(ownerSalonProvider);
-    final salon = salonAsync.value;
+    final salon = salonAsync.valueOrNull;
 
     if (salon != null) _initFromSalon(salon);
 
@@ -244,7 +244,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
       return true;
     }).toList();
 
-    final team = ref.watch(ownerTeamProvider).value ?? const <TeamMemberModel>[];
+    final team = ref.watch(ownerTeamProvider).valueOrNull ?? const <TeamMemberModel>[];
     final teamByName = {for (final m in team) m.name: m};
 
     return Column(
@@ -405,7 +405,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
 
   void _showServiceDialog(int? index, SalonModel? salon) {
     if (salon == null) return;
-    final teamMembers = ref.read(ownerTeamProvider).value ?? [];
+    final teamMembers = ref.read(ownerTeamProvider).valueOrNull ?? [];
     final serviceMemberMap = _buildServiceMemberMap(teamMembers);
 
     final isNew = index == null;
@@ -625,7 +625,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
   // ── Priority tab ───────────────────────────────────────────────
 
   Widget _buildPriorityTab(AppLocalizations? l, SalonModel salon) {
-    final teamMembers = ref.watch(ownerTeamProvider).value ?? [];
+    final teamMembers = ref.watch(ownerTeamProvider).valueOrNull ?? [];
 
     if (_services.isEmpty) {
       return _empty(Icons.content_cut, l?.tr('services_empty') ?? 'Aucun service');

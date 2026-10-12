@@ -36,7 +36,7 @@ import '../providers/team_providers.dart';
 /// session, so `employeeSessionProvider` alone misses it). Account-level
 /// actions — delete account, PIN, subscription, bot, password — are hidden.
 bool _isStaffSession(WidgetRef ref) =>
-    ref.watch(employeeSessionProvider).value != null ||
+    ref.watch(employeeSessionProvider).valueOrNull != null ||
     ref.watch(activeTeamMemberProvider) != null;
 
 String _hashPin(String pin) {
@@ -276,7 +276,7 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
                       onPickPhoto: staff ? null : () => _pickPhoto(user),
                       staffRole:
                           ref.watch(activeTeamMemberProvider)?.role ??
-                          ref.watch(employeeSessionProvider).value?.role,
+                          ref.watch(employeeSessionProvider).valueOrNull?.role,
                     ),
 
                     const SizedBox(height: 20),
@@ -363,7 +363,7 @@ class _SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     // Live user so the PIN label (définir / changer) follows changes.
-    final live = ref.watch(userStreamProvider).value ?? user;
+    final live = ref.watch(userStreamProvider).valueOrNull ?? user;
     final tablet = isTablet(context);
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -633,7 +633,7 @@ class _OwnerSalonCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final salonAsync = ref.watch(ownerSalonProvider);
-    final salon = salonAsync.value;
+    final salon = salonAsync.valueOrNull;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
@@ -764,7 +764,7 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
       // keeps showing a working WhatsApp without the owner managing two
       // values. user.whatsapp stays the SoT (OTP-verified, used by bot,
       // alerts, etc.) — the social-links copy is a denormalised read.
-      final ownerWhatsapp = ref.read(userStreamProvider).value?.whatsapp ?? '';
+      final ownerWhatsapp = ref.read(userStreamProvider).valueOrNull?.whatsapp ?? '';
       await FirebaseFirestore.instance.collection('salons').doc(salonId).update(
         {
           'socialLinks': {
@@ -806,7 +806,7 @@ class _SocialLinksCardState extends ConsumerState<_SocialLinksCard> {
   @override
   Widget build(BuildContext context) {
     final salonAsync = ref.watch(ownerSalonProvider);
-    final salon = salonAsync.value;
+    final salon = salonAsync.valueOrNull;
     if (salon == null) return const SizedBox.shrink();
 
     _initControllers(salon.socialLinks, salon.country);
@@ -1106,7 +1106,7 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
     final l = AppLocalizations.of(context);
     final locale = ref.watch(localeProvider);
     final staff = _isStaffSession(ref);
-    final codeSession = ref.watch(employeeSessionProvider).value != null;
+    final codeSession = ref.watch(employeeSessionProvider).valueOrNull != null;
     final ownerAccount = widget.user.userType == UserType.owner && !staff;
 
     final salonRows = <Widget>[

@@ -31,13 +31,13 @@ final _db = FirebaseFirestore.instance;
 
 /// List of setup tasks NOT yet done AND not dismissed by the owner.
 final setupTasksProvider = Provider<List<SetupTask>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).value;
+  final salon = ref.watch(ownerSalonProvider).valueOrNull;
   if (salon == null) return [];
 
-  final promos = ref.watch(ownerPromotionsProvider).value ?? [];
-  final products = ref.watch(ownerProductsProvider).value ?? [];
-  final team = ref.watch(ownerTeamProvider).value ?? [];
-  final beforeAfter = ref.watch(ownerBeforeAfterProvider).value ?? [];
+  final promos = ref.watch(ownerPromotionsProvider).valueOrNull ?? [];
+  final products = ref.watch(ownerProductsProvider).valueOrNull ?? [];
+  final team = ref.watch(ownerTeamProvider).valueOrNull ?? [];
+  final beforeAfter = ref.watch(ownerBeforeAfterProvider).valueOrNull ?? [];
 
   final dismissed = salon.dismissedSetupTasks;
   final grr = salon.googleReviewReward;

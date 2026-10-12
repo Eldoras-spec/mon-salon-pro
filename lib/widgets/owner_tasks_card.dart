@@ -103,8 +103,8 @@ class _TaskTile extends ConsumerWidget {
   }
 
   void _navigate(BuildContext context, WidgetRef ref, OwnerTaskType type) {
-    final salon = ref.read(ownerSalonProvider).value;
-    final uid = ref.read(authStateProvider).value?.uid ?? '';
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
+    final uid = ref.read(authStateProvider).valueOrNull?.uid ?? '';
     if (salon == null) return;
 
     switch (type) {

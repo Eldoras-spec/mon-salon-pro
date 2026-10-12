@@ -115,7 +115,7 @@ class _SetupTile extends ConsumerWidget {
       trailing: dismissible
           ? TextButton(
               onPressed: () async {
-                final salon = ref.read(ownerSalonProvider).value;
+                final salon = ref.read(ownerSalonProvider).valueOrNull;
                 if (salon == null) return;
                 await dismissSetupTask(salon.id, task.key);
               },
@@ -135,7 +135,7 @@ class _SetupTile extends ConsumerWidget {
           context,
           MaterialPageRoute(
             builder: (_) => OwnerSetLocationScreen(
-                salon: ref.read(ownerSalonProvider).value),
+                salon: ref.read(ownerSalonProvider).valueOrNull),
           ),
         );
         break;

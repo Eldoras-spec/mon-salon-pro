@@ -121,7 +121,7 @@ class OwnerInventoryTab extends ConsumerWidget {
 
   /// Opens the add-item form (the merged screen's "+" on this tab).
   static void openAdd(BuildContext context, WidgetRef ref) {
-    final salon = ref.read(ownerSalonProvider).value;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
     if (salon == null) return;
     const OwnerInventoryTab()._showAddItemSheet(
       context,

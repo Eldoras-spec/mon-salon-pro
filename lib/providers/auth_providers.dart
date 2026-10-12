@@ -24,7 +24,7 @@ final authStateProvider = StreamProvider<User?>((ref) {
 /// fires its state change before the Firestore user document is written
 /// (e.g., during registration).
 final userModelProvider = FutureProvider<UserModel?>((ref) async {
-  final user = ref.watch(authStateProvider).value;
+  final user = ref.watch(authStateProvider).valueOrNull;
   if (user == null) return null;
 
   // Force fresh ID-token before the first Firestore read — without this,
@@ -68,7 +68,7 @@ final userModelProvider = FutureProvider<UserModel?>((ref) async {
 /// Awaiting `user.getIdToken()` forces the SDK to resolve a fresh token before
 /// the Firestore snapshot subscription opens.
 final userStreamProvider = StreamProvider<UserModel?>((ref) async* {
-  final employee = ref.watch(employeeSessionProvider).value;
+  final employee = ref.watch(employeeSessionProvider).valueOrNull;
   if (employee != null) {
     yield* FirebaseFirestore.instance
         .collection('salons')
@@ -96,7 +96,7 @@ final userStreamProvider = StreamProvider<UserModel?>((ref) async* {
     });
     return;
   }
-  final user = ref.watch(authStateProvider).value;
+  final user = ref.watch(authStateProvider).valueOrNull;
   if (user == null) {
     yield null;
     return;
@@ -107,7 +107,7 @@ final userStreamProvider = StreamProvider<UserModel?>((ref) async* {
 
 /// Provider to check if the current user is a Client.
 final isClientProvider = Provider<bool>((ref) {
-  final userModel = ref.watch(userModelProvider).value;
+  final userModel = ref.watch(userModelProvider).valueOrNull;
   return userModel?.userType == UserType.client;
 });
 

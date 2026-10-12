@@ -112,7 +112,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (_loadingOlder || !_hasMoreHistory) return;
 
     final liveMessages =
-        ref.read(messagesProvider(widget.conversationId)).value ?? [];
+        ref.read(messagesProvider(widget.conversationId)).valueOrNull ?? [];
     final combined = [..._olderMessages, ...liveMessages];
     if (combined.isEmpty) return;
 

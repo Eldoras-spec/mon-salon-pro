@@ -75,8 +75,8 @@ class OwnerTask {
 /// avoid spamming PERMISSION_DENIED in the logs and opening a doomed
 /// Firestore listener.
 final unreadMessagesCountProvider = StreamProvider.autoDispose<int>((ref) {
-  if (ref.watch(employeeSessionProvider).value != null) return Stream.value(0);
-  final salon = ref.watch(ownerSalonProvider).value;
+  if (ref.watch(employeeSessionProvider).valueOrNull != null) return Stream.value(0);
+  final salon = ref.watch(ownerSalonProvider).valueOrNull;
   if (salon == null) return Stream.value(0);
   return MessageService().getOwnerUnreadCount(salon.id);
 });
@@ -86,7 +86,7 @@ final unreadMessagesCountProvider = StreamProvider.autoDispose<int>((ref) {
 /// so surfacing them as a "to confirm" task would mislead. They flip to
 /// confirmed automatically via the Stripe webhook once paid.
 final pendingOrdersCountProvider = Provider<int>((ref) {
-  final orders = ref.watch(ownerOrdersProvider).value ?? [];
+  final orders = ref.watch(ownerOrdersProvider).valueOrNull ?? [];
   return orders.where((o) {
     if (o.status != 'pending') return false;
     if (o.paymentMethod == 'card' && o.paymentStatus != 'paid') return false;
@@ -102,7 +102,7 @@ bool _isConfirmedActive(o) =>
     (o.status == 'pending' && o.paymentStatus == 'paid');
 
 final ordersToDeliverCountProvider = Provider<int>((ref) {
-  final orders = ref.watch(ownerOrdersProvider).value ?? [];
+  final orders = ref.watch(ownerOrdersProvider).valueOrNull ?? [];
   return orders
       .where((o) => _isConfirmedActive(o) && o.deliveryMethod == 'delivery')
       .length;
@@ -112,7 +112,7 @@ final ordersToDeliverCountProvider = Provider<int>((ref) {
 /// Server-side filtered by `createdAt` — rating is filtered client-side
 /// because the dataset is bounded by the 7-day window.
 final badReviewsCountProvider = StreamProvider.autoDispose<int>((ref) {
-  final salon = ref.watch(ownerSalonProvider).value;
+  final salon = ref.watch(ownerSalonProvider).valueOrNull;
   if (salon == null) return Stream.value(0);
   final cutoff = DateTime.now().subtract(const Duration(days: 7));
   return _db
@@ -124,8 +124,8 @@ final badReviewsCountProvider = StreamProvider.autoDispose<int>((ref) {
 ///
 /// Owner-only: `reviewRewards where salonId` rule denies employees.
 final pendingRewardsCountProvider = StreamProvider.autoDispose<int>((ref) {
-  if (ref.watch(employeeSessionProvider).value != null) return Stream.value(0);
-  final salon = ref.watch(ownerSalonProvider).value;
+  if (ref.watch(employeeSessionProvider).valueOrNull != null) return Stream.value(0);
+  final salon = ref.watch(ownerSalonProvider).valueOrNull;
   if (salon == null) return Stream.value(0);
   return _db
       .getPendingReviewRewards(salon.id)
@@ -134,7 +134,7 @@ final pendingRewardsCountProvider = StreamProvider.autoDispose<int>((ref) {
 
 /// Inventory items at or below their low-stock threshold.
 final lowStockCountProvider = Provider<int>((ref) {
-  final inv = ref.watch(ownerInventoryProvider).value ?? [];
+  final inv = ref.watch(ownerInventoryProvider).valueOrNull ?? [];
   return inv.where((i) => i.isLow).length;
 });
 
@@ -154,14 +154,14 @@ final noShowRiskClientsProvider =
     FutureProvider.autoDispose<List<NoShowRiskClient>>((ref) async {
   // 6-month window is enough to read a client's cancellation rate;
   // avoids the lifetime-history scan of `ownerAppointmentsProvider`.
-  final appointments = ref.watch(ownerNoShowWindowAppointmentsProvider).value ?? [];
+  final appointments = ref.watch(ownerNoShowWindowAppointmentsProvider).valueOrNull ?? [];
   if (appointments.isEmpty) return [];
 
   // `appointments[i].dateTime` is wall-clock-UTC of the salon TZ, so
   // "today" must be the salon's wall-clock-UTC midnight — not the
   // device's. A device in UTC reading a Casa salon would otherwise see
   // "today" shift by 1h and mis-bucket boundary RDVs.
-  final salonTz = ref.watch(ownerSalonProvider).value?.timezone;
+  final salonTz = ref.watch(ownerSalonProvider).valueOrNull?.timezone;
   final todayStart = TimezoneHelper.salonWallClockTodayStart(salonTz);
   final todayEnd = todayStart.add(const Duration(days: 1));
 
@@ -266,11 +266,11 @@ class AgendaRiskInfo {
 /// window is widened from "today" to "today + 7 days".
 final agendaRiskClientsProvider =
     FutureProvider.autoDispose<Map<String, AgendaRiskInfo>>((ref) async {
-  final appointments = ref.watch(ownerNoShowWindowAppointmentsProvider).value ?? [];
+  final appointments = ref.watch(ownerNoShowWindowAppointmentsProvider).valueOrNull ?? [];
   if (appointments.isEmpty) return {};
 
   // Salon-TZ wall-clock midnight — see noShowRiskClientsProvider for why.
-  final salonTz = ref.watch(ownerSalonProvider).value?.timezone;
+  final salonTz = ref.watch(ownerSalonProvider).valueOrNull?.timezone;
   final todayStart = TimezoneHelper.salonWallClockTodayStart(salonTz);
   final windowEnd = todayStart.add(const Duration(days: 8));
 
@@ -337,12 +337,12 @@ final agendaRiskClientsProvider =
 
 /// Combined list of non-empty tasks, ordered by priority.
 final ownerTasksProvider = Provider<List<OwnerTask>>((ref) {
-  final unread = ref.watch(unreadMessagesCountProvider).value ?? 0;
+  final unread = ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0;
   final orders = ref.watch(pendingOrdersCountProvider);
   final toDeliver = ref.watch(ordersToDeliverCountProvider);
   final noShowRisks = ref.watch(noShowRiskCountProvider);
-  final badReviews = ref.watch(badReviewsCountProvider).value ?? 0;
-  final rewards = ref.watch(pendingRewardsCountProvider).value ?? 0;
+  final badReviews = ref.watch(badReviewsCountProvider).valueOrNull ?? 0;
+  final rewards = ref.watch(pendingRewardsCountProvider).valueOrNull ?? 0;
   final lowStock = ref.watch(lowStockCountProvider);
 
   final tasks = <OwnerTask>[

@@ -222,7 +222,7 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
   }
 
   void _openAdd([String type = 'percent']) {
-    final salon = ref.read(ownerSalonProvider).value;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
     if (salon != null) {
       _showAddPromoSheet(
         context,
@@ -316,7 +316,7 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
         final aiPromos = visible.where((p) => p.isAiGenerated).toList();
         final manualPromos = visible.where((p) => !p.isAiGenerated).toList();
         final hiddenCount = promos.length - visible.length;
-        final slug = salonAsync.value?.slug;
+        final slug = salonAsync.valueOrNull?.slug;
 
         final types = [
           (
@@ -452,7 +452,7 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
               // children of the master toggle in the user mental model,
               // not an independent feature.
               if (aiPromos.isNotEmpty &&
-                  salonAsync.value?.aiPromosEnabled == true) ...[
+                  salonAsync.valueOrNull?.aiPromosEnabled == true) ...[
                 _PromoGroupSection(
                   icon: Icons.auto_awesome_rounded,
                   iconBg: AppColors.greenDark,
@@ -557,7 +557,7 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
         initialType: initialType,
         services: services,
         slug: slug,
-        existingCodes: (ref.read(ownerPromotionsProvider).value ?? const [])
+        existingCodes: (ref.read(ownerPromotionsProvider).valueOrNull ?? const [])
             .map((p) => (p.promoCode ?? '').toUpperCase())
             .where((c) => c.isNotEmpty)
             .toSet(),

@@ -180,9 +180,9 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
                   ? () => _showAddMemberSheet(
                       context,
                       ref,
-                      salonAsync.value,
-                      salonAsync.value?.services ?? [],
-                      teamAsync.value!.length,
+                      salonAsync.valueOrNull,
+                      salonAsync.valueOrNull?.services ?? [],
+                      teamAsync.valueOrNull!.length,
                     )
                   : null,
             ),
@@ -208,7 +208,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
         // "Available today" = active and not off today (recurring weekday
         // or specific date), evaluated on the salon's wall-clock date.
         final now = TimezoneHelper.salonWallClockNow(
-          salonAsync.value?.timezone,
+          salonAsync.valueOrNull?.timezone,
         );
         final today = DateTime.utc(now.year, now.month, now.day);
         final availableToday = members
@@ -258,26 +258,26 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
             // Toggle + Team/Service list
             _TeamServiceToggle(
               members: members,
-              salon: salonAsync.value,
+              salon: salonAsync.valueOrNull,
               isGerant: isGerant,
               showByService: _showByService,
               onToggle: (v) => setState(() => _showByService = v),
               onAddMember: () => _showAddMemberSheet(
                 context,
                 ref,
-                salonAsync.value,
-                salonAsync.value?.services ?? [],
+                salonAsync.valueOrNull,
+                salonAsync.valueOrNull?.services ?? [],
                 members.length,
               ),
               onEditMember: (m) => _showEditMemberSheet(
                 context,
                 ref,
                 m,
-                salonAsync.value?.id,
-                salonAsync.value?.services ?? [],
+                salonAsync.valueOrNull?.id,
+                salonAsync.valueOrNull?.services ?? [],
               ),
               onDeleteMember: (m) =>
-                  _confirmDelete(context, ref, m, salonAsync.value?.id),
+                  _confirmDelete(context, ref, m, salonAsync.valueOrNull?.id),
             ),
             const SizedBox(height: 8),
           ],
@@ -406,7 +406,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
       }
       return;
     }
-    final allMembers = ref.read(ownerTeamProvider).value ?? [];
+    final allMembers = ref.read(ownerTeamProvider).valueOrNull ?? [];
     final otherMembers = allMembers
         .where((m) => m.id != member.id && m.isActive)
         .toList();
@@ -643,7 +643,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
 
     try {
       // Salon services (needed to read memberPriority per service)
-      final salon = ref.read(ownerSalonProvider).value;
+      final salon = ref.read(ownerSalonProvider).valueOrNull;
       final services = salon?.services ?? const <Map<String, dynamic>>[];
 
       // All upcoming RDV for the salon, minus the ones being reassigned.

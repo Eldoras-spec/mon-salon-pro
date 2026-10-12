@@ -226,7 +226,7 @@ class _OwnerBoutiqueScreenState extends ConsumerState<OwnerBoutiqueScreen>
   }
 
   void _showProductForm(BuildContext context, {ProductModel? product}) {
-    final salon = ref.read(ownerSalonProvider).value;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
     if (salon == null) return;
     _openProductForm(
       context,
@@ -395,7 +395,7 @@ class _ProductCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
-    final currency = ref.read(ownerSalonProvider).value?.currency ?? 'MAD';
+    final currency = ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD';
     final out = product.stock <= 0;
     final (stockBg, stockFg) = out
         ? (AppColors.redBg, AppColors.redFg)
@@ -566,7 +566,7 @@ class _ProductCard extends ConsumerWidget {
         _openProductForm(
           context,
           salonId: product.salonId,
-          currency: ref.read(ownerSalonProvider).value?.currency ?? 'MAD',
+          currency: ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD',
           product: product,
         );
         break;
@@ -1539,7 +1539,7 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
                   ? orders
                   : orders.where(_matchesSearch).toList();
               final currency =
-                  ref.read(ownerSalonProvider).value?.currency ?? 'MAD';
+                  ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD';
 
               if (filtered.isEmpty) {
                 return ListView(

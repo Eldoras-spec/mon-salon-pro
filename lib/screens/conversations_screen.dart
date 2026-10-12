@@ -69,7 +69,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
         ? ref.watch(clientConversationsProvider(widget.currentUserId))
         : ref.watch(ownerConversationsProvider(widget.salonId!));
 
-    final List<ConversationModel> convs = convosAsync.value ?? const [];
+    final List<ConversationModel> convs = convosAsync.valueOrNull ?? const [];
 
     final Widget content = convosAsync.when(
       loading: () => const Padding(

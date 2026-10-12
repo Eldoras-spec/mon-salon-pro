@@ -155,7 +155,7 @@ class OwnerBotSettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final salonAsync = ref.watch(ownerSalonProvider);
-    final isBiz = salonAsync.value?.isBusiness == true;
+    final isBiz = salonAsync.valueOrNull?.isBusiness == true;
 
     final title = ScreenTitle(
       l?.tr('zayna_screen_title') ?? 'Assistante Zayna',

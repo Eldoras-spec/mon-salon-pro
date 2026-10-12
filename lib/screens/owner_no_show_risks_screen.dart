@@ -22,7 +22,7 @@ class OwnerNoShowRisksScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final clientsAsync = ref.watch(noShowRiskClientsProvider);
-    final count = clientsAsync.value?.length;
+    final count = clientsAsync.valueOrNull?.length;
 
     final title = ScreenTitle(
       l?.tr('noshow_title') ?? 'RDV à risque',
@@ -112,10 +112,10 @@ class _EnableDepositBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Card-payment settings are owner-only: never promote them to a gérant.
     if (ref.watch(activeTeamMemberProvider) != null ||
-        ref.watch(employeeSessionProvider).value != null) {
+        ref.watch(employeeSessionProvider).valueOrNull != null) {
       return const SizedBox.shrink();
     }
-    final salon = ref.watch(ownerSalonProvider).value;
+    final salon = ref.watch(ownerSalonProvider).valueOrNull;
     if (salon == null) return const SizedBox.shrink();
     // Already configured → nothing to promote.
     if (salon.noShowDepositRate > 0) return const SizedBox.shrink();

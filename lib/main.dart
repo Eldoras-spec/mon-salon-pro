@@ -259,7 +259,7 @@ class _MonSalonProAppState extends ConsumerState<MonSalonProApp> {
               ),
             );
           }
-          final employeeSession = employeeAsync.value;
+          final employeeSession = employeeAsync.valueOrNull;
           if (employeeSession != null) {
             return _EmployeeHome(session: employeeSession);
           }
@@ -295,7 +295,7 @@ class _MonSalonProAppState extends ConsumerState<MonSalonProApp> {
                 // immediately so the user lands cleanly on the login screen
                 // instead of staring at "Profil introuvable" for 3 more secs.
                 Future.microtask(() {
-                  if (ref.read(authStateProvider).value != null) {
+                  if (ref.read(authStateProvider).valueOrNull != null) {
                     signOutAll(ref);
                   }
                 });

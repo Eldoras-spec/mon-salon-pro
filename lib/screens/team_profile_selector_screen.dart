@@ -44,10 +44,10 @@ class TeamProfileSelectorScreen extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final teamAsync = ref.watch(ownerTeamProvider);
     // Watch the live stream so pinHash updates in real-time
-    final liveUser = ref.watch(userStreamProvider).value ?? userModel;
+    final liveUser = ref.watch(userStreamProvider).valueOrNull ?? userModel;
     final hasPinSet = liveUser.pinHash != null;
     // Already loaded by ownerTeamProvider (which depends on it): no extra read.
-    final salon = ref.watch(ownerSalonProvider).value;
+    final salon = ref.watch(ownerSalonProvider).valueOrNull;
 
     final tiles = <Widget>[
       // Owner tile — PIN requis si défini
@@ -59,7 +59,7 @@ class TeamProfileSelectorScreen extends ConsumerWidget {
         },
       ),
       // Team member tiles
-      ...?teamAsync.value?.map((m) => _MemberTile(member: m)),
+      ...?teamAsync.valueOrNull?.map((m) => _MemberTile(member: m)),
     ];
 
     return Scaffold(

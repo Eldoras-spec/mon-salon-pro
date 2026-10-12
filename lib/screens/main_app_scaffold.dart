@@ -90,8 +90,8 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   /// rules (screens rendered empty / PERMISSION_DENIED), so they're hidden.
   List<_NavEntry> _secondaryEntries(bool isGerant) {
     final l = AppLocalizations.of(context);
-    final isCodeSession = ref.read(employeeSessionProvider).value != null;
-    final currency = ref.read(ownerSalonProvider).value?.currency ?? 'MAD';
+    final isCodeSession = ref.read(employeeSessionProvider).valueOrNull != null;
+    final currency = ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD';
     final uid = widget.userModel.id;
     return [
       _NavEntry(
@@ -276,9 +276,9 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   }
 
   void _openNewAppointment(NavigatorState navigator) {
-    final salon = ref.read(ownerSalonProvider).value;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
     if (salon == null) return;
-    final team = ref.read(ownerTeamProvider).value ?? [];
+    final team = ref.read(ownerTeamProvider).valueOrNull ?? [];
     showOwnerAddAppointmentSheet(
       navigator.context,
       salon: salon,
@@ -290,7 +290,7 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   /// Avatar tap = profile switcher (shared device). A code-logged
   /// employee has no other profile.
   VoidCallback? _switchProfileAction() {
-    if (ref.watch(employeeSessionProvider).value != null) return null;
+    if (ref.watch(employeeSessionProvider).valueOrNull != null) return null;
     return () {
       ref.read(activeTeamMemberProvider.notifier).state = null;
       ref.read(profileSelectedProvider.notifier).state = false;
@@ -312,7 +312,7 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
         : activeMember.role == 'gerant'
         ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
         : (l?.tr('team_role_member') ?? 'Employé(e)');
-    final unread = ref.watch(unreadNotificationsCountProvider).value ?? 0;
+    final unread = ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
     final switchProfile = _switchProfileAction();
     const sideBorder = BorderSide(color: Color(0xFFECE7DE));
 
@@ -337,18 +337,9 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
                       children: [
                         Row(
                           children: [
-                            Container(
-                              width: 38,
-                              height: 38,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: AppColors.greenDark,
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: Text(
-                                'M',
-                                style: AppText.display(17, c: AppColors.cream),
-                              ),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.asset('assets/icone.png', width: 38, height: 38),
                             ),
                             const SizedBox(width: 10),
                             Text('Mon Salon', style: AppText.display(19)),

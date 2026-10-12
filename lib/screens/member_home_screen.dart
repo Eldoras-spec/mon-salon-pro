@@ -103,7 +103,7 @@ class _MemberHomeScreenState extends ConsumerState<MemberHomeScreen>
 
     // Hide the profile switcher when the user is logged in via an
     // employee code — they have no other profile to switch to.
-    final canSwitchProfile = ref.watch(employeeSessionProvider).value == null;
+    final canSwitchProfile = ref.watch(employeeSessionProvider).valueOrNull == null;
 
     final header = _MemberHeader(
       member: member,
@@ -631,8 +631,8 @@ class _MemberAppointmentCardState extends ConsumerState<_MemberAppointmentCard> 
                   chevron: true,
                   onTap: () async {
                     Navigator.pop(sheetCtx);
-                    final salon = ref.read(ownerSalonProvider).value;
-                    final members = ref.read(ownerTeamProvider).value ?? [];
+                    final salon = ref.read(ownerSalonProvider).valueOrNull;
+                    final members = ref.read(ownerTeamProvider).valueOrNull ?? [];
                     if (salon == null) return;
                     await showRescheduleAppointmentSheet(
                       context: context,
@@ -903,7 +903,7 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final tz = ref.read(ownerSalonProvider).value?.timezone;
+      final tz = ref.read(ownerSalonProvider).valueOrNull?.timezone;
       if (tz == null) return;
       final tzNow = TimezoneHelper.salonWallClockNow(tz);
       if (tzNow.year != _focusedMonth.year || tzNow.month != _focusedMonth.month) {
@@ -920,7 +920,7 @@ class _UnavailabilityTabState extends ConsumerState<UnavailabilityTab>
   /// wall-clock-UTC appointment.dateTime. Falls back to device TZ only
   /// when the salon document hasn't loaded yet (very brief startup).
   DateTime _salonNow() {
-    final tz = ref.read(ownerSalonProvider).value?.timezone;
+    final tz = ref.read(ownerSalonProvider).valueOrNull?.timezone;
     return tz == null ? DateTime.now() : TimezoneHelper.salonWallClockNow(tz);
   }
 

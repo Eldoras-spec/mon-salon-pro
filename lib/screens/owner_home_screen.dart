@@ -116,8 +116,8 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 activeMember?.name ??
                 user?.fullName ??
                 (l?.tr('home_owner') ?? 'Propriétaire');
-            final salon = salonAsync.value;
-            final appointments = appointmentsAsync.value ?? [];
+            final salon = salonAsync.valueOrNull;
+            final appointments = appointmentsAsync.valueOrNull ?? [];
             // Owner-only blocks (gérants don't see them).
             final isOwner = activeMember?.role != 'gerant';
             final currency = salon?.currency ?? 'MAD';
@@ -239,7 +239,7 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                     ownerCurrentMonthRevenueProvider,
                   );
                   return _RevenueCard(
-                    monthlyRevenue: revenueAsync.value ?? 0,
+                    monthlyRevenue: revenueAsync.valueOrNull ?? 0,
                     salon: salon,
                     loading: revenueAsync.isLoading,
                   );
@@ -249,7 +249,7 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
               _RevenueByEmployeeCard(
                 key: _byEmployeeKey,
                 salon: salon,
-                homeAppointments: appointmentsAsync.value ?? const [],
+                homeAppointments: appointmentsAsync.valueOrNull ?? const [],
                 currency: currency,
               ),
               // Weekly chart
@@ -328,7 +328,7 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                                 icon: Icons.check_rounded,
                                 value: countAsync.isLoading
                                     ? '…'
-                                    : '${countAsync.value ?? 0}',
+                                    : '${countAsync.valueOrNull ?? 0}',
                                 label:
                                     l?.tr('home_completed_month') ??
                                     'Terminés ce mois',
@@ -362,7 +362,7 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                     Consumer(
                       builder: (context, ref, _) {
                         final team =
-                            ref.watch(ownerTeamProvider).value ??
+                            ref.watch(ownerTeamProvider).valueOrNull ??
                             const <TeamMemberModel>[];
                         final now = DateTime.now();
                         final graceEnd = salon.freeCapGraceEndsAt;
@@ -433,7 +433,7 @@ class _HomeHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final tablet = isTablet(context);
-    final codeSession = ref.watch(employeeSessionProvider).value != null;
+    final codeSession = ref.watch(employeeSessionProvider).valueOrNull != null;
     final rawDate = DateFormat(
       "EEEE d MMMM yyyy",
       Localizations.localeOf(context).languageCode,
@@ -463,7 +463,7 @@ class _HomeHeader extends ConsumerWidget {
               // Notifications bell with unread badge
               RoundIconButton(
                 icon: Icons.notifications_none_rounded,
-                badge: ref.watch(unreadNotificationsCountProvider).value ?? 0,
+                badge: ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0,
                 onTap: () {
                   Navigator.push(
                     context,
@@ -478,14 +478,14 @@ class _HomeHeader extends ConsumerWidget {
                 const SizedBox(width: 8),
                 RoundIconButton(
                   icon: Icons.chat_bubble_outline_rounded,
-                  badge: ref.watch(unreadMessagesCountProvider).value ?? 0,
+                  badge: ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0,
                   onTap: () {
                     // ConversationsScreen needs the salon id
                     // (it force-unwraps it): ignore taps until
                     // the salon is loaded instead of crashing.
                     final s = salon;
                     if (s == null) return;
-                    final uid = ref.read(authStateProvider).value?.uid ?? '';
+                    final uid = ref.read(authStateProvider).valueOrNull?.uid ?? '';
                     Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -740,13 +740,13 @@ class _RevenueByEmployeeCardState
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final team = ref.watch(ownerTeamProvider).value ?? const [];
+    final team = ref.watch(ownerTeamProvider).valueOrNull ?? const [];
 
     // Pick the right source stream based on selected period. Today + Week
     // fit in the existing ±7d home stream (no extra reads). Month needs
     // the dedicated calendar-month stream.
     final List<AppointmentModel> source = _period == _RevenuePeriod.month
-        ? (ref.watch(ownerCurrentMonthAppointmentsProvider).value ?? const [])
+        ? (ref.watch(ownerCurrentMonthAppointmentsProvider).valueOrNull ?? const [])
         : widget.homeAppointments;
 
     // Salon-TZ wall-clock "now" so period bounds match the

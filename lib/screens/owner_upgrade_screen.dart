@@ -107,7 +107,7 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
     final pkg = _package;
     if (pkg == null) return;
     final l = AppLocalizations.of(context);
-    final salon = ref.read(ownerSalonProvider).value;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
     const planRank = {
       PlanConfig.planFree: 0,
       PlanConfig.planEssentiel: 1,
@@ -323,7 +323,7 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final salon = ref.watch(ownerSalonProvider).value;
+    final salon = ref.watch(ownerSalonProvider).valueOrNull;
     final isBusinessTarget = widget.targetPlan == PlanConfig.planBusiness;
     final planLabel = isBusinessTarget
         ? (l?.tr('plan.business') ?? 'Business')

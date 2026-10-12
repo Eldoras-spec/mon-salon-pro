@@ -89,7 +89,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   // the edges). Defaults 8–22 when hours are unknown.
   int get _startHour {
     var h = 8;
-    final hours = ref.read(ownerSalonProvider).value?.workingHours;
+    final hours = ref.read(ownerSalonProvider).valueOrNull?.workingHours;
     if (hours != null) {
       final opens = hours.values
           .whereType<Map>()
@@ -106,7 +106,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
 
   int get _endHour {
     var h = 22;
-    final hours = ref.read(ownerSalonProvider).value?.workingHours;
+    final hours = ref.read(ownerSalonProvider).valueOrNull?.workingHours;
     if (hours != null) {
       final closes = hours.values
           .whereType<Map>()
@@ -129,7 +129,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
 
   // Salon wall-clock now (appointment.dateTime is wall-clock-UTC).
   DateTime get _salonNow => TimezoneHelper.salonWallClockNow(
-      ref.read(ownerSalonProvider).value?.timezone);
+      ref.read(ownerSalonProvider).valueOrNull?.timezone);
   static const double _pixelsPerMinute = 2.5;
   static const double _timeColumnWidth = 48.0;
   static const double _memberColumnWidth = 120.0;

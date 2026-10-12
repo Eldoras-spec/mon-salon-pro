@@ -123,8 +123,8 @@ class _OwnerAppointmentsScreenState
   }
 
   void _showAddAppointmentSheet(BuildContext context) {
-    final salon = ref.read(ownerSalonProvider).value;
-    final team = ref.read(ownerTeamProvider).value ?? [];
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
+    final team = ref.read(ownerTeamProvider).valueOrNull ?? [];
     if (salon == null) return;
     showOwnerAddAppointmentSheet(
       context,
@@ -143,7 +143,7 @@ class _OwnerAppointmentsScreenState
   }
 
   void _openAgenda() {
-    final salon = ref.read(ownerSalonProvider).value;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
     if (salon == null) return;
     Navigator.push(
       context,
@@ -158,7 +158,7 @@ class _OwnerAppointmentsScreenState
     // appointment.dateTime is wall-clock-UTC: compare with the salon's
     // wall-clock now, not DateTime.now() (off by the salon's UTC offset).
     final now = TimezoneHelper.salonWallClockNow(
-        ref.read(ownerSalonProvider).value?.timezone);
+        ref.read(ownerSalonProvider).valueOrNull?.timezone);
     var result = switch (_selected) {
       _Filter.all => all,
       // Soonest first: the next appointment must be on top, not buried
@@ -337,7 +337,7 @@ class _OwnerAppointmentsScreenState
 
   Widget _detailPanel(
       AsyncValue<List<AppointmentModel>> appointmentsAsync, AppLocalizations? l) {
-    final all = appointmentsAsync.value ?? const <AppointmentModel>[];
+    final all = appointmentsAsync.valueOrNull ?? const <AppointmentModel>[];
     // Looked up in the full range (not the filtered list) so the fiche
     // stays open after a status change moves the RDV to another filter.
     final selected =
@@ -527,7 +527,7 @@ class _MemberDropdown extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
-    final team = ref.watch(ownerTeamProvider).value ?? [];
+    final team = ref.watch(ownerTeamProvider).valueOrNull ?? [];
     final allLabel = l?.tr('appointments_members_all') ?? 'Tous les employés';
 
     return _DropdownShell(
@@ -665,7 +665,7 @@ class _AppointmentTileState extends ConsumerState<OwnerAppointmentTile>
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final a = widget.appointment;
-    final salon = ref.read(ownerSalonProvider).value;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
     final currency = salon?.currency ?? 'MAD';
     final name = displayName(context, a);
 
@@ -896,7 +896,7 @@ class _ApptActions {
   /// bookings: assigning them bypassed the cap and hid the RDV from the
   /// agenda, which only shows active members.
   List<TeamMemberModel> _activeMembers() =>
-      (ref.read(ownerTeamProvider).value ?? [])
+      (ref.read(ownerTeamProvider).valueOrNull ?? [])
           .where((m) => m.isActive)
           .toList();
 
@@ -943,7 +943,7 @@ class _ApptActions {
   }
 
   Future<void> reschedule() async {
-    final salon = ref.read(ownerSalonProvider).value;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
     if (salon == null) return;
     final ok = await showRescheduleAppointmentSheet(
       context: context,
@@ -1075,7 +1075,7 @@ class _AppointmentDetailState extends ConsumerState<_AppointmentDetail>
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final a = widget.appointment;
-    final salon = ref.watch(ownerSalonProvider).value;
+    final salon = ref.watch(ownerSalonProvider).valueOrNull;
     final currency = salon?.currency ?? 'MAD';
     final lang = Localizations.localeOf(context).languageCode;
     final name = displayName(context, a);
@@ -1093,7 +1093,7 @@ class _AppointmentDetailState extends ConsumerState<_AppointmentDetail>
 
     TeamMemberModel? member;
     if (a.assignedMemberId != null) {
-      for (final m in ref.watch(ownerTeamProvider).value ?? const <TeamMemberModel>[]) {
+      for (final m in ref.watch(ownerTeamProvider).valueOrNull ?? const <TeamMemberModel>[]) {
         if (m.id == a.assignedMemberId) member = m;
       }
     }

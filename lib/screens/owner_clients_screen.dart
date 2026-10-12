@@ -42,9 +42,9 @@ class OwnerClientsScreen extends ConsumerWidget {
           error: (e, _) => Center(child: Text('${l?.tr('common_error_short') ?? 'Erreur'} : $e')),
           data: (summaries) => _ClientsBody(
             summaries: summaries,
-            salon: salonAsync.value,
-            salonId: salonAsync.value?.id ?? '',
-            currency: salonAsync.value?.currency ?? 'MAD',
+            salon: salonAsync.valueOrNull,
+            salonId: salonAsync.valueOrNull?.id ?? '',
+            currency: salonAsync.valueOrNull?.currency ?? 'MAD',
           ),
         ),
       ),
@@ -438,7 +438,7 @@ class _ClientCard extends StatelessWidget {
             onSelect!();
             return;
           }
-          final salon = ref.read(ownerSalonProvider).value;
+          final salon = ref.read(ownerSalonProvider).valueOrNull;
           if (salon == null) return;
           showClientDetailSheet(context, client: client, salon: salon);
         },
