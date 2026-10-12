@@ -19,7 +19,6 @@ import 'notifications_screen.dart';
 import 'owner_appointments_screen.dart';
 import 'owner_finances_screen.dart';
 import 'owner_home_screen.dart';
-import 'owner_inventory_screen.dart';
 import 'owner_promotions_screen.dart';
 import 'owner_boutique_screen.dart';
 import 'owner_salon_screen.dart';
@@ -101,10 +100,6 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
             () => ConversationsScreen(currentUserId: uid, isClient: false, salonId: uid),
             sub: l?.tr('menu_messages_desc') ?? 'Conversations avec les clients',
             bg: AppColors.blueBg, fg: AppColors.blueFg),
-      if (!isCodeSession)
-        _NavEntry('stock', Icons.inventory_2_outlined, l?.tr('menu_inventory') ?? 'Stock & Produits',
-            () => const OwnerInventoryScreen(),
-            sub: l?.tr('menu_inventory_desc') ?? 'Gérez vos produits et consommables'),
       _NavEntry('finances', Icons.payments_outlined, l?.tr('menu_finances') ?? 'Finances',
           () => const OwnerFinancesScreen(),
           sub: l?.tr('menu_finances_desc') ?? 'Charges, revenus et bénéfice net',
@@ -116,9 +111,9 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
           sub: l?.tr('menu_promotions_desc') ?? 'Réductions, codes promo et offres spéciales',
           bg: AppColors.orangeBg, fg: AppColors.orangeFg),
       if (!isCodeSession)
-        _NavEntry('boutique', Icons.shopping_bag_outlined, l?.tr('menu_boutique') ?? 'Boutique',
+        _NavEntry('products', Icons.inventory_2_outlined, l?.tr('inventory_title') ?? 'Stock & Produits',
             () => const OwnerBoutiqueScreen(),
-            sub: l?.tr('menu_boutique_desc') ?? 'Produits, commandes et livraisons',
+            sub: l?.tr('products_menu_desc') ?? 'Vente, consommables et commandes',
             bg: AppColors.goldBg, fg: AppColors.goldFg),
       if (!isGerant)
         _NavEntry('team', Icons.groups_outlined, l?.tr('menu_team') ?? 'Mon Équipe',
@@ -169,8 +164,7 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
       s('messages', l?.tr('menu_messages') ?? 'Messages'),
       s('finances', l?.tr('menu_finances') ?? 'Finances'),
       s('promos', l?.tr('menu_promotions') ?? 'Promotions'),
-      s('boutique', l?.tr('menu_boutique') ?? 'Boutique'),
-      s('stock', l?.tr('menu_stock') ?? 'Stock'),
+      s('products', l?.tr('inventory_title') ?? 'Stock & Produits'),
       s('team', l?.tr('menu_team') ?? 'Équipe'),
       if (isGerant)
         _NavEntry('indispo', Icons.event_busy_outlined, l?.tr('nav_unavailability') ?? 'Indisponibilités',

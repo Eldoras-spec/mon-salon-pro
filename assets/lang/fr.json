@@ -1802,5 +1802,9 @@
   "onb_member_name_hint": "Ex : Sophie Martin",
   "onb_services_required": "Veuillez ajouter au moins un service",
   "onb_service_unassigned": "Le service \"{name}\" doit être assigné à au moins un employé",
-  "onb_save_error": "Erreur lors de la sauvegarde : {error}"
+  "onb_save_error": "Erreur lors de la sauvegarde : {error}",
+  "products_tab_sales": "Vente",
+  "products_tab_supplies": "Consommables",
+  "products_menu_desc": "Vente, consommables et commandes",
+  "terms_last_updated": "Dernière mise à jour : 12 octobre 2026"
 }

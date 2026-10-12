@@ -1802,5 +1802,9 @@
   "onb_member_name_hint": "Ej.: Sofía Martín",
   "onb_services_required": "Añade al menos un servicio",
   "onb_service_unassigned": "El servicio \"{name}\" debe asignarse al menos a un empleado",
-  "onb_save_error": "Error al guardar: {error}"
+  "onb_save_error": "Error al guardar: {error}",
+  "products_tab_sales": "Venta",
+  "products_tab_supplies": "Consumibles",
+  "products_menu_desc": "Venta, consumibles y pedidos",
+  "terms_last_updated": "Última actualización: 12 de octubre de 2026"
 }

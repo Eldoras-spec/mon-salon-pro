@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/inventory_model.dart';
-import '../models/product_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
 import '../services/database_service.dart';
@@ -11,7 +10,6 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
-import 'main_app_scaffold.dart';
 import 'owner_boutique_screen.dart';
 import '../utils/currency_helper.dart';
 
@@ -96,56 +94,42 @@ class _BusyButton extends StatelessWidget {
       );
 }
 
-class OwnerInventoryScreen extends ConsumerWidget {
+/// Former standalone "Stock" screen: consumables now live in the
+/// "Consommables" tab of the merged Stock & Produits screen. Kept so every
+/// existing entry point (tasks card, notifications) lands on that tab.
+class OwnerInventoryScreen extends StatelessWidget {
   const OwnerInventoryScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      const OwnerBoutiqueScreen(initialTab: OwnerBoutiqueScreen.tabSupplies);
+}
+
+/// Consumables inventory, embedded as a tab of [OwnerBoutiqueScreen].
+class OwnerInventoryTab extends ConsumerWidget {
+  const OwnerInventoryTab({super.key});
+
+  /// Opens the add-item form (the merged screen's "+" on this tab).
+  static void openAdd(BuildContext context, WidgetRef ref) {
+    final salon = ref.read(ownerSalonProvider).value;
+    if (salon == null) return;
+    const OwnerInventoryTab()._showAddItemSheet(context, salon.id, salon.currency);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
-    final salonAsync = ref.watch(ownerSalonProvider);
     final inventoryAsync = ref.watch(ownerInventoryProvider);
     final tablet = isTablet(context);
     final hp = tablet ? 28.0 : 20.0;
-    // Embedded in the tablet sidebar shell → no back button. Pushed as a
-    // route (phone "+" sheet, dashboard tasks, notifications) → back.
-    final inShell =
-        context.findAncestorWidgetOfExactType<MainAppScaffold>() != null;
 
-    void openAdd() {
-      final salonId = salonAsync.value?.id;
-      if (salonId != null) {
-        _showAddItemSheet(context, salonId, salonAsync.value?.currency ?? 'MAD');
-      }
-    }
+    void openAdd() => OwnerInventoryTab.openAdd(context, ref);
 
-    return Scaffold(
-      backgroundColor: AppColors.cream,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(hp, tablet ? 24 : 12, hp, 32),
-          child: MaxWidth(
-            width: 1100,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ScreenTitle(
-                  l?.tr('inventory_title') ?? 'Stock & Produits',
-                  onBack: inShell ? null : () => Navigator.maybePop(context),
-                  actions: [
-                    Tooltip(
-                      message: l?.tr('inventory_add_product') ??
-                          'Ajouter un produit',
-                      child: RoundIconButton(
-                        icon: Icons.add_rounded,
-                        bg: AppColors.green,
-                        fg: Colors.white,
-                        onTap: openAdd,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                inventoryAsync.when(
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(hp, 8, hp, 32),
+      child: MaxWidth(
+        width: 1100,
+        child: inventoryAsync.when(
                   loading: () => const Padding(
                     padding: EdgeInsets.symmetric(vertical: 60),
                     child: Center(child: CircularProgressIndicator()),
@@ -192,11 +176,6 @@ class OwnerInventoryScreen extends ConsumerWidget {
                             ],
                           );
 
-                    // Two columns on tablet when the shop has products.
-                    final hasProducts =
-                        ref.watch(ownerProductsProvider).value?.isNotEmpty ??
-                            false;
-
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -225,29 +204,11 @@ class OwnerInventoryScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 22),
-                        if (tablet && hasProducts)
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(child: inventorySection),
-                              const SizedBox(width: 20),
-                              Expanded(child: _BoutiqueStockSection()),
-                            ],
-                          )
-                        else ...[
-                          inventorySection,
-                          const SizedBox(height: 24),
-                          // Boutique products section
-                          _BoutiqueStockSection(),
-                        ],
+                        inventorySection,
                       ],
                     );
                   },
                 ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -706,86 +667,3 @@ class _DropdownField<T> extends StatelessWidget {
 
 // ─── Boutique Products in Stock View ─────────────────────────────────────────
 
-class _BoutiqueStockSection extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = AppLocalizations.of(context);
-    final productsAsync = ref.watch(ownerProductsProvider);
-
-    return productsAsync.when(
-      loading: () => const SizedBox.shrink(),
-      error: (_, _) => const SizedBox.shrink(),
-      data: (products) {
-        if (products.isEmpty) return const SizedBox.shrink();
-
-        final lowStock = products.where((p) => p.isLowStock).toList();
-        final currency = ref.watch(ownerSalonProvider).value?.currency ?? 'MAD';
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SectionLabel(
-              l?.tr('inventory_boutique_products') ?? 'Produits Boutique',
-              count: products.length,
-              trailing: LinkText(
-                l?.tr('inventory_see_all') ?? 'Voir tout',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const OwnerBoutiqueScreen()),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (lowStock.isNotEmpty) ...[
-              InfoBox(
-                icon: Icons.warning_amber_rounded,
-                bg: AppColors.orangeBg,
-                fg: AppColors.orangeFg,
-                text: (l?.tr('inventory_boutique_low_stock_count') ??
-                        '{count} produit(s) en stock bas')
-                    .replaceAll('{count}', '${lowStock.length}'),
-              ),
-              const SizedBox(height: 10),
-            ],
-            DividedList(
-              children: [
-                for (final p in products.take(5)) _productRow(p, currency),
-              ],
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _productRow(ProductModel p, String currency) {
-    final placeholder = Container(
-      width: 44,
-      height: 44,
-      color: AppColors.greenSoft,
-      child: const Icon(Icons.image_outlined,
-          color: AppColors.greenBar, size: 20),
-    );
-    final (bg, fg) = p.stock <= 0
-        ? (AppColors.redBg, AppColors.redFg)
-        : p.isLowStock
-            ? (AppColors.orangeBg, AppColors.orangeFg)
-            : (AppColors.greenLight, AppColors.greenOk);
-    return ListRow(
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: p.images.isNotEmpty
-            ? Image.network(p.images.first,
-                width: 44,
-                height: 44,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => placeholder)
-            : placeholder,
-      ),
-      title: p.name,
-      subtitle: CurrencyHelper.format(p.price, currency),
-      trailing: Pill('${p.stock}', bg: bg, fg: fg),
-    );
-  }
-}

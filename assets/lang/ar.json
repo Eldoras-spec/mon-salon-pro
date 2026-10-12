@@ -1802,5 +1802,9 @@
   "onb_member_name_hint": "مثال: سارة أحمد",
   "onb_services_required": "يرجى إضافة خدمة واحدة على الأقل",
   "onb_service_unassigned": "يجب إسناد الخدمة \"{name}\" إلى موظف واحد على الأقل",
-  "onb_save_error": "خطأ أثناء الحفظ: {error}"
+  "onb_save_error": "خطأ أثناء الحفظ: {error}",
+  "products_tab_sales": "للبيع",
+  "products_tab_supplies": "المستهلكات",
+  "products_menu_desc": "المنتجات للبيع والمستهلكات والطلبات",
+  "terms_last_updated": "آخر تحديث: 12 أكتوبر 2026"
 }

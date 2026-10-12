@@ -1802,5 +1802,9 @@
   "onb_member_name_hint": "E.g. Sophie Martin",
   "onb_services_required": "Please add at least one service",
   "onb_service_unassigned": "The service \"{name}\" must be assigned to at least one employee",
-  "onb_save_error": "Error while saving: {error}"
+  "onb_save_error": "Error while saving: {error}",
+  "products_tab_sales": "For sale",
+  "products_tab_supplies": "Supplies",
+  "products_menu_desc": "Products for sale, supplies and orders",
+  "terms_last_updated": "Last updated: October 12, 2026"
 }

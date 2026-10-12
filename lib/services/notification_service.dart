@@ -11,7 +11,6 @@ import 'database_service.dart';
 import '../screens/conversations_screen.dart';
 import '../screens/notifications_screen.dart';
 import '../screens/owner_boutique_screen.dart';
-import '../screens/owner_inventory_screen.dart';
 
 /// Top-level handler for background messages (must be a top-level function).
 @pragma('vm:entry-point')
@@ -245,8 +244,9 @@ class NotificationService {
       'new_message' || 'bot_handover' when !isEmployee =>
         ConversationsScreen(currentUserId: uid, isClient: false, salonId: uid),
       'new_order' || 'order_status' when !isEmployee =>
-        const OwnerBoutiqueScreen(),
-      'low_stock' when !isEmployee => const OwnerInventoryScreen(),
+        const OwnerBoutiqueScreen(initialTab: OwnerBoutiqueScreen.tabOrders),
+      // CF low_stock = a shop product running out → "Vente" tab.
+      'low_stock' when !isEmployee => const OwnerBoutiqueScreen(),
       _ => const NotificationsScreen(),
     };
     nav.push(MaterialPageRoute(builder: (_) => screen));

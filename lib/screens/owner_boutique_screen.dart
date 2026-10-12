@@ -20,6 +20,7 @@ import '../utils/media_compressor.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'main_app_scaffold.dart';
+import 'owner_inventory_screen.dart' show OwnerInventoryTab;
 
 final _db = DatabaseService();
 
@@ -93,9 +94,13 @@ class _BusyButton extends StatelessWidget {
 }
 
 class OwnerBoutiqueScreen extends ConsumerStatefulWidget {
-  /// Initial tab to land on. 0 = Produits, 1 = Commandes. Used by the
-  /// dashboard "X commandes à confirmer" shortcut so the owner doesn't
-  /// land on Produits and have to swipe over.
+  /// Merged "Stock & Produits" screen: shop products for sale, salon
+  /// consumables and shop orders. [initialTab] lets shortcuts (dashboard
+  /// tasks, notifications) land on the right tab.
+  static const int tabSales = 0;
+  static const int tabSupplies = 1;
+  static const int tabOrders = 2;
+
   final int initialTab;
   const OwnerBoutiqueScreen({super.key, this.initialTab = 0});
 
@@ -112,9 +117,9 @@ class _OwnerBoutiqueScreenState extends ConsumerState<OwnerBoutiqueScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 2,
+      length: 3,
       vsync: this,
-      initialIndex: widget.initialTab.clamp(0, 1),
+      initialIndex: widget.initialTab.clamp(0, 2),
     );
   }
 
@@ -145,21 +150,33 @@ class _OwnerBoutiqueScreenState extends ConsumerState<OwnerBoutiqueScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ScreenTitle(
-                      l?.tr('boutique_title') ?? 'Boutique',
-                      onBack: inShell ? null : () => Navigator.maybePop(context),
-                      actions: [
-                        Tooltip(
-                          message: l?.tr('boutique_new_product') ??
-                              'Nouveau produit',
-                          child: RoundIconButton(
-                            icon: Icons.add_rounded,
-                            bg: AppColors.green,
-                            fg: Colors.white,
-                            onTap: () => _showProductForm(context),
-                          ),
-                        ),
-                      ],
+                    AnimatedBuilder(
+                      animation: _tabController,
+                      builder: (_, _) {
+                        final tab = _tabController.index;
+                        return ScreenTitle(
+                          l?.tr('inventory_title') ?? 'Stock & Produits',
+                          onBack: inShell ? null : () => Navigator.maybePop(context),
+                          actions: [
+                            // "+" adds to the visible tab; orders are
+                            // created by clients, not from here.
+                            if (tab != OwnerBoutiqueScreen.tabOrders)
+                              Tooltip(
+                                message: tab == OwnerBoutiqueScreen.tabSupplies
+                                    ? (l?.tr('inventory_add_product') ?? 'Ajouter un produit')
+                                    : (l?.tr('boutique_new_product') ?? 'Nouveau produit'),
+                                child: RoundIconButton(
+                                  icon: Icons.add_rounded,
+                                  bg: AppColors.green,
+                                  fg: Colors.white,
+                                  onTap: () => tab == OwnerBoutiqueScreen.tabSupplies
+                                      ? OwnerInventoryTab.openAdd(context, ref)
+                                      : _showProductForm(context),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
                     ),
                     const SizedBox(height: 14),
                     MaxWidth(
@@ -168,7 +185,8 @@ class _OwnerBoutiqueScreenState extends ConsumerState<OwnerBoutiqueScreen>
                         animation: _tabController,
                         builder: (_, _) => Segmented(
                           items: [
-                            l?.tr('boutique_products_tab') ?? 'Produits',
+                            l?.tr('products_tab_sales') ?? 'Vente',
+                            l?.tr('products_tab_supplies') ?? 'Consommables',
                             l?.tr('boutique_orders_tab') ?? 'Commandes',
                           ],
                           selected: _tabController.index,
@@ -186,6 +204,7 @@ class _OwnerBoutiqueScreenState extends ConsumerState<OwnerBoutiqueScreen>
                 controller: _tabController,
                 children: const [
                   _ProductsTab(),
+                  OwnerInventoryTab(),
                   _OrdersTab(),
                 ],
               ),

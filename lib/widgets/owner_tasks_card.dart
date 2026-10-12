@@ -125,7 +125,7 @@ class _TaskTile extends ConsumerWidget {
         Navigator.push(
           context,
           MaterialPageRoute(
-              builder: (_) => const OwnerBoutiqueScreen(initialTab: 1)),
+              builder: (_) => const OwnerBoutiqueScreen(initialTab: OwnerBoutiqueScreen.tabOrders)),
         );
         break;
       case OwnerTaskType.noShowRisk:
