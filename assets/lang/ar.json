@@ -1823,5 +1823,9 @@
   "zayna_rdv_by_zayna_one": "موعد واحد حجزته زينة",
   "zayna_rdv_by_zayna_many": "{n} مواعيد حجزتها زينة",
   "zayna_renewal_on": "يتجدد في {date}",
-  "finances_trend_title": "الإيرادات مقابل المصاريف"
+  "finances_trend_title": "الإيرادات مقابل المصاريف",
+  "agenda_today_count": "{count} موعد اليوم",
+  "agenda_hour_label": "{h}:00",
+  "agenda_risk_short": "خطر",
+  "agenda_unavailable_full_day": "غير متاح · طوال اليوم"
 }

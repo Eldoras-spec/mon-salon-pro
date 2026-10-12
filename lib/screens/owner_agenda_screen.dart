@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,7 +73,17 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   List<TeamMemberModel> _members = [];
   List<AppointmentModel> _appointments = [];
   bool _loading = true;
-  // Phone-only member filter (null = all columns).
+  // Member filter chips (null = every column, "Tous").
+  String? _memberFilterId;
+  // Local search (client / service): highlights matching blocks and
+  // dims the others for the selected day. No extra query.
+  bool _searchOpen = false;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _query = '';
+  // Day-strip dots: RDV count per 'yyyy-MM-dd' for the weeks already
+  // shown (7 count() aggregates per week, cached per Monday key).
+  final Map<String, int> _dayCounts = {};
+  final Set<String> _loadedWeeks = {};
 
   // Live Firestore subscription scoped to the SELECTED DAY only. We used
   // to load the full month and filter in memory (plus a parallel dots
@@ -147,11 +158,13 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   void initState() {
     super.initState();
     _loadData();
+    _loadWeekCounts(_mondayOf(_selectedDate));
   }
 
   @override
   void dispose() {
     _selectedDaySub?.cancel();
+    _searchCtrl.dispose();
     _weekPager.dispose();
     _verticalController.dispose();
     _headerScrollController.dispose();
@@ -205,6 +218,8 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
         // Cancelled RDV free their slot — don't draw them as busy blocks.
         _appointments = apts.where((a) => a.status != 'cancelled').toList();
         _loading = false;
+        // Live count for the selected day's strip dot.
+        _dayCounts[key] = _appointments.length;
       });
     }, onError: (e) {
       debugPrint('Selected-day stream error: $e');
@@ -251,11 +266,6 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
       case 'ar': return 'ar';
       default: return 'en_US';
     }
-  }
-
-  String get _fullDateLabel {
-    final f = DateFormat('EEE d MMMM', _intlLocale(context)).format(_selectedDate);
-    return f[0].toUpperCase() + f.substring(1);
   }
 
   Future<void> _shareAgenda() async {
@@ -377,35 +387,130 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
     return _kWeekBase + (days / 7).round();
   }
 
+  DateTime _mondayOf(DateTime d) =>
+      DateTime(d.year, d.month, d.day - (d.weekday - 1));
+
+  DateTime _mondayForPage(int page) => DateTime(_anchorMonday.year,
+      _anchorMonday.month, _anchorMonday.day + (page - _kWeekBase) * 7);
+
+  /// 'yyyy-MM-dd' built by hand (ASCII digits whatever the locale) — the
+  /// same key format the team/unavailability screens write.
+  String _isoKey(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// Strip dots: one server-side count() per day of the week (1 read
+  /// each), wall-clock-UTC day windows like the day stream. Cancelled RDV
+  /// are excluded via the existing (salonId, status, dateTime) index.
+  Future<void> _loadWeekCounts(DateTime monday) async {
+    final weekKey = _isoKey(monday);
+    if (!_loadedWeeks.add(weekKey)) return;
+    try {
+      final col = FirebaseFirestore.instance.collection('appointments');
+      final results = await Future.wait([
+        for (var i = 0; i < 7; i++)
+          col
+              .where('salonId', isEqualTo: widget.salonId)
+              .where('status', whereIn: const ['upcoming', 'completed', 'no_show'])
+              .where('dateTime',
+                  isGreaterThanOrEqualTo: Timestamp.fromDate(
+                      DateTime.utc(monday.year, monday.month, monday.day + i)))
+              .where('dateTime',
+                  isLessThan: Timestamp.fromDate(
+                      DateTime.utc(monday.year, monday.month, monday.day + i + 1)))
+              .count()
+              .get(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        for (var i = 0; i < 7; i++) {
+          final key = _isoKey(DateTime(monday.year, monday.month, monday.day + i));
+          // The live day stream is authoritative for the selected day.
+          if (key == _selectedDayKey && !_loading) continue;
+          _dayCounts[key] = results[i].count ?? 0;
+        }
+      });
+    } catch (e) {
+      debugPrint('Agenda week counts error: $e');
+      _loadedWeeks.remove(weekKey);
+    }
+  }
+
+  void _toggleSearch() {
+    if (_searchOpen) {
+      _closeSearch();
+    } else {
+      setState(() => _searchOpen = true);
+    }
+  }
+
+  void _closeSearch() {
+    FocusScope.of(context).unfocus();
+    _searchCtrl.clear();
+    setState(() {
+      _searchOpen = false;
+      _query = '';
+    });
+  }
+
+  bool _matchesQuery(AppointmentModel a) {
+    if (_query.isEmpty) return true;
+    return (a.clientName ?? '').toLowerCase().contains(_query) ||
+        a.serviceName.toLowerCase().contains(_query);
+  }
+
+  String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  String _firstName(String full) {
+    final parts = full.trim().split(RegExp(r'\s+'));
+    return parts.isEmpty ? full : parts.first;
+  }
+
+  /// "Leïla Tazi" → "Leïla T."
+  String _shortName(String full) {
+    final parts =
+        full.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.length < 2) return full.trim();
+    return '${parts.first} ${parts.last.characters.first.toUpperCase()}.';
+  }
+
+  // Member palette: mid tone (dots), soft pastel (blocks), dark (text).
+  Color _memberMid(int i) => Color.lerp(_memberColors[i % _memberColors.length],
+      _memberTextColors[i % _memberTextColors.length], 0.45)!;
+  Color _memberBg(int i) =>
+      Color.alphaBlend(_memberMid(i).withValues(alpha: 0.18), Colors.white);
+  Color _memberFg(int i) => _memberTextColors[i % _memberTextColors.length];
+
+  int _colorIndexFor(TeamMemberModel m) =>
+      m.agendaColorIndex ?? _members.indexWhere((x) => x.id == m.id);
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final tablet = _isTablet;
     final isToday = DateUtils.isSameDay(_selectedDate, DateTime.now());
     final copyLabel = l?.tr('agenda_copy_day') ?? 'Copier le planning du jour';
-    final dayLabel = isToday ? (l?.tr('agenda_today') ?? "Aujourd'hui") : _fullDateLabel;
-    final subtitle = _loading
-        ? dayLabel
-        : '$dayLabel · ${(l?.tr('agenda_count') ?? '{count} RDV').replaceAll('{count}', '${_appointments.length}')}';
+    final monthLabel =
+        _cap(DateFormat('MMMM yyyy', _intlLocale(context)).format(_selectedDate));
+    final countLabel = (isToday
+            ? (l?.tr('agenda_today_count') ?? "{count} RDV aujourd'hui")
+            : (l?.tr('agenda_count') ?? '{count} RDV'))
+        .replaceAll('{count}', '${_appointments.length}');
+    final subtitle = _loading ? monthLabel : '$monthLabel · $countLabel';
     final hPad = tablet ? 24.0 : 16.0;
+    final canPop = Navigator.canPop(context);
 
     return Scaffold(
       backgroundColor: AppColors.cream,
-      floatingActionButton: tablet
-          ? null
-          : PrimaryButton(
-              copyLabel,
-              icon: Icons.copy_rounded,
-              color: AppColors.greenDark,
-              height: 46,
-              expand: false,
-              onTap: _shareAgenda,
-            ),
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
           color: AppColors.green,
           onRefresh: () async {
+            _loadedWeeks.clear();
+            final page = _weekPager.hasClients
+                ? (_weekPager.page?.round() ?? _weekPageFor(_selectedDate))
+                : _weekPageFor(_selectedDate);
+            unawaited(_loadWeekCounts(_mondayForPage(page)));
             await _loadData();
           },
           child: Column(
@@ -418,7 +523,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                   children: [
                     // Phone: pushed page → back button. Tablet: embedded in
                     // the sidebar shell → no leading.
-                    if (!tablet) ...[
+                    if (!tablet && canPop) ...[
                       RoundIconButton(
                         icon: Icons.chevron_left_rounded,
                         onTap: () => Navigator.pop(context),
@@ -435,21 +540,39 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                           children: [
                             Text(
                               l?.tr('agenda_title') ?? 'Agenda',
-                              style: AppText.title(tablet ? 30 : 28),
+                              style: AppText.title(tablet ? 32 : 30),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            Text(
-                              subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted),
+                            const SizedBox(height: 2),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AppText.body(13.5,
+                                        w: FontWeight.w600, c: AppColors.textMuted),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  _calendarOpen
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  size: 18,
+                                  color: AppColors.textMuted,
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
                     ),
-                    if (tablet) ...[
+                    const SizedBox(width: 8),
+                    if (tablet)
                       PrimaryButton(
                         copyLabel,
                         icon: Icons.copy_rounded,
@@ -457,20 +580,57 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                         height: 44,
                         expand: false,
                         onTap: _shareAgenda,
+                      )
+                    else
+                      Tooltip(
+                        message: copyLabel,
+                        child: RoundIconButton(
+                          icon: Icons.copy_rounded,
+                          onTap: _shareAgenda,
+                        ),
                       ),
-                      const SizedBox(width: 10),
-                    ],
-                    RoundIconButton(
-                      icon: _calendarOpen
-                          ? Icons.keyboard_arrow_up_rounded
-                          : Icons.calendar_month_rounded,
-                      bg: _calendarOpen ? AppColors.greenDark : AppColors.white,
-                      fg: _calendarOpen ? AppColors.cream : AppColors.greenDeep,
-                      onTap: _toggleCalendar,
+                    const SizedBox(width: 10),
+                    Tooltip(
+                      message: l?.tr('appointments_search_hint') ??
+                          'Rechercher par client, service…',
+                      child: RoundIconButton(
+                        icon: _searchOpen ? Icons.close_rounded : Icons.search_rounded,
+                        bg: _searchOpen ? AppColors.greenDark : AppColors.white,
+                        fg: _searchOpen ? AppColors.cream : AppColors.greenDeep,
+                        onTap: _toggleSearch,
+                      ),
                     ),
                   ],
                 ),
               ),
+
+              // ── Search field ──
+              if (_searchOpen)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
+                  child: TextField(
+                    controller: _searchCtrl,
+                    autofocus: true,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (v) =>
+                        setState(() => _query = v.trim().toLowerCase()),
+                    style: AppText.body(14.5, w: FontWeight.w600),
+                    decoration: InputDecoration(
+                      hintText: l?.tr('appointments_search_hint') ??
+                          'Rechercher par client, service…',
+                      filled: true,
+                      fillColor: AppColors.white,
+                      prefixIcon: const Icon(Icons.search_rounded,
+                          size: 18, color: AppColors.textMuted),
+                      suffixIcon: IconButton(
+                        tooltip: l?.tr('common_close') ?? 'Fermer',
+                        icon: const Icon(Icons.close_rounded,
+                            size: 18, color: AppColors.textMuted),
+                        onPressed: _closeSearch,
+                      ),
+                    ),
+                  ),
+                ),
 
               // ── Calendar overlay ──
               if (_calendarOpen)
@@ -489,11 +649,17 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
 
               // ── Day strip ──
               Padding(
-                padding: EdgeInsets.fromLTRB(hPad - 4, 14, hPad - 4, 0),
+                padding: EdgeInsets.fromLTRB(hPad - 3, 10, hPad - 3, 0),
                 child: _buildDayStrip(tablet),
               ),
 
-              const SizedBox(height: 12),
+              // ── Member filter chips ──
+              if (_members.length > 1) ...[
+                const SizedBox(height: 4),
+                _buildMemberChips(hPad),
+              ],
+
+              const SizedBox(height: 10),
 
               // ── Timeline grid ──
               Expanded(
@@ -524,15 +690,95 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
     );
   }
 
+  // ── Member filter chips ("Tous" + one per member) ─────────────
+  Widget _buildMemberChips(double hPad) {
+    final l = AppLocalizations.of(context);
+
+    Widget chip({
+      required String label,
+      required bool active,
+      required VoidCallback onTap,
+      Widget? leading,
+    }) {
+      return Material(
+        color: active ? AppColors.green : AppColors.white,
+        shape: StadiumBorder(
+          side: active ? BorderSide.none : const BorderSide(color: AppColors.border),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            padding: EdgeInsets.only(left: leading != null ? 5 : 16, right: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (leading != null) ...[leading, const SizedBox(width: 7)],
+                Text(
+                  label,
+                  style: AppText.body(13, w: FontWeight.w700,
+                      c: active ? AppColors.white : AppColors.greenDeep),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 4),
+        children: [
+          chip(
+            label: l?.tr('common_all') ?? 'Tous',
+            active: _memberFilterId == null,
+            onTap: () => setState(() => _memberFilterId = null),
+          ),
+          for (final m in _members) ...[
+            const SizedBox(width: 8),
+            chip(
+              label: _firstName(m.name),
+              active: _memberFilterId == m.id,
+              onTap: () => setState(() =>
+                  _memberFilterId = _memberFilterId == m.id ? null : m.id),
+              leading: Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _memberBg(_colorIndexFor(m)),
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  Avatar.initialsOf(m.name),
+                  style: AppText.body(10, w: FontWeight.w800,
+                      c: _memberFg(_colorIndexFor(m))),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   // ── Day strip: one week per page, swipe to change week ───────
   Widget _buildDayStrip(bool tablet) {
     final now = DateTime.now();
     final loc = _intlLocale(context);
-    final h = tablet ? 70.0 : 64.0;
+    final h = tablet ? 70.0 : 66.0;
 
     Widget day(DateTime date) {
       final selected = DateUtils.isSameDay(date, _selectedDate);
       final today = DateUtils.isSameDay(date, now);
+      final key = _isoKey(date);
+      final hasAppts = (key == _selectedDayKey && !_loading)
+          ? _appointments.isNotEmpty
+          : (_dayCounts[key] ?? 0) > 0;
       var wd = DateFormat('EEE', loc).format(date).replaceAll('.', '');
       if (wd.isNotEmpty) wd = wd[0].toUpperCase() + wd.substring(1);
       return GestureDetector(
@@ -546,7 +792,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
           margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
           decoration: BoxDecoration(
             color: selected ? AppColors.greenDark : AppColors.white,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             boxShadow: selected ? AppShadows.hero : AppShadows.card,
           ),
           child: Column(
@@ -559,19 +805,22 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                 style: AppText.body(11, w: FontWeight.w600,
                     c: selected ? const Color(0xFFA9C79B) : AppColors.textMuted),
               ),
+              const SizedBox(height: 1),
               Text(
                 '${date.day}',
-                style: AppText.body(tablet ? 18 : 17, w: FontWeight.w700,
-                    c: selected ? AppColors.cream : AppColors.greenDeep),
+                style: AppText.body(tablet ? 18 : 17, w: FontWeight.w800,
+                    c: selected
+                        ? AppColors.cream
+                        : (today ? AppColors.green : AppColors.greenDeep)),
               ),
-              // Dot marks today.
+              // Dot = this day has appointments.
               Container(
-                width: 4,
-                height: 4,
+                width: 5,
+                height: 5,
                 margin: const EdgeInsets.only(top: 3),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: !today
+                  color: !hasAppts
                       ? Colors.transparent
                       : (selected ? AppColors.greenBar : AppColors.green),
                 ),
@@ -588,9 +837,9 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
         controller: _weekPager,
         // Card shadows overflow the page bounds.
         clipBehavior: Clip.none,
+        onPageChanged: (page) => _loadWeekCounts(_mondayForPage(page)),
         itemBuilder: (_, page) {
-          final monday = DateTime(_anchorMonday.year, _anchorMonday.month,
-              _anchorMonday.day + (page - _kWeekBase) * 7);
+          final monday = _mondayForPage(page);
           return Row(children: [
             for (var i = 0; i < 7; i++)
               Expanded(child: day(DateTime(monday.year, monday.month, monday.day + i))),
@@ -753,25 +1002,24 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
     );
   }
 
-  // ── Grid: member header + timeline ─────────────────────────────
+  // ── Grid: column legend + timeline ─────────────────────────────
   Widget _buildTimelineGrid(bool tablet) {
     final unassigned = _unassignedAppointments();
+    final filtered = _memberFilterId != null &&
+        _members.any((m) => m.id == _memberFilterId);
+    final visible = filtered
+        ? _members.where((m) => m.id == _memberFilterId).toList()
+        : _members;
 
-    // (memberId, colorIndex, appointments) per visible column.
+    // (member, colorIndex, appointments) per visible column. The
+    // unassigned column uses colorIndex -1 (neutral beige).
     final cols = <(TeamMemberModel?, int, List<AppointmentModel>)>[
-      for (var i = 0; i < _members.length; i++)
-        (
-            _members[i],
-            _members[i].agendaColorIndex ?? i,
-            _appointmentsForMember(_members[i].id),
-          ),
-      if (unassigned.isNotEmpty)
-        (null, _members.length, unassigned),
+      for (final m in visible)
+        (m, _colorIndexFor(m), _appointmentsForMember(m.id)),
+      if (!filtered && unassigned.isNotEmpty) (null, -1, unassigned),
     ];
 
     const double topPadding = 12.0;
-    // Phone: leave room so the floating "copy" button never hides the
-    // last hour of the day.
     final bottomExtra = tablet ? 12.0 : 72.0;
 
     return LayoutBuilder(builder: (context, c) {
@@ -788,7 +1036,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (cols.isNotEmpty) _buildMemberHeader(cols, colW),
+          if (cols.isNotEmpty) _buildColumnLegend(cols, colW),
           Expanded(
             child: SingleChildScrollView(
               controller: _verticalController,
@@ -807,7 +1055,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             for (final col in cols)
-                              _buildMemberColumn(col.$1?.id, col.$2, col.$3, colW),
+                              _buildMemberColumn(col.$1, col.$2, col.$3, colW),
                           ],
                         ),
                       ),
@@ -822,19 +1070,15 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
     });
   }
 
-  Widget _buildMemberHeader(
+  /// Compact legend over each column: colored dot + first name.
+  Widget _buildColumnLegend(
       List<(TeamMemberModel?, int, List<AppointmentModel>)> cols, double colW) {
     final l = AppLocalizations.of(context);
-    return Container(
-      height: 74,
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.border)),
-      ),
+    return SizedBox(
+      height: 28,
       child: Row(
         children: [
-          // Empty space for time column
           SizedBox(width: _timeColumnWidth),
-          // Scrollable member headers
           Expanded(
             child: SingleChildScrollView(
               controller: _headerScrollController,
@@ -846,39 +1090,30 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                       width: colW,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Column(
+                        child: Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            col.$1 != null
-                                ? MemberAvatar(
-                                    name: col.$1!.name,
-                                    photoUrl: col.$1!.photoUrl,
-                                    radius: 17,
-                                    backgroundColor: _memberColors[col.$2 % _memberColors.length],
-                                  )
-                                : Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.beige,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: AppColors.border),
-                                    ),
-                                    child: const Icon(Icons.help_outline_rounded,
-                                        size: 16, color: AppColors.textMuted),
-                                  ),
-                            const SizedBox(height: 4),
-                            Text(
-                              col.$1?.name ?? (l?.tr('agenda_unassigned') ?? 'Non assigné'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppText.body(_isTablet ? 13 : 12, w: FontWeight.w700,
-                                  c: col.$1 != null ? AppColors.greenDeep : AppColors.textMuted),
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: col.$1 != null
+                                    ? _memberMid(col.$2)
+                                    : AppColors.textDisabled,
+                              ),
                             ),
-                            Text(
-                              (l?.tr('agenda_count') ?? '{count} RDV')
-                                  .replaceAll('{count}', '${col.$3.length}'),
-                              style: AppText.body(10.5, w: FontWeight.w600, c: AppColors.textDisabled),
+                            const SizedBox(width: 5),
+                            Flexible(
+                              child: Text(
+                                col.$1 != null
+                                    ? _firstName(col.$1!.name)
+                                    : (l?.tr('agenda_unassigned') ?? 'Non assigné'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.body(_isTablet ? 12.5 : 12,
+                                    w: FontWeight.w600, c: AppColors.textMuted),
+                              ),
                             ),
                           ],
                         ),
@@ -894,6 +1129,8 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   }
 
   Widget _buildTimeColumn(double topPadding) {
+    final l = AppLocalizations.of(context);
+    final hourFmt = l?.tr('agenda_hour_label') ?? '{h}h';
     final showNow = DateUtils.isSameDay(_selectedDate, _salonNow);
     final now = _salonNow;
     final nowTop = _yForTime(now);
@@ -907,11 +1144,11 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
             Positioned(
               top: topPadding + (h - _startHour) * 60 * _pixelsPerMinute - 7,
               left: 0,
-              right: 6,
+              right: 8,
               child: Text(
-                '${h.toString().padLeft(2, '0')}:00',
+                hourFmt.replaceAll('{h}', '$h'),
                 textAlign: TextAlign.right,
-                style: AppText.body(11, w: FontWeight.w600, c: AppColors.textMuted),
+                style: AppText.body(11, w: FontWeight.w600, c: AppColors.textDisabled),
               ),
             ),
           // "Now" pill (salon wall-clock), aligned with the red line drawn
@@ -929,7 +1166,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: Text(
-                  DateFormat('HH:mm').format(now),
+                  DateFormat('H:mm').format(now),
                   style: AppText.body(10, w: FontWeight.w700, c: Colors.white),
                 ),
               ),
@@ -939,23 +1176,16 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
     );
   }
 
-  Widget _buildMemberColumn(String? memberId, int colorIndex,
+  Widget _buildMemberColumn(TeamMemberModel? member, int colorIndex,
       List<AppointmentModel> appts, double width) {
-    final bgColor = memberId != null
-        ? _memberColors[colorIndex % _memberColors.length]
-        : AppColors.beige;
-    final textColor = memberId != null
-        ? _memberTextColors[colorIndex % _memberTextColors.length]
-        : AppColors.secondary600;
-
     const double topPadding = 12.0;
 
     return Container(
       width: width,
       height: _timelineHeight + topPadding,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(
-          left: BorderSide(color: AppColors.divider, width: 1),
+          left: BorderSide(color: AppColors.border.withValues(alpha: 0.7), width: 1),
         ),
       ),
       child: Stack(
@@ -966,119 +1196,24 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
               top: topPadding + (h - _startHour) * 60 * _pixelsPerMinute,
               left: 0,
               right: 0,
-              child: Container(height: 1, color: AppColors.border),
+              child: Container(
+                  height: 1, color: AppColors.border.withValues(alpha: 0.8)),
             ),
 
-          // Half-hour grid lines (lighter)
-          for (int h = _startHour; h < _endHour; h++)
-            Positioned(
-              top: topPadding + (h - _startHour) * 60 * _pixelsPerMinute + 30 * _pixelsPerMinute,
-              left: 0,
-              right: 0,
-              child: Container(height: 1, color: AppColors.divider),
-            ),
+          // Team unavailability (drawn under the appointments)
+          if (member != null) ..._buildUnavailabilityBlocks(member, topPadding),
 
           // Appointment blocks
           ...appts.map((appt) {
             final top = topPadding + _yForTime(appt.dateTime).clamp(0.0, _timelineHeight);
-            final height =
-                (appt.durationMinutes * _pixelsPerMinute).clamp(20.0, _timelineHeight + topPadding - top);
-            final endTime =
-                appt.dateTime.add(Duration(minutes: appt.durationMinutes));
-            final risk = ref
-                .watch(agendaRiskClientsProvider)
-                .valueOrNull?[riskKeyFor(appt)];
-            final hasClient = appt.clientName != null && appt.clientName!.isNotEmpty;
-            final timeRange =
-                '${DateFormat('HH:mm').format(appt.dateTime)} - ${DateFormat('HH:mm').format(endTime)}';
-            final lines = height > 52 ? 3 : (height > 36 ? 2 : 1);
-
+            final height = (appt.durationMinutes * _pixelsPerMinute)
+                .clamp(20.0, _timelineHeight + topPadding - top);
             return Positioned(
               top: top,
               left: 3,
               right: 3,
               height: height,
-              child: GestureDetector(
-                onTap: () => _showAppointmentDetails(appt, colorIndex),
-                child: Stack(
-                  children: [
-                    Container(
-                      width: double.infinity,
-                      height: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: bgColor,
-                        borderRadius: BorderRadius.circular(10),
-                        border: risk != null
-                            ? Border.all(color: AppColors.redFg, width: 1.5)
-                            : (memberId == null
-                                ? Border.all(color: const Color(0xFFCFCAC0))
-                                : null),
-                      ),
-                      clipBehavior: Clip.hardEdge,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.only(right: risk != null ? 38 : 0),
-                            child: Text(
-                              hasClient ? appt.clientName! : appt.serviceName,
-                              style: AppText.body(11.5, w: FontWeight.w700, c: textColor),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (lines >= 2)
-                            Text(
-                              hasClient ? appt.serviceName : timeRange,
-                              style: AppText.body(10.5, w: FontWeight.w500,
-                                  c: textColor.withValues(alpha: 0.85)),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          if (lines >= 3 && hasClient)
-                            Text(
-                              timeRange,
-                              style: AppText.body(10, w: FontWeight.w700, c: textColor),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (risk != null)
-                      Positioned(
-                        top: 3,
-                        right: 3,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _showRiskStats(appt, risk),
-                          child: Container(
-                            height: 16,
-                            padding: const EdgeInsets.symmetric(horizontal: 5),
-                            decoration: BoxDecoration(
-                              color: AppColors.redFg,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.warning_amber_rounded,
-                                    color: Colors.white, size: 10),
-                                const SizedBox(width: 2),
-                                Text(
-                                  '${risk.rate}%',
-                                  style: AppText.body(9.5, w: FontWeight.w700, c: Colors.white),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              child: _buildAppointmentBlock(appt, member != null ? colorIndex : -1, height),
             );
           }),
 
@@ -1088,6 +1223,248 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildAppointmentBlock(
+      AppointmentModel appt, int colorIndex, double height) {
+    final l = AppLocalizations.of(context);
+    final assigned = colorIndex >= 0;
+    final bg = assigned ? _memberBg(colorIndex) : AppColors.beige;
+    final fg = assigned ? _memberFg(colorIndex) : AppColors.secondary600;
+    final risk = ref.watch(agendaRiskClientsProvider).valueOrNull?[riskKeyFor(appt)];
+    final hasClient = appt.clientName != null && appt.clientName!.trim().isNotEmpty;
+    final name = hasClient ? _shortName(appt.clientName!) : appt.serviceName;
+    final endTime = appt.dateTime.add(Duration(minutes: appt.durationMinutes));
+    final start = DateFormat('H:mm').format(appt.dateTime);
+    final end = DateFormat('H:mm').format(endTime);
+    final matches = _matchesQuery(appt);
+    final dimmed = _query.isNotEmpty && !matches;
+    final highlighted = _query.isNotEmpty && matches;
+
+    Widget riskPill() => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _showRiskStats(appt, risk!),
+          child: Container(
+            height: 16,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.redFg,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              l?.tr('agenda_risk_short') ?? 'Risque',
+              style: AppText.body(9.5, w: FontWeight.w700, c: Colors.white),
+            ),
+          ),
+        );
+
+    final nameStyle = AppText.body(12, w: FontWeight.w800, c: fg);
+    final subStyle =
+        AppText.body(10.5, w: FontWeight.w500, c: fg.withValues(alpha: 0.85));
+    final timeStyle = AppText.body(10.5, w: FontWeight.w800, c: fg);
+
+    // Fill the block line by line with what fits (no overflow stripes).
+    const vPad = 5.0;
+    final budget = height - vPad * 2;
+    final lines = <Widget>[];
+    Widget line(String text, TextStyle style) =>
+        Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+
+    if (budget < 30) {
+      // Tiny block: "9:00 · Leïla T." (+ red dot for risky clients).
+      lines.add(Row(children: [
+        Expanded(child: line('$start · $name', nameStyle)),
+        if (risk != null)
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _showRiskStats(appt, risk),
+            child: Container(
+              width: 9,
+              height: 9,
+              margin: const EdgeInsets.only(left: 3),
+              decoration: const BoxDecoration(
+                  color: AppColors.redFg, shape: BoxShape.circle),
+            ),
+          ),
+      ]));
+    } else {
+      var used = 16.0;
+      lines.add(line(name, nameStyle));
+      if (risk != null && budget - used >= 18 + 14) {
+        lines.add(Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 1),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: riskPill()),
+        ));
+        used += 19;
+      } else if (risk != null) {
+        // No room for the pill: keep the risk reachable via a dot.
+        lines[0] = Row(children: [
+          Expanded(child: line(name, nameStyle)),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _showRiskStats(appt, risk),
+            child: Container(
+              width: 9,
+              height: 9,
+              margin: const EdgeInsets.only(left: 3),
+              decoration: const BoxDecoration(
+                  color: AppColors.redFg, shape: BoxShape.circle),
+            ),
+          ),
+        ]);
+      }
+      final remaining = budget - used;
+      if (hasClient && remaining >= 30) {
+        lines.add(line(appt.serviceName, subStyle));
+        lines.add(line(remaining >= 46 ? '$start – $end' : start, timeStyle));
+      } else if (remaining >= 14) {
+        lines.add(line(
+            hasClient ? '$start · ${appt.serviceName}' : '$start – $end', timeStyle));
+      }
+    }
+
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 150),
+      opacity: dimmed ? 0.28 : 1,
+      child: GestureDetector(
+        onTap: () => _showAppointmentDetails(
+            appt, assigned ? _memberMid(colorIndex) : AppColors.secondary200),
+        child: Container(
+          width: double.infinity,
+          height: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: vPad),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(12),
+            border: highlighted
+                ? Border.all(color: fg, width: 1.5)
+                : (!assigned ? Border.all(color: const Color(0xFFCFCAC0)) : null),
+          ),
+          clipBehavior: Clip.hardEdge,
+          // Non-scrollable wrapper: clips any rounding overflow silently.
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: lines,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Hatched blocks for the member's unavailability on [_selectedDate]
+  /// (same 'YYYY-MM-DD' wall-clock key as the team/unavailability
+  /// screens): full day (recurring day off or unavailable date) or
+  /// "HH:mm-HH:mm" slots.
+  List<Widget> _buildUnavailabilityBlocks(TeamMemberModel m, double topPadding) {
+    final l = AppLocalizations.of(context);
+    final unavailable = l?.tr('unavailability_legend_unavailable') ?? 'Indisponible';
+
+    if (m.isUnavailableOnDate(_selectedDate)) {
+      final label = l?.tr('agenda_unavailable_full_day') ?? 'Indisponible · journée';
+      return [
+        Positioned(
+          top: topPadding,
+          left: 3,
+          right: 3,
+          height: _timelineHeight,
+          child: _unavailabilityBlock(
+            label,
+            full: true,
+            onTap: () => _showUnavailabilityInfo('${m.name} · $label'),
+          ),
+        ),
+      ];
+    }
+
+    int? parse(String hm) {
+      final p = hm.trim().split(':');
+      if (p.length != 2) return null;
+      final h = int.tryParse(p[0]);
+      final mm = int.tryParse(p[1]);
+      if (h == null || mm == null) return null;
+      return h * 60 + mm;
+    }
+
+    final gridStart = _startHour * 60;
+    final gridEnd = _endHour * 60;
+    final blocks = <Widget>[];
+    for (final slot in m.unavailableSlots[_isoKey(_selectedDate)] ?? const <String>[]) {
+      final parts = slot.split('-');
+      if (parts.length != 2) continue;
+      final from = parse(parts[0]);
+      final to = parse(parts[1]);
+      if (from == null || to == null) continue;
+      final s = from.clamp(gridStart, gridEnd);
+      final e = to.clamp(gridStart, gridEnd);
+      if (e <= s) continue;
+      final top = topPadding + (s - gridStart) * _pixelsPerMinute;
+      final height = (e - s) * _pixelsPerMinute;
+      final range = '${parts[0].trim()}–${parts[1].trim()}';
+      blocks.add(Positioned(
+        top: top,
+        left: 3,
+        right: 3,
+        height: height,
+        child: _unavailabilityBlock(
+          height >= 22 ? unavailable : null,
+          onTap: () => _showUnavailabilityInfo('${m.name} · $unavailable · $range'),
+        ),
+      ));
+    }
+    return blocks;
+  }
+
+  Widget _unavailabilityBlock(String? label,
+      {bool full = false, required VoidCallback onTap}) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: CustomPaint(
+          painter: const _HatchPainter(),
+          child: Container(
+            alignment: full ? Alignment.topCenter : Alignment.center,
+            padding: EdgeInsets.fromLTRB(6, full ? 12 : 2, 6, 2),
+            child: label == null
+                ? null
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.lock_outline_rounded,
+                          size: 12, color: AppColors.textMuted),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body(10.5,
+                              w: FontWeight.w600, c: AppColors.textMuted),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showUnavailabilityInfo(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(text,
+            style: AppText.body(14, w: FontWeight.w600, c: AppColors.cream)),
+        backgroundColor: AppColors.greenDark,
+        duration: const Duration(seconds: 2),
+      ));
   }
 
   Widget _buildNowIndicator() {
@@ -1121,16 +1498,12 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
     );
   }
 
-  void _showAppointmentDetails(AppointmentModel appt, int colorIndex) async {
+  void _showAppointmentDetails(AppointmentModel appt, Color color) async {
     final l = AppLocalizations.of(context);
     final endTime = appt.dateTime.add(Duration(minutes: appt.durationMinutes));
     final dateStr =
         DateFormat('EEEE d MMMM yyyy', _intlLocale(context)).format(appt.dateTime);
     final capitalDate = dateStr[0].toUpperCase() + dateStr.substring(1);
-
-    final color = colorIndex < _members.length
-        ? _memberColors[colorIndex % _memberColors.length]
-        : AppColors.secondary200;
 
     // Fetch phone: from appointment field, or from user profile
     String? phone = appt.clientPhone;
@@ -1466,4 +1839,23 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
           ],
         ));
   }
+}
+
+/// Light diagonal hatching for unavailability blocks.
+class _HatchPainter extends CustomPainter {
+  const _HatchPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = AppColors.beige);
+    final stripe = Paint()
+      ..color = AppColors.border
+      ..strokeWidth = 1.4;
+    for (double x = -size.height; x < size.width; x += 9) {
+      canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0), stripe);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HatchPainter oldDelegate) => false;
 }

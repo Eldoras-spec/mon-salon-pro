@@ -1823,5 +1823,9 @@
   "zayna_rdv_by_zayna_one": "1 appointment booked by Zayna",
   "zayna_rdv_by_zayna_many": "{n} appointments booked by Zayna",
   "zayna_renewal_on": "Renews on {date}",
-  "finances_trend_title": "Revenue vs expenses"
+  "finances_trend_title": "Revenue vs expenses",
+  "agenda_today_count": "{count} appointments today",
+  "agenda_hour_label": "{h}:00",
+  "agenda_risk_short": "Risk",
+  "agenda_unavailable_full_day": "Unavailable · all day"
 }

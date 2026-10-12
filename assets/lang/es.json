@@ -1823,5 +1823,9 @@
   "zayna_rdv_by_zayna_one": "1 cita reservada por Zayna",
   "zayna_rdv_by_zayna_many": "{n} citas reservadas por Zayna",
   "zayna_renewal_on": "Se renueva el {date}",
-  "finances_trend_title": "Ingresos vs gastos"
+  "finances_trend_title": "Ingresos vs gastos",
+  "agenda_today_count": "{count} citas hoy",
+  "agenda_hour_label": "{h}h",
+  "agenda_risk_short": "Riesgo",
+  "agenda_unavailable_full_day": "No disponible · todo el día"
 }

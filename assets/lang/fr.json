@@ -1823,5 +1823,9 @@
   "zayna_rdv_by_zayna_one": "1 RDV pris par Zayna",
   "zayna_rdv_by_zayna_many": "{n} RDV pris par Zayna",
   "zayna_renewal_on": "Renouvellement le {date}",
-  "finances_trend_title": "Revenus vs charges"
+  "finances_trend_title": "Revenus vs charges",
+  "agenda_today_count": "{count} RDV aujourd'hui",
+  "agenda_hour_label": "{h}h",
+  "agenda_risk_short": "Risque",
+  "agenda_unavailable_full_day": "Indisponible · journée"
 }
