@@ -1569,6 +1569,9 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
   // owner's device TZ (matters when the owner is travelling).
   late DateTime _selectedDate;
   TimeOfDay _selectedTime = TimeOfDay.now();
+  // False until the owner taps a slot: the summary must not show the
+  // placeholder time (now / opening hour) as if it were chosen.
+  bool _timeChosen = false;
   bool _loading = false;
   List<AppointmentModel> _existingAppointments = [];
 
@@ -1861,6 +1864,7 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
   void _onDatePicked(DateTime picked) {
     setState(() {
       _selectedDate = picked;
+      _timeChosen = false;
       _snapTimeToOpenHours();
     });
     _loadAppointments();
@@ -2293,6 +2297,10 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
     }
     if (_selectedService == null && _selectedServices.isEmpty) {
       _showError(l?.tr('appointments_error_service') ?? 'Veuillez sélectionner un service');
+      return;
+    }
+    if (!_timeChosen) {
+      _showError(l?.tr('appointments_pick_time') ?? 'Choisir un horaire');
       return;
     }
     // A salon without an active team (solo owner) books unassigned RDV.
@@ -2999,7 +3007,7 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
                       ),
                     KvRow(
                       l?.tr('appointments_detail_datetime') ?? 'Date et heure',
-                      '$dateStr · $timeStr',
+                      _timeChosen ? '$dateStr · $timeStr' : dateStr,
                     ),
                     const Divider(color: Color(0xFFE2DBCF)),
                     const SizedBox(height: 6),
@@ -3093,17 +3101,20 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
             children: [
               for (final time in slots)
                 Builder(builder: (_) {
-                  final isSelected = selectedStr == time;
+                  final isSelected = _timeChosen && selectedStr == time;
                   final isBlocked = _isSlotBlocked(time);
                   return GestureDetector(
                     onTap: isBlocked
                         ? null
                         : () {
                             final parts = time.split(':');
-                            setState(() => _selectedTime = TimeOfDay(
-                                  hour: int.parse(parts[0]),
-                                  minute: int.parse(parts[1]),
-                                ));
+                            setState(() {
+                              _selectedTime = TimeOfDay(
+                                hour: int.parse(parts[0]),
+                                minute: int.parse(parts[1]),
+                              );
+                              _timeChosen = true;
+                            });
                             _recomputeAppliedPromo();
                           },
                     child: AnimatedContainer(

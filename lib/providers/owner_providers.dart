@@ -247,14 +247,19 @@ final statisticsPeriodProvider =
   final end = DateTime.utc(now.year, now.month, now.day)
       .add(const Duration(days: 1));
   return switch (p) {
+    // Current week / month run to the END of the period so "À venir"
+    // counts the rest of the week / month (it used to stop at tomorrow
+    // 00:00 → only today's remaining RDV, often 0). Revenue stays correct:
+    // only completed RDV are summed, and those are never in the future.
     StatisticsPeriod.currentWeek => (
         start: DateTime.utc(now.year, now.month, now.day)
             .subtract(Duration(days: now.weekday - 1)),
-        end: end,
+        end: DateTime.utc(now.year, now.month, now.day)
+            .add(Duration(days: 8 - now.weekday)),
       ),
     StatisticsPeriod.currentMonth => (
         start: DateTime.utc(now.year, now.month, 1),
-        end: end,
+        end: DateTime.utc(now.year, now.month + 1, 1),
       ),
     // Ranges match the activity chart exactly (90 daily bins, 6 / 12
     // monthly bins incl. the current month) — they used to load up to a

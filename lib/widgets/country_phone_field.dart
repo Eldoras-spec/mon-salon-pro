@@ -198,6 +198,7 @@ class _CountryPickerSheet extends StatefulWidget {
 
 class _CountryPickerSheetState extends State<_CountryPickerSheet> {
   String _query = '';
+  String get _lang => Localizations.localeOf(context).languageCode;
 
   List<Country> get _filtered {
     if (_query.isEmpty) return kAllowedCountries;
@@ -205,6 +206,7 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
     return kAllowedCountries
         .where((c) =>
             c.name.toLowerCase().contains(q) ||
+            c.localizedName(_lang).toLowerCase().contains(q) ||
             c.dial.contains(q) ||
             c.code.toLowerCase().contains(q))
         .toList();
@@ -236,7 +238,7 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
                   autofocus: false,
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(
-                    hintText: 'Rechercher un pays',
+                    hintText: const {'en': 'Search a country', 'es': 'Buscar un país', 'ar': 'ابحث عن دولة'}[_lang] ?? 'Rechercher un pays',
                     prefixIcon: const Icon(Icons.search, color: AppColors.secondary400),
                     filled: true,
                     fillColor: AppColors.secondary50,
@@ -257,7 +259,7 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
                     final isSelected = c.code == widget.selected.code;
                     return ListTile(
                       leading: Text(c.flag, style: const TextStyle(fontSize: 22)),
-                      title: Text(c.name),
+                      title: Text(c.localizedName(_lang)),
                       trailing: Text(
                         c.dial,
                         style: TextStyle(

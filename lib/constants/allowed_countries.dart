@@ -96,3 +96,63 @@ const Country kDefaultCountry = Country(
   dial: '+212',
   flag: '🇲🇦',
 );
+
+/// Localized country names (fr is `Country.name`). Keyed by ISO code.
+const Map<String, Map<String, String>> _kCountryNamesL10n = {
+  'MA': {'en': 'Morocco', 'es': 'Marruecos', 'ar': 'المغرب'},
+  'DZ': {'en': 'Algeria', 'es': 'Argelia', 'ar': 'الجزائر'},
+  'TN': {'en': 'Tunisia', 'es': 'Túnez', 'ar': 'تونس'},
+  'LY': {'en': 'Libya', 'es': 'Libia', 'ar': 'ليبيا'},
+  'EG': {'en': 'Egypt', 'es': 'Egipto', 'ar': 'مصر'},
+  'SD': {'en': 'Sudan', 'es': 'Sudán', 'ar': 'السودان'},
+  'MR': {'en': 'Mauritania', 'es': 'Mauritania', 'ar': 'موريتانيا'},
+  'DJ': {'en': 'Djibouti', 'es': 'Yibuti', 'ar': 'جيبوتي'},
+  'KM': {'en': 'Comoros', 'es': 'Comoras', 'ar': 'جزر القمر'},
+  'FR': {'en': 'France', 'es': 'Francia', 'ar': 'فرنسا'},
+  'BE': {'en': 'Belgium', 'es': 'Bélgica', 'ar': 'بلجيكا'},
+  'ES': {'en': 'Spain', 'es': 'España', 'ar': 'إسبانيا'},
+  'PT': {'en': 'Portugal', 'es': 'Portugal', 'ar': 'البرتغال'},
+  'IT': {'en': 'Italy', 'es': 'Italia', 'ar': 'إيطاليا'},
+  'DE': {'en': 'Germany', 'es': 'Alemania', 'ar': 'ألمانيا'},
+  'NL': {'en': 'Netherlands', 'es': 'Países Bajos', 'ar': 'هولندا'},
+  'AT': {'en': 'Austria', 'es': 'Austria', 'ar': 'النمسا'},
+  'FI': {'en': 'Finland', 'es': 'Finlandia', 'ar': 'فنلندا'},
+  'GR': {'en': 'Greece', 'es': 'Grecia', 'ar': 'اليونان'},
+  'LU': {'en': 'Luxembourg', 'es': 'Luxemburgo', 'ar': 'لوكسمبورغ'},
+  'CH': {'en': 'Switzerland', 'es': 'Suiza', 'ar': 'سويسرا'},
+  'GB': {'en': 'United Kingdom', 'es': 'Reino Unido', 'ar': 'المملكة المتحدة'},
+  'IE': {'en': 'Ireland', 'es': 'Irlanda', 'ar': 'أيرلندا'},
+  'US': {'en': 'United States', 'es': 'Estados Unidos', 'ar': 'الولايات المتحدة'},
+  'CA': {'en': 'Canada', 'es': 'Canadá', 'ar': 'كندا'},
+  'SN': {'en': 'Senegal', 'es': 'Senegal', 'ar': 'السنغال'},
+  'CI': {'en': "Côte d'Ivoire", 'es': 'Costa de Marfil', 'ar': 'ساحل العاج'},
+  'ML': {'en': 'Mali', 'es': 'Malí', 'ar': 'مالي'},
+  'CM': {'en': 'Cameroon', 'es': 'Camerún', 'ar': 'الكاميرون'},
+  'GA': {'en': 'Gabon', 'es': 'Gabón', 'ar': 'الغابون'},
+  'CG': {'en': 'Congo-Brazzaville', 'es': 'Congo-Brazzaville', 'ar': 'الكونغو برازافيل'},
+  'CD': {'en': 'DR Congo', 'es': 'RD del Congo', 'ar': 'الكونغو الديمقراطية'},
+  'TG': {'en': 'Togo', 'es': 'Togo', 'ar': 'توغو'},
+  'BJ': {'en': 'Benin', 'es': 'Benín', 'ar': 'بنين'},
+  'BF': {'en': 'Burkina Faso', 'es': 'Burkina Faso', 'ar': 'بوركينا فاسو'},
+  'NE': {'en': 'Niger', 'es': 'Níger', 'ar': 'النيجر'},
+  'TD': {'en': 'Chad', 'es': 'Chad', 'ar': 'تشاد'},
+  'MG': {'en': 'Madagascar', 'es': 'Madagascar', 'ar': 'مدغشقر'},
+  'GN': {'en': 'Guinea', 'es': 'Guinea', 'ar': 'غينيا'},
+  'CF': {'en': 'Central African Republic', 'es': 'República Centroafricana', 'ar': 'أفريقيا الوسطى'},
+  'SA': {'en': 'Saudi Arabia', 'es': 'Arabia Saudí', 'ar': 'السعودية'},
+  'AE': {'en': 'United Arab Emirates', 'es': 'Emiratos Árabes Unidos', 'ar': 'الإمارات'},
+  'KW': {'en': 'Kuwait', 'es': 'Kuwait', 'ar': 'الكويت'},
+  'QA': {'en': 'Qatar', 'es': 'Catar', 'ar': 'قطر'},
+  'BH': {'en': 'Bahrain', 'es': 'Baréin', 'ar': 'البحرين'},
+  'OM': {'en': 'Oman', 'es': 'Omán', 'ar': 'عُمان'},
+  'LB': {'en': 'Lebanon', 'es': 'Líbano', 'ar': 'لبنان'},
+  'SY': {'en': 'Syria', 'es': 'Siria', 'ar': 'سوريا'},
+  'JO': {'en': 'Jordan', 'es': 'Jordania', 'ar': 'الأردن'},
+  'PS': {'en': 'Palestine', 'es': 'Palestina', 'ar': 'فلسطين'},
+};
+
+extension CountryL10n on Country {
+  /// Country name in [lang] ('fr' | 'en' | 'es' | 'ar'); French fallback.
+  String localizedName(String lang) =>
+      lang == 'fr' ? name : (_kCountryNamesL10n[code]?[lang] ?? name);
+}
