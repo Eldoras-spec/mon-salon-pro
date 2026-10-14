@@ -1363,10 +1363,13 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                 const SizedBox(height: 14),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(16),
-                  child: SizedBox(
-                    height: 140,
+                  // Tall preview, whole image visible (portrait designs
+                  // were cropped to a thin strip at 140 px).
+                  child: Container(
+                    height: (MediaQuery.sizeOf(dc).height * 0.4).clamp(220.0, 360.0),
+                    color: AppColors.beige,
                     child: Stack(fit: StackFit.expand, children: [
-                      Image.network(previewUrl, fit: BoxFit.cover,
+                      Image.network(previewUrl, fit: BoxFit.contain,
                         errorBuilder: (_, _, _) => Container(color: AppColors.beige,
                           child: const Icon(Icons.image_outlined, color: AppColors.textDisabled, size: 36))),
                       if (isVideo)
