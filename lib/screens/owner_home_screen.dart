@@ -230,9 +230,9 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
               // Setup card — owner only. Gerants don't need the
               // onboarding tasks (salon setup is owner's responsibility).
               if (hasSetup) OwnerSetupCard(key: _setupKey),
-              todaySection,
-              // Tasks to do (hidden when empty)
+              // Tasks to do (hidden when empty) — right under setup (user choice).
               if (hasTasks) OwnerTasksCard(key: _tasksKey),
+              todaySection,
               // Revenue card (current month)
               Consumer(
                 builder: (context, ref, _) {
