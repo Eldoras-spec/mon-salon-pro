@@ -65,7 +65,7 @@ class TermsScreen extends StatelessWidget {
           '7 bis. Abonnements et paiements',
           '• Mon Salon propose trois plans : Free (gratuit : toutes les fonctionnalités sauf l\'assistante WhatsApp Zayna, les vidéos premium et la vérification WhatsApp des réservations en ligne ; équipe jusqu\'à 5 membres), Essentiel (Free + équipe illimitée), Business (Essentiel + assistante WhatsApp Zayna 1000 messages/mois inclus + vidéos premium + vérification WhatsApp des réservations en ligne).\n\n'
               '• Chaque salon démarre sur le plan Free. Le passage au plan Essentiel est proposé lors de l\'ajout d\'un 6e membre d\'équipe, et le passage au plan Business lors de l\'activation de l\'assistante Zayna.\n\n'
-              '• Lorsque la boutique d\'applications le propose, le premier abonnement peut inclure une période d\'essai gratuite d\'un mois. À la fin de l\'essai, l\'abonnement est facturé automatiquement, sauf annulation avant la fin de la période d\'essai.\n\n'
+              '• Lorsque la boutique d\'applications le propose, le premier abonnement au plan Essentiel peut inclure une période d\'essai gratuite d\'un mois (le plan Business n\'inclut pas de période d\'essai). À la fin de l\'essai, l\'abonnement est facturé automatiquement, sauf annulation avant la fin de la période d\'essai.\n\n'
               '• Les abonnements Essentiel et Business sont facturés mensuellement via Apple In-App Purchase, Google Play Billing ou Stripe selon la plateforme.\n\n'
               '• Vous pouvez annuler votre abonnement à tout moment ; il reste actif jusqu\'à la fin de la période payée.',
         ),
