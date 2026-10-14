@@ -93,6 +93,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
   String? _memberError;
   bool _isComplex = false;
   List<Map<String, dynamic>> _optionSteps = [];
+  // Options editor: highlight empty names once the owner tries to save.
+  bool _showOptErrors = false;
+  bool _previewOpen = true;
 
   // Scroll + section key so a validation error (e.g. no employee assigned)
   // can be brought into view after the keyboard is dismissed — otherwise on
@@ -166,6 +169,11 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
       _scrollToMemberError();
       return;
     }
+    if (_isComplex && _optionErrorCount > 0) {
+      setState(() => _showOptErrors = true);
+      return;
+    }
+    if (_isComplex) _nameSubSteps();
     // Start from the existing service so fields this form doesn't own
     // (visibleTo for private chat services, memberPriority, groupId…) are
     // preserved — rebuilding from scratch made private services public and
@@ -414,60 +422,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                           const SizedBox(height: 16),
                         ],
 
-                        // Complex service (options) card
-                        AppCard(
-                          padding: const EdgeInsets.all(14),
-                          border: _isComplex ? AppColors.greenLight : null,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                children: [
-                                  const IconTile(Icons.account_tree_outlined, bg: AppColors.greenSoft, fg: AppColors.green, size: 36, radius: 11),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      l?.tr('salon_service_complex') ?? 'Service avec options',
-                                      style: AppText.body(14.5, w: FontWeight.w700),
-                                    ),
-                                  ),
-                                  AppToggle(
-                                    value: _isComplex,
-                                    onChanged: (v) {
-                                      setState(() {
-                                        _isComplex = v;
-                                        if (v && _optionSteps.isEmpty) _addOptionStep();
-                                      });
-                                      if (v) {
-                                        ServiceOptionsTutorialDialog.showIfNeeded(context);
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                              // Option builder
-                              if (_isComplex) ...[
-                                const SizedBox(height: 10),
-                                Text(
-                                  l?.tr('salon_service_complex_hint') ?? 'Le client choisira parmi les options. Chaque option peut modifier le prix et la durée.',
-                                  style: AppText.muted(12.5),
-                                ),
-                                const SizedBox(height: 12),
-                                ..._buildOptionSteps(l),
-                                const SizedBox(height: 2),
-                                SoftButton(
-                                  l?.tr('salon_service_add_step') ?? 'Ajouter une étape',
-                                  icon: Icons.add_rounded,
-                                  height: 44,
-                                  onTap: () => setState(() {
-                                    final newId = 'step_${DateTime.now().millisecondsSinceEpoch}';
-                                    _optionSteps.add({'id': newId, 'label': '', 'choices': []});
-                                  }),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                        // Complex service (options) — design « Service avec options »
+                        _optionsToggleCard(l),
+                        if (_isComplex) ..._optionsEditor(l),
                         const SizedBox(height: 16),
 
                         // Online card payment (Stripe Connect) — visible only
@@ -488,11 +445,29 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                 ),
                 child: MaxWidth(
                   width: 680,
-                  child: PrimaryButton(
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (_showOptErrors && _optionErrorCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(children: [
+                        const Icon(Icons.error_outline_rounded, size: 17, color: _OC.error),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _tr(l, _optionErrorCount > 1 ? 'svc_opt_errBannerN' : 'svc_opt_errBanner1',
+                                _optionErrorCount > 1 ? '{n} champs à compléter avant d’enregistrer' : '1 champ à compléter avant d’enregistrer',
+                                {'n': _optionErrorCount}),
+                            style: AppText.body(13, w: FontWeight.w600, c: _OC.error),
+                          ),
+                        ),
+                      ]),
+                    ),
+                  PrimaryButton(
                     isEdit ? (l?.tr('common_save') ?? 'Enregistrer') : (l?.tr('common_add') ?? 'Ajouter'),
                     height: 52,
                     onTap: _submit,
                   ),
+                  ]),
                 ),
               ),
             ],
@@ -632,50 +607,33 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     );
   }
 
-  // ── Complex service option builder ─────────────────────────────
+  // ── Complex service option builder (design « Service avec options ») ──
+  //
+  // Data format unchanged: steps {id, label, choices[]}; a choice is
+  // {id, label, priceModifier, durationModifier, nextOptionId?, isCustom?,
+  // isGallery?, galleryItems?}. A choice's sub-options are the choices of
+  // the step its nextOptionId points to (rendered inline, never as a root).
 
-  void _addOptionStep() {
+  void _addOptionStep({int choices = 2}) {
     setState(() {
-      final stepTs = DateTime.now().millisecondsSinceEpoch;
+      final ts = DateTime.now().millisecondsSinceEpoch;
       _optionSteps.add({
-        'id': 'step$stepTs',
+        'id': 'step$ts',
         'label': '',
         'choices': <Map<String, dynamic>>[
-          {
-            'id': 'c${stepTs}_1',
-            'label': '',
-            'priceModifier': 0,
-            'durationModifier': 0,
-            'nextOptionId': null,
-          },
-          {
-            'id': 'c${stepTs}_2',
-            'label': '',
-            'priceModifier': 0,
-            'durationModifier': 0,
-            'nextOptionId': null,
-          },
+          for (var i = 1; i <= choices; i++) _newChoice('c${ts}_$i'),
         ],
       });
     });
   }
 
-  /// Find the root step (first step, or the one not referenced as nextOptionId by any choice)
-  String? get _rootStepId {
-    if (_optionSteps.isEmpty) return null;
-    final referenced = <String>{};
-    for (final s in _optionSteps) {
-      for (final c in (s['choices'] as List? ?? [])) {
-        final next = c['nextOptionId'];
-        if (next != null) referenced.add(next as String);
-      }
-    }
-    // First step not referenced by anyone
-    for (final s in _optionSteps) {
-      if (!referenced.contains(s['id'])) return s['id'] as String;
-    }
-    return _optionSteps.first['id'] as String;
-  }
+  Map<String, dynamic> _newChoice([String? id]) => {
+        'id': id ?? 'c${DateTime.now().microsecondsSinceEpoch}',
+        'label': '',
+        'priceModifier': 0,
+        'durationModifier': 0,
+        'nextOptionId': null,
+      };
 
   Map<String, dynamic>? _findStep(String id) {
     for (final s in _optionSteps) {
@@ -684,566 +642,861 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     return null;
   }
 
-  List<Widget> _buildOptionSteps(AppLocalizations? l) {
-    // Only render root steps (not sub-steps referenced by choices)
-    final linkedIds = <String>{};
-    for (final step in _optionSteps) {
-      for (final c in (step['choices'] as List? ?? [])) {
-        if (c is Map && c['nextOptionId'] != null) linkedIds.add(c['nextOptionId'] as String);
-      }
-    }
-    final rootSteps = _optionSteps.where((s) => !linkedIds.contains(s['id'])).toList();
-    return rootSteps.asMap().entries.map((e) => _buildStepWidget(l, e.value['id'] as String, 0, rootIndex: e.key)).toList();
+  /// Choices of a step as a mutable typed list (written back to the step).
+  List<Map<String, dynamic>> _choicesOf(Map<String, dynamic> step) {
+    final raw = step['choices'] as List? ?? const [];
+    final list = raw is List<Map<String, dynamic>>
+        ? raw
+        : raw.map((c) => Map<String, dynamic>.from(c as Map)).toList();
+    step['choices'] = list;
+    return list;
   }
 
-  Widget _buildStepWidget(AppLocalizations? l, String stepId, int depth, {int rootIndex = 0}) {
-    final stepIdx = _optionSteps.indexWhere((s) => s['id'] == stepId);
-    if (stepIdx < 0) return const SizedBox.shrink();
-    final step = _optionSteps[stepIdx];
-    final choices = List<Map<String, dynamic>>.from(step['choices'] ?? []);
+  List<Map<String, dynamic>> get _rootSteps {
+    final linked = <String>{};
+    for (final s in _optionSteps) {
+      for (final c in (s['choices'] as List? ?? const [])) {
+        if (c is Map && c['nextOptionId'] != null) linked.add(c['nextOptionId'] as String);
+      }
+    }
+    return _optionSteps.where((s) => !linked.contains(s['id'])).toList();
+  }
 
-    return Container(
-      margin: EdgeInsets.only(bottom: 10, left: depth > 0 ? 14.0 : 0),
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
-      decoration: BoxDecoration(
-        color: depth == 0 ? AppColors.cream : AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: depth == 0 ? null : Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Step header
-          Row(
-            children: [
-              Container(
-                width: 26, height: 26,
-                decoration: BoxDecoration(
-                  color: depth == 0 ? AppColors.green : AppColors.greenLight,
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: depth == 0
-                      ? Text('${rootIndex + 1}', style: AppText.body(12.5, w: FontWeight.w800, c: Colors.white))
-                      : const Icon(Icons.subdirectory_arrow_right_rounded, size: 15, color: AppColors.greenOk),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: TextEditingController(text: step['label'] ?? ''),
-                  onChanged: (v) => _optionSteps[stepIdx]['label'] = v,
-                  style: AppText.body(14, w: FontWeight.w700),
-                  decoration: InputDecoration(
-                    hintText: l?.tr('salon_service_step_label') ?? 'Nom de l\'étape (ex. Type)',
-                    hintStyle: AppText.body(13, w: FontWeight.w600, c: AppColors.textDisabled),
-                    isDense: true,
-                    filled: false,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                  ),
-                ),
-              ),
-              _iconAction(
-                Icons.delete_outline,
-                AppColors.redFg,
-                () => setState(() {
-                  _removeStepAndChildren(stepId);
-                }),
-              ),
-            ],
+  bool _blank(Object? v) => (v as String? ?? '').trim().isEmpty;
+
+  _ChoiceKind _kindOf(Map<String, dynamic> c) {
+    if (c['isCustom'] == true) return _ChoiceKind.whatsapp;
+    if (c['isGallery'] == true) return _ChoiceKind.gallery;
+    if (c['nextOptionId'] != null) return _ChoiceKind.sub;
+    return _ChoiceKind.simple;
+  }
+
+  /// Sub-option rows of a choice (choices of its linked step).
+  List<Map<String, dynamic>> _subsOf(Map<String, dynamic> c) {
+    final id = c['nextOptionId'] as String?;
+    final step = id == null ? null : _findStep(id);
+    return step == null ? <Map<String, dynamic>>[] : _choicesOf(step);
+  }
+
+  /// Number of empty required names (shown once the owner tries to save).
+  int get _optionErrorCount {
+    if (!_isComplex) return 0;
+    var n = 0;
+    for (final s in _rootSteps) {
+      if (_blank(s['label'])) n++;
+      for (final c in _choicesOf(s)) {
+        if (_blank(c['label'])) n++;
+        if (_kindOf(c) == _ChoiceKind.sub) n += _subsOf(c).where((u) => _blank(u['label'])).length;
+      }
+    }
+    return n;
+  }
+
+  bool get _isFirstRun {
+    final roots = _rootSteps;
+    if (roots.length != 1 || !_blank(roots.first['label'])) return false;
+    return _choicesOf(roots.first).every((c) =>
+        _blank(c['label']) && (c['priceModifier'] ?? 0) == 0 && (c['durationModifier'] ?? 0) == 0);
+  }
+
+  /// Sub-steps have no name field in the editor: name them after their choice.
+  void _nameSubSteps() {
+    for (final s in _optionSteps) {
+      for (final c in _choicesOf(s)) {
+        final sub = c['nextOptionId'] == null ? null : _findStep(c['nextOptionId'] as String);
+        if (sub != null && _blank(sub['label'])) sub['label'] = (c['label'] as String? ?? '').trim();
+      }
+    }
+  }
+
+  String _extraText(Object? price, Object? minutes) {
+    final p = (price as num?) ?? 0;
+    final m = (minutes as num?) ?? 0;
+    final parts = <String>[];
+    if (p != 0) parts.add('${p < 0 ? '−' : '+'}${CurrencyHelper.format(p.abs().toDouble(), widget.currency)}');
+    if (m != 0) parts.add('${m < 0 ? '−' : '+'}${m.abs()} min');
+    return parts.join(' · ');
+  }
+
+  String _tr(AppLocalizations? l, String key, String fb, [Map<String, Object>? args]) {
+    var s = l?.tr(key) ?? fb;
+    if (s == key) s = fb;
+    args?.forEach((k, v) => s = s.replaceAll('{$k}', '$v'));
+    return s;
+  }
+
+  // ── Option cards ──
+
+  Widget _optionsToggleCard(AppLocalizations? l) => Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: _OC.card, borderRadius: BorderRadius.circular(18), border: Border.all(color: _OC.line)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(l?.tr('salon_service_complex') ?? 'Service avec options', style: AppText.body(16, w: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(_tr(l, 'svc_opt_optDesc', 'La cliente choisira parmi les options. Chaque option peut modifier le prix et la durée.'),
+                  style: AppText.body(13.5, c: _OC.text2, h: 1.45)),
+            ]),
           ),
-          const SizedBox(height: 6),
-
-          // Choices
-          ...choices.asMap().entries.map((cEntry) {
-            final cIdx = cEntry.key;
-            final choice = cEntry.value;
-            final isCustom = choice['isCustom'] == true;
-            final isGallery = choice['isGallery'] == true;
-            final accent = isCustom
-                ? AppColors.greenOk
-                : isGallery
-                    ? AppColors.plumFg
-                    : AppColors.border;
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Choice row
-                Container(
-                  margin: const EdgeInsets.only(bottom: 6, right: 4),
-                  padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
-                  decoration: BoxDecoration(
-                    color: depth == 0 ? AppColors.white : AppColors.cream,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Custom badge
-                      if (isCustom)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Pill(
-                            l?.tr('salon_service_custom_choice') ?? 'Choix personnalisé → WhatsApp',
-                            icon: Icons.chat_bubble_outline_rounded,
-                            bg: AppColors.greenLight,
-                            fg: AppColors.greenOk,
-                          ),
-                        ),
-                      // Gallery badge
-                      if (isGallery)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Pill(
-                            '${l?.tr('salon_service_gallery_badge') ?? 'Galerie de designs'} (${(choice['galleryItems'] as List?)?.length ?? 0})',
-                            icon: Icons.photo_library_outlined,
-                            bg: AppColors.plumBg,
-                            fg: AppColors.plumFg,
-                          ),
-                        ),
-                      // Label + options + delete
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: TextEditingController(text: choice['label'] ?? ''),
-                              onChanged: (v) {
-                                final ch = List<Map<String, dynamic>>.from(_optionSteps[stepIdx]['choices']);
-                                ch[cIdx]['label'] = v;
-                                _optionSteps[stepIdx]['choices'] = ch;
-                              },
-                              style: AppText.body(13.5, w: FontWeight.w600, c: isCustom ? AppColors.greenOk : isGallery ? AppColors.plumFg : AppColors.greenDeep),
-                              decoration: _compactDecoration(
-                                hint: isCustom
-                                    ? (l?.tr('salon_service_custom_hint') ?? 'Ex: Design personnalisé')
-                                    : (l?.tr('salon_service_choice_label') ?? 'Nom du choix'),
-                                borderColor: accent,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 2),
-                          // Options menu button
-                          _iconAction(Icons.more_vert_rounded, AppColors.textMuted, () => _showChoiceOptions(stepIdx, cIdx, l)),
-                          _iconAction(
-                            Icons.close_rounded,
-                            AppColors.textMuted,
-                            () => setState(() {
-                              if (choice['nextOptionId'] != null) {
-                                _removeStepAndChildren(choice['nextOptionId'] as String);
-                              }
-                              if (choice['isGallery'] == true) {
-                                _deleteAllGalleryFilesFromChoice(choice);
-                              }
-                              final ch = List<Map<String, dynamic>>.from(_optionSteps[stepIdx]['choices']);
-                              ch.removeAt(cIdx);
-                              _optionSteps[stepIdx]['choices'] = ch;
-                            }),
-                          ),
-                        ],
-                      ),
-                      // Price + Duration (hidden for custom/gallery choices)
-                      if (!isCustom && !isGallery) ...[
-                        const SizedBox(height: 8),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: Row(
-                            children: [
-                              Expanded(child: _modifierField(stepIdx, cIdx, 'priceModifier', '+/- ${CurrencyHelper.symbol(widget.currency)}', Icons.payments_outlined)),
-                              const SizedBox(width: 8),
-                              Expanded(child: _modifierField(stepIdx, cIdx, 'durationModifier', '+/- min', Icons.schedule_rounded)),
-                            ],
-                          ),
-                        ),
-                      ],
-                      // Gallery manage button
-                      if (isGallery)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8, right: 6),
-                          child: SoftButton(
-                            l?.tr('salon_service_manage_gallery') ?? 'Gérer la galerie',
-                            icon: Icons.photo_library_outlined,
-                            bg: AppColors.plumBg,
-                            fg: AppColors.plumFg,
-                            height: 42,
-                            onTap: () => _showGalleryManager(stepIdx, cIdx, l),
-                          ),
-                        ),
-                      // Sub-options indicator
-                      if (choice['nextOptionId'] != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Row(children: [
-                            const Icon(Icons.subdirectory_arrow_right_rounded, size: 15, color: AppColors.green),
-                            const SizedBox(width: 4),
-                            Text(l?.tr('salon_service_has_suboptions') ?? 'A des sous-options ↓',
-                              style: AppText.body(12, w: FontWeight.w700, c: AppColors.green)),
-                          ]),
-                        ),
-                    ],
-                  ),
-                ),
-                // Render linked sub-step inline
-                if (choice['nextOptionId'] != null)
-                  _buildStepWidget(l, choice['nextOptionId'] as String, depth + 1),
-              ],
-            );
-          }),
-
-          // Add choice button
-          TextButton.icon(
-            onPressed: () => setState(() {
-              final ch = List<Map<String, dynamic>>.from(_optionSteps[stepIdx]['choices'] ?? []);
-              ch.add({
-                'id': 'c${DateTime.now().millisecondsSinceEpoch}',
-                'label': '',
-                'priceModifier': 0,
-                'durationModifier': 0,
-                'nextOptionId': null,
+          const SizedBox(width: 12),
+          AppToggle(
+            value: _isComplex,
+            onChanged: (v) {
+              setState(() {
+                _isComplex = v;
+                _showOptErrors = false;
               });
-              _optionSteps[stepIdx]['choices'] = ch;
-            }),
-            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-            label: Text(
-              l?.tr('salon_service_add_choice') ?? 'Ajouter un choix',
-              style: AppText.body(13, w: FontWeight.w700, c: AppColors.green),
+              if (v && _optionSteps.isEmpty) _addOptionStep();
+              if (v) ServiceOptionsTutorialDialog.showIfNeeded(context);
+            },
+          ),
+        ]),
+      );
+
+  List<Widget> _optionsEditor(AppLocalizations? l) {
+    final roots = _rootSteps;
+    return [
+      const SizedBox(height: 14),
+      if (_isFirstRun)
+        Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(color: _OC.mintSoft, borderRadius: BorderRadius.circular(14)),
+          child: Text(
+            _tr(l, 'svc_opt_help', 'Donnez un nom à l’étape (ex. « Longueur »), puis écrivez les choix proposés à la cliente. Laissez 0 si un choix ne change ni le prix ni la durée.'),
+            style: AppText.body(13.5, h: 1.5),
+          ),
+        ),
+      for (var i = 0; i < roots.length; i++) ...[_stepCard(l, roots[i], i), const SizedBox(height: 14)],
+      _DashedBox(
+        height: 54,
+        color: AppColors.green,
+        radius: 16,
+        onTap: () => _addOptionStep(choices: 1),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.add_rounded, color: AppColors.green, size: 20),
+          const SizedBox(width: 8),
+          Text(l?.tr('salon_service_add_step') ?? 'Ajouter une étape', style: AppText.body(15.5, w: FontWeight.w700)),
+        ]),
+      ),
+      const SizedBox(height: 14),
+      _optionsPreview(l),
+    ];
+  }
+
+  Widget _stepCard(AppLocalizations? l, Map<String, dynamic> step, int index) {
+    final choices = _choicesOf(step);
+    final stepErr = _showOptErrors && _blank(step['label']);
+    final anyErr = stepErr ||
+        (_showOptErrors &&
+            choices.any((c) => _blank(c['label']) ||
+                (_kindOf(c) == _ChoiceKind.sub && _subsOf(c).any((u) => _blank(u['label'])))));
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      decoration: BoxDecoration(
+        color: _OC.card,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: anyErr ? const Color(0xFFE3B4A8) : _OC.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: AppColors.greenDark, borderRadius: BorderRadius.circular(999)),
+            child: Text('${_tr(l, 'svc_opt_step', 'Étape')} ${index + 1}', style: AppText.body(12, w: FontWeight.w700, c: AppColors.cream)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(_tr(l, 'svc_opt_count', '{n} choix', {'n': choices.length}), style: AppText.body(13, c: _OC.muted))),
+          IconButton(
+            tooltip: _tr(l, 'svc_opt_delete', 'Supprimer'),
+            onPressed: () => _confirmDeleteStep(l, step, index),
+            icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Color(0xFF8A8D80)),
+          ),
+        ]),
+        TextFormField(
+          key: ValueKey('step-${step['id']}'),
+          initialValue: step['label'] as String? ?? '',
+          onChanged: (v) => setState(() => step['label'] = v),
+          style: AppText.title(24),
+          decoration: InputDecoration(
+            hintText: _tr(l, 'svc_opt_stepPh', 'ex. Longueur'),
+            hintStyle: AppText.title(24).copyWith(color: _OC.hint),
+            isDense: true,
+            filled: false,
+            contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+            enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: stepErr ? _OC.error : _OC.line, width: 2)),
+            focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: stepErr ? _OC.error : AppColors.green, width: 2)),
+          ),
+        ),
+        if (stepErr)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_tr(l, 'svc_opt_errStep', 'Nom de l’étape requis'), style: AppText.body(12.5, w: FontWeight.w600, c: _OC.error)),
+          ),
+        const SizedBox(height: 6),
+        for (var ci = 0; ci < choices.length; ci++) _choiceRow(l, step, ci),
+        const Divider(height: 1, color: _OC.lineSoft),
+        TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+            alignment: AlignmentDirectional.centerStart,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+          ),
+          onPressed: () => setState(() => _choicesOf(step).add(_newChoice())),
+          child: Row(children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: const BoxDecoration(color: _OC.mintSoft, shape: BoxShape.circle),
+              child: const Icon(Icons.add_rounded, size: 17, color: AppColors.green),
             ),
+            const SizedBox(width: 8),
+            Text(l?.tr('salon_service_add_choice') ?? 'Ajouter un choix', style: AppText.body(15, w: FontWeight.w700, c: AppColors.green)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _confirmDeleteStep(AppLocalizations? l, Map<String, dynamic> step, int index) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: _OC.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(_tr(l, 'svc_opt_delTitle', 'Supprimer l’étape {n} ?', {'n': index + 1}), style: AppText.title(20)),
+        content: Text(
+          _tr(l, 'svc_opt_delBody', 'L’étape et ses {n} choix seront supprimés.', {'n': _choicesOf(step).length}),
+          style: AppText.body(14, c: _OC.text2, h: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l?.tr('common_cancel') ?? 'Annuler', style: AppText.body(15, w: FontWeight.w700)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _OC.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(_tr(l, 'svc_opt_delete', 'Supprimer'), style: AppText.body(15, w: FontWeight.w700, c: Colors.white)),
           ),
         ],
       ),
     );
+    if (ok == true) setState(() => _removeStepAndChildren(step['id'] as String));
   }
 
-  /// Small square icon button (≥ 40 px touch target) used in step/choice rows.
-  Widget _iconAction(IconData icon, Color color, VoidCallback onTap) => SizedBox(
-        width: 40,
-        height: 40,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Icon(icon, size: 19, color: color),
-        ),
-      );
-
-  InputDecoration _compactDecoration({required String hint, Color borderColor = AppColors.border, Widget? prefixIcon}) {
-    OutlineInputBorder b(Color c, [double w = 1]) => OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: c, width: w),
-        );
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: AppText.body(12.5, w: FontWeight.w600, c: AppColors.textDisabled),
-      isDense: true,
-      filled: true,
-      fillColor: AppColors.white,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-      prefixIcon: prefixIcon,
-      prefixIconConstraints: const BoxConstraints(minWidth: 30),
-      border: b(borderColor),
-      enabledBorder: b(borderColor),
-      focusedBorder: b(AppColors.green, 1.5),
-    );
-  }
-
-  Widget _modifierField(int stepIdx, int choiceIdx, String field, String hint, IconData icon) {
-    final choices = List<Map<String, dynamic>>.from(_optionSteps[stepIdx]['choices']);
-    final value = choices[choiceIdx][field] ?? 0;
-
-    return TextField(
-      controller: TextEditingController(text: value == 0 ? '' : '$value'),
-      onChanged: (v) {
-        final ch = List<Map<String, dynamic>>.from(_optionSteps[stepIdx]['choices']);
-        ch[choiceIdx][field] = int.tryParse(v) ?? 0;
-        _optionSteps[stepIdx]['choices'] = ch;
-      },
-      keyboardType: TextInputType.number,
-      style: AppText.body(13, w: FontWeight.w600),
-      decoration: _compactDecoration(
-        hint: hint,
-        prefixIcon: Padding(
-          padding: const EdgeInsets.only(left: 8),
-          child: Icon(icon, size: 15, color: AppColors.textMuted),
-        ),
-      ),
-    );
-  }
-
-  /// One selectable line in the choice-options sheet.
-  Widget _choiceOptionRow({
-    required bool active,
-    required IconData icon,
-    required Color bg,
-    required Color fg,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return ListRow(
-      leading: IconTile(icon, bg: bg, fg: fg, size: 40, radius: 12),
-      title: title,
-      subtitle: subtitle,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-      trailing: Icon(
-        active ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-        color: active ? fg : AppColors.textDisabled,
-        size: 22,
-      ),
-      onTap: onTap,
-    );
-  }
-
-  void _showChoiceOptions(int stepIdx, int choiceIdx, AppLocalizations? l) {
-    final ch = List<Map<String, dynamic>>.from(_optionSteps[stepIdx]['choices']);
-    final choice = ch[choiceIdx];
-    final isCustom = choice['isCustom'] == true;
-    final isGallery = choice['isGallery'] == true;
-    final hasSubOptions = choice['nextOptionId'] != null;
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(l?.tr('salon_service_choice_options') ?? 'Options du choix',
-                style: AppText.title(21)),
-              const SizedBox(height: 10),
-              // Option 1: Custom WhatsApp
-              _choiceOptionRow(
-                active: isCustom,
-                icon: Icons.chat_bubble_outline_rounded,
-                bg: AppColors.greenLight,
-                fg: AppColors.greenOk,
-                title: l?.tr('salon_service_make_custom') ?? 'Choix personnalisé (→ WhatsApp)',
-                subtitle: l?.tr('salon_service_make_custom_desc') ?? 'Le client sera redirigé vers WhatsApp avec un récapitulatif',
-                onTap: () {
-                  Navigator.pop(ctx);
-                  setState(() {
-                    ch[choiceIdx]['isCustom'] = !isCustom;
-                    if (!isCustom) {
-                      ch[choiceIdx]['priceModifier'] = 0;
-                      ch[choiceIdx]['durationModifier'] = 0;
-                      // Remove sub-options if making custom
-                      if (ch[choiceIdx]['nextOptionId'] != null) {
-                        _removeStepAndChildren(ch[choiceIdx]['nextOptionId'] as String);
-                        ch[choiceIdx]['nextOptionId'] = null;
-                      }
-                    }
-                    _optionSteps[stepIdx]['choices'] = ch;
-                  });
-                },
+  Widget _choiceRow(AppLocalizations? l, Map<String, dynamic> step, int ci) {
+    final c = _choicesOf(step)[ci];
+    final kind = _kindOf(c);
+    final err = _showOptErrors && _blank(c['label']);
+    final hasNums = kind == _ChoiceKind.simple || kind == _ChoiceKind.sub;
+    final (bBg, bFg) = _badgeColors(kind);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: ci == 0 ? Colors.transparent : _OC.lineSoft))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // name | +price | +duration — one line when wide enough
+        LayoutBuilder(builder: (ctx, box) {
+          final nameField = _OptField(
+            key: ValueKey('c-${c['id']}'),
+            initial: c['label'] as String? ?? '',
+            hint: kind == _ChoiceKind.whatsapp
+                ? (l?.tr('salon_service_custom_hint') ?? 'Ex: Design personnalisé')
+                : _tr(l, 'svc_opt_choicePh', 'Choix {n}', {'n': ci + 1}),
+            error: err,
+            height: 44,
+            bold: true,
+            onChanged: (v) => setState(() => c['label'] = v),
+          );
+          if (!hasNums) return nameField;
+          final nums = Row(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: 84, child: _priceField(c)),
+            const SizedBox(width: 8),
+            SizedBox(width: 80, child: _minutesField(c)),
+          ]);
+          if (box.maxWidth >= 90 + 8 + 172) return Row(children: [Expanded(child: nameField), const SizedBox(width: 8), nums]);
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [nameField, const SizedBox(height: 8), nums]);
+        }),
+        if (err)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_tr(l, 'svc_opt_errChoice', 'Nom du choix requis'), style: AppText.body(12.5, w: FontWeight.w600, c: _OC.error)),
+          ),
+        const SizedBox(height: 10),
+        Row(children: [
+          Material(
+            color: bBg,
+            shape: const StadiumBorder(),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: () => _pickChoiceType(l, step, ci),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 7, 8, 7),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(_kindIcon(kind), size: 15, color: bFg),
+                  const SizedBox(width: 6),
+                  Text(_badgeLabel(l, c, kind), style: AppText.body(12.5, w: FontWeight.w700, c: bFg)),
+                  const SizedBox(width: 4),
+                  Icon(Icons.expand_more_rounded, size: 16, color: bFg.withValues(alpha: .7)),
+                ]),
               ),
-              // Option 2: Sub-options
-              if (!isCustom)
-                _choiceOptionRow(
-                  active: hasSubOptions,
-                  icon: Icons.account_tree_outlined,
-                  bg: AppColors.greenSoft,
-                  fg: AppColors.green,
-                  title: l?.tr('salon_service_add_suboptions') ?? 'Sous-options',
-                  subtitle: hasSubOptions
-                      ? (l?.tr('salon_service_remove_suboptions') ?? 'Appuyez pour retirer les sous-options')
-                      : (l?.tr('salon_service_suboptions_desc') ?? 'Ajouter des choix supplémentaires liés à cette option'),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    setState(() {
-                      if (hasSubOptions) {
-                        // Remove sub-options
-                        _removeStepAndChildren(choice['nextOptionId'] as String);
-                        ch[choiceIdx]['nextOptionId'] = null;
-                      } else {
-                        // Add sub-options
-                        final newId = 'step_${DateTime.now().millisecondsSinceEpoch}';
-                        _optionSteps.add({'id': newId, 'label': '', 'choices': []});
-                        ch[choiceIdx]['nextOptionId'] = newId;
-                      }
-                      _optionSteps[stepIdx]['choices'] = ch;
-                    });
-                  },
-                ),
-              // Option 3: Gallery of designs
-              if (!isCustom)
-                _choiceOptionRow(
-                  active: isGallery,
-                  icon: Icons.photo_library_outlined,
-                  bg: AppColors.plumBg,
-                  fg: AppColors.plumFg,
-                  title: l?.tr('salon_service_make_gallery') ?? 'Galerie de designs',
-                  subtitle: l?.tr('salon_service_gallery_desc') ?? 'Le client choisira un design depuis vos images/vidéos',
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    if (isGallery) {
-                      _deleteAllGalleryFilesFromChoice(ch[choiceIdx]);
-                      setState(() {
-                        ch[choiceIdx]['isGallery'] = false;
-                        ch[choiceIdx].remove('galleryItems');
-                        _optionSteps[stepIdx]['choices'] = ch;
-                      });
-                    } else {
-                      setState(() {
-                        ch[choiceIdx]['isGallery'] = true;
-                        ch[choiceIdx]['galleryItems'] = ch[choiceIdx]['galleryItems'] ?? [];
-                        ch[choiceIdx]['priceModifier'] = 0;
-                        ch[choiceIdx]['durationModifier'] = 0;
-                        _optionSteps[stepIdx]['choices'] = ch;
-                      });
-                    }
-                  },
-                ),
-            ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: kind == _ChoiceKind.whatsapp
+                ? Text(_tr(l, 'svc_opt_noteWa', 'Redirige vers WhatsApp avec un récapitulatif'), style: AppText.body(12.5, c: _OC.muted, h: 1.35))
+                : const SizedBox(),
+          ),
+          IconButton(
+            onPressed: () => setState(() {
+              if (c['nextOptionId'] != null) _removeStepAndChildren(c['nextOptionId'] as String);
+              if (c['isGallery'] == true) _deleteAllGalleryFilesFromChoice(c);
+              _choicesOf(step).removeAt(ci);
+            }),
+            icon: const Icon(Icons.delete_outline_rounded, size: 19, color: Color(0xFF9A9C90)),
+          ),
+        ]),
+        if (kind == _ChoiceKind.gallery) ...[
+          const SizedBox(height: 10),
+          _galleryStrip(l, step, ci),
+        ],
+        if (c['nextOptionId'] != null) ...[
+          const SizedBox(height: 10),
+          _subOptionsBlock(l, c),
+        ],
+      ]),
+    );
+  }
+
+  Widget _galleryStrip(AppLocalizations? l, Map<String, dynamic> step, int ci) {
+    final items = List<Map<String, dynamic>>.from(
+        ((_choicesOf(step)[ci]['galleryItems'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)));
+    return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      if (items.isEmpty)
+        SizedBox(
+          width: 160,
+          child: _DashedBox(height: 52, child: Text(_tr(l, 'svc_opt_noDesign', 'Aucun design ajouté'), style: AppText.body(13, c: _OC.muted))),
+        ),
+      for (final it in items.take(4)) SizedBox(width: 52, height: 52, child: _DesignThumb(item: it, radius: 12, playSize: 18)),
+      if (items.length > 4)
+        Container(
+          width: 52,
+          height: 52,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: _OC.lineSoft, borderRadius: BorderRadius.circular(12)),
+          child: Text('+${items.length - 4}', style: AppText.body(13, w: FontWeight.w700, c: _OC.text2)),
+        ),
+      OutlinedButton(
+        onPressed: () => _showGalleryManager(_optionSteps.indexOf(step), ci, l),
+        style: OutlinedButton.styleFrom(
+          side: const BorderSide(color: AppColors.green, width: 1.5),
+          foregroundColor: AppColors.green,
+          minimumSize: const Size(0, 40),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+        child: Text(l?.tr('salon_service_manage_gallery') ?? 'Gérer la galerie', style: AppText.body(13.5, w: FontWeight.w700, c: AppColors.green)),
+      ),
+    ]);
+  }
+
+  Widget _subOptionsBlock(AppLocalizations? l, Map<String, dynamic> c) {
+    final subs = _subsOf(c);
+    return Container(
+      margin: const EdgeInsetsDirectional.only(start: 10),
+      padding: const EdgeInsetsDirectional.only(start: 14),
+      decoration: const BoxDecoration(border: BorderDirectional(start: BorderSide(color: AppColors.greenMint, width: 2))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(_tr(l, 'svc_opt_subHint', 'Ajouter des choix supplémentaires liés à cette option'), style: AppText.body(12.5, c: _OC.muted)),
+        const SizedBox(height: 8),
+        for (var i = 0; i < subs.length; i++) _subRow(l, c, subs, i),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: () => setState(() => _subsOf(c).add(_newChoice())),
+            icon: const Icon(Icons.add_rounded, size: 17, color: AppColors.green),
+            label: Text(_tr(l, 'svc_opt_addSub', 'Ajouter une sous-option'), style: AppText.body(13.5, w: FontWeight.w700, c: AppColors.green)),
           ),
         ),
-      ),
+      ]),
     );
   }
 
+  Widget _subRow(AppLocalizations? l, Map<String, dynamic> parent, List<Map<String, dynamic>> subs, int i) {
+    final u = subs[i];
+    final err = _showOptErrors && _blank(u['label']);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: _OptField(
+              key: ValueKey('u-${u['id']}'),
+              initial: u['label'] as String? ?? '',
+              hint: _tr(l, 'svc_opt_subPh', 'Nom de la sous-option'),
+              error: err,
+              height: 40,
+              fontSize: 14,
+              onChanged: (v) => setState(() => u['label'] = v),
+            ),
+          ),
+          const SizedBox(width: 6),
+          SizedBox(width: 76, child: _priceField(u, height: 40, small: true)),
+          const SizedBox(width: 6),
+          SizedBox(width: 72, child: _minutesField(u, height: 40, small: true)),
+          SizedBox(
+            width: 30,
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              onPressed: () => setState(() {
+                if (u['nextOptionId'] != null) _removeStepAndChildren(u['nextOptionId'] as String);
+                if (u['isGallery'] == true) _deleteAllGalleryFilesFromChoice(u);
+                _subsOf(parent).removeAt(i);
+              }),
+              icon: const Icon(Icons.close_rounded, size: 17, color: Color(0xFF9A9C90)),
+            ),
+          ),
+        ]),
+        if (err)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(_tr(l, 'svc_opt_errChoice', 'Nom du choix requis'), style: AppText.body(12, w: FontWeight.w600, c: _OC.error)),
+          ),
+      ]),
+    );
+  }
+
+  Widget _priceField(Map<String, dynamic> c, {double height = 44, bool small = false}) => _SignedField(
+        key: ValueKey('p-${c['id']}'),
+        initial: (c['priceModifier'] as num?) ?? 0,
+        unit: CurrencyHelper.symbol(widget.currency),
+        decimal: true,
+        height: height,
+        small: small,
+        onChanged: (v) => setState(() => c['priceModifier'] = v),
+      );
+
+  Widget _minutesField(Map<String, dynamic> c, {double height = 44, bool small = false}) => _SignedField(
+        key: ValueKey('m-${c['id']}'),
+        initial: (c['durationModifier'] as num?) ?? 0,
+        unit: 'min',
+        height: height,
+        small: small,
+        onChanged: (v) => setState(() => c['durationModifier'] = v.toInt()),
+      );
+
+  IconData _kindIcon(_ChoiceKind k) => switch (k) {
+        _ChoiceKind.simple => Icons.radio_button_checked_rounded,
+        _ChoiceKind.whatsapp => Icons.chat_bubble_outline_rounded,
+        _ChoiceKind.gallery => Icons.photo_library_outlined,
+        _ChoiceKind.sub => Icons.subdirectory_arrow_right_rounded,
+      };
+
+  (Color, Color) _badgeColors(_ChoiceKind k) => switch (k) {
+        _ChoiceKind.simple => (const Color(0xFFEFEAE1), const Color(0xFF4D5446)),
+        _ChoiceKind.whatsapp => (_OC.waSoft, AppColors.greenDark),
+        _ChoiceKind.gallery => (AppColors.greenMint, AppColors.greenDark),
+        _ChoiceKind.sub => (AppColors.greenDark, AppColors.cream),
+      };
+
+  String _badgeLabel(AppLocalizations? l, Map<String, dynamic> c, _ChoiceKind k) => switch (k) {
+        _ChoiceKind.simple => _tr(l, 'svc_opt_bSimple', 'Simple'),
+        _ChoiceKind.whatsapp => _tr(l, 'svc_opt_bWa', 'WhatsApp'),
+        _ChoiceKind.gallery => _tr(l, 'svc_opt_bGal', 'Galerie · {n} designs', {'n': (c['galleryItems'] as List?)?.length ?? 0}),
+        _ChoiceKind.sub => _tr(l, 'svc_opt_bSub', 'Sous-options · {n}', {'n': _subsOf(c).length}),
+      };
+
+  String _kindTitle(AppLocalizations? l, _ChoiceKind k) => switch (k) {
+        _ChoiceKind.simple => _tr(l, 'svc_opt_tSimple', 'Choix simple'),
+        _ChoiceKind.whatsapp => _tr(l, 'svc_opt_tWa', 'Choix personnalisé → WhatsApp'),
+        _ChoiceKind.gallery => _tr(l, 'svc_opt_tGal', 'Galerie de designs'),
+        _ChoiceKind.sub => _tr(l, 'svc_opt_tSub', 'Sous-options'),
+      };
+
+  String _kindDesc(AppLocalizations? l, _ChoiceKind k) => switch (k) {
+        _ChoiceKind.simple => _tr(l, 'svc_opt_dSimple', 'Un nom, un supplément de prix et un supplément de durée.'),
+        _ChoiceKind.whatsapp => _tr(l, 'svc_opt_dWa', 'La cliente est redirigée vers WhatsApp avec un récapitulatif. Pas de prix ni de durée.'),
+        _ChoiceKind.gallery => _tr(l, 'svc_opt_dGal', 'La cliente choisit un design parmi les photos et vidéos du salon. Chaque design a son prix et sa durée.'),
+        _ChoiceKind.sub => _tr(l, 'svc_opt_dSub', 'Ce choix ouvre des choix supplémentaires liés à lui.'),
+      };
+
+  /// Explicit type picker (replaces the old hidden « ⋮ » menu).
+  Future<void> _pickChoiceType(AppLocalizations? l, Map<String, dynamic> step, int ci) async {
+    final c = _choicesOf(step)[ci];
+    final current = _kindOf(c);
+    final picked = await showModalBottomSheet<_ChoiceKind>(
+      context: context,
+      backgroundColor: _OC.card,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const _Grabber(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+              child: Text(_tr(l, 'svc_opt_typeTitle', 'Type de choix'), style: AppText.title(21)),
+            ),
+            for (final k in _ChoiceKind.values)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => Navigator.pop(ctx, k),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: current == k ? const Color(0xFFF1F7EC) : _OC.card,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: current == k ? AppColors.green : _OC.lineSoft, width: 1.5),
+                    ),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(color: _OC.mintSoft, borderRadius: BorderRadius.circular(12)),
+                        child: Icon(_kindIcon(k), size: 20, color: AppColors.greenDark),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(_kindTitle(l, k), style: AppText.body(15, w: FontWeight.w700)),
+                          const SizedBox(height: 3),
+                          Text(_kindDesc(l, k), style: AppText.body(13, c: _OC.text2, h: 1.4)),
+                        ]),
+                      ),
+                      if (current == k)
+                        const Padding(padding: EdgeInsets.only(top: 10), child: Icon(Icons.check_rounded, color: AppColors.green)),
+                    ]),
+                  ),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (picked == null || picked == current) return;
+    setState(() {
+      // Leave the current type (same clean-up as before: sub-step removed,
+      // gallery files deleted from Storage).
+      if (picked != _ChoiceKind.sub && c['nextOptionId'] != null) {
+        _removeStepAndChildren(c['nextOptionId'] as String);
+        c['nextOptionId'] = null;
+      }
+      if (picked != _ChoiceKind.gallery && c['isGallery'] == true) {
+        _deleteAllGalleryFilesFromChoice(c);
+        c['isGallery'] = false;
+        c.remove('galleryItems');
+      }
+      c['isCustom'] = picked == _ChoiceKind.whatsapp;
+      switch (picked) {
+        case _ChoiceKind.simple:
+          break;
+        case _ChoiceKind.whatsapp:
+        case _ChoiceKind.gallery:
+          c['priceModifier'] = 0;
+          c['durationModifier'] = 0;
+          if (picked == _ChoiceKind.gallery) {
+            c['isGallery'] = true;
+            c['galleryItems'] = c['galleryItems'] ?? <Map<String, dynamic>>[];
+          }
+        case _ChoiceKind.sub:
+          final id = 'step_${DateTime.now().millisecondsSinceEpoch}';
+          _optionSteps.add({'id': id, 'label': '', 'choices': <Map<String, dynamic>>[_newChoice()]});
+          c['nextOptionId'] = id;
+      }
+    });
+  }
+
+  // ── « Ce que verra la cliente » ──
+
+  Widget _optionsPreview(AppLocalizations? l) {
+    const muted = Color(0xFF9C9D91);
+    final roots = _rootSteps;
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(color: AppColors.greenDark, borderRadius: BorderRadius.circular(20)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          onTap: () => setState(() => _previewOpen = !_previewOpen),
+          child: SizedBox(
+            height: 48,
+            child: Row(children: [
+              const SizedBox(width: 12),
+              const Icon(Icons.visibility_outlined, color: AppColors.greenMint, size: 19),
+              const SizedBox(width: 10),
+              Expanded(child: Text(_tr(l, 'svc_opt_previewTitle', 'Ce que verra la cliente'), style: AppText.title(17).copyWith(color: AppColors.cream))),
+              AnimatedRotation(
+                turns: _previewOpen ? .5 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: const Icon(Icons.expand_more_rounded, color: AppColors.greenMint),
+              ),
+              const SizedBox(width: 8),
+            ]),
+          ),
+        ),
+        if (_previewOpen)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: AppColors.cream, borderRadius: BorderRadius.circular(15)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(_tr(l, 'svc_opt_previewSub', 'Aperçu au moment de la réservation, mis à jour pendant la saisie.'), style: AppText.body(12, c: _OC.muted)),
+              for (var si = 0; si < roots.length; si++) ...[
+                const SizedBox(height: 16),
+                Row(children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(color: AppColors.green, shape: BoxShape.circle),
+                    child: Text('${si + 1}', style: AppText.body(12, w: FontWeight.w700, c: Colors.white)),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _blank(roots[si]['label']) ? _tr(l, 'svc_opt_untitledStep', 'Étape sans nom') : roots[si]['label'] as String,
+                      style: AppText.title(17).copyWith(color: _blank(roots[si]['label']) ? muted : AppColors.greenDark),
+                    ),
+                  ),
+                ]),
+                for (var ci = 0; ci < _choicesOf(roots[si]).length; ci++) _previewChoice(l, _choicesOf(roots[si])[ci], ci == 0),
+              ],
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  Widget _previewChoice(AppLocalizations? l, Map<String, dynamic> c, bool selected) {
+    const muted = Color(0xFF9C9D91);
+    final kind = _kindOf(c);
+    final items = (c['galleryItems'] as List?) ?? const [];
+    final extra = switch (kind) {
+      _ChoiceKind.gallery => _tr(l, 'svc_opt_designs', '{n} designs', {'n': items.length}),
+      _ChoiceKind.whatsapp => '',
+      _ => _extraText(c['priceModifier'], c['durationModifier']),
+    };
+    final subs = c['nextOptionId'] != null ? _subsOf(c) : const <Map<String, dynamic>>[];
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: _OC.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: selected ? AppColors.green : Colors.transparent, width: 1.5),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Container(
+            width: 16,
+            height: 16,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: selected ? AppColors.green : const Color(0xFFB9B8AA), width: 2),
+            ),
+            child: selected ? Container(width: 8, height: 8, decoration: const BoxDecoration(color: AppColors.green, shape: BoxShape.circle)) : null,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              _blank(c['label']) ? _tr(l, 'svc_opt_untitledChoice', 'Choix sans nom') : c['label'] as String,
+              style: AppText.body(14, w: FontWeight.w600, c: _blank(c['label']) ? muted : AppColors.greenDark),
+            ),
+          ),
+          if (kind == _ChoiceKind.whatsapp)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(color: _OC.waSoft, borderRadius: BorderRadius.circular(999)),
+              child: Text('WhatsApp', style: AppText.body(11.5, w: FontWeight.w700)),
+            ),
+          if (extra.isNotEmpty)
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text(extra, style: AppText.body(12.5, w: FontWeight.w600, c: AppColors.green)),
+            ),
+        ]),
+        if (kind == _ChoiceKind.gallery && items.isNotEmpty)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 26, top: 6),
+            child: Wrap(spacing: 6, children: [
+              for (final it in items.take(5))
+                SizedBox(width: 38, height: 38, child: _DesignThumb(item: Map<String, dynamic>.from(it as Map), radius: 9, playSize: 13)),
+            ]),
+          ),
+        if (subs.isNotEmpty)
+          Container(
+            margin: const EdgeInsetsDirectional.only(start: 7, top: 6),
+            padding: const EdgeInsetsDirectional.only(start: 14),
+            decoration: const BoxDecoration(border: BorderDirectional(start: BorderSide(color: AppColors.greenMint, width: 2))),
+            child: Column(children: [
+              for (final u in subs)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(children: [
+                    Container(
+                      width: 13,
+                      height: 13,
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(4), border: Border.all(color: const Color(0xFFB9B8AA), width: 1.8)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _blank(u['label']) ? _tr(l, 'svc_opt_untitledChoice', 'Choix sans nom') : u['label'] as String,
+                        style: AppText.body(13, c: _blank(u['label']) ? muted : AppColors.greenDark),
+                      ),
+                    ),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(_extraText(u['priceModifier'], u['durationModifier']), style: AppText.body(12, w: FontWeight.w600, c: AppColors.green)),
+                    ),
+                  ]),
+                ),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  // ── Gallery ──
+
   void _showGalleryManager(int stepIdx, int choiceIdx, AppLocalizations? l) {
-    final ch = List<Map<String, dynamic>>.from(_optionSteps[stepIdx]['choices']);
-    final items = List<Map<String, dynamic>>.from(ch[choiceIdx]['galleryItems'] ?? []);
+    final ch = _choicesOf(_optionSteps[stepIdx]);
+    final items = List<Map<String, dynamic>>.from(
+        ((ch[choiceIdx]['galleryItems'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)));
+    final choiceName = ch[choiceIdx]['label'] as String? ?? '';
 
     showModalBottomSheet(
       context: context,
+      backgroundColor: _OC.card,
       isScrollControlled: true,
-      showDragHandle: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (_) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(18, 0, 18, MediaQuery.of(ctx).viewInsets.bottom + 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
+        builder: (ctx, setModalState) => ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * .86),
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                const _Grabber(),
+                const SizedBox(height: 8),
                 Row(children: [
-                  const IconTile(Icons.photo_library_outlined, bg: AppColors.plumBg, fg: AppColors.plumFg, size: 38, radius: 12),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(l?.tr('salon_service_gallery_title') ?? 'Galerie de designs',
-                    style: AppText.title(21))),
-                  CountBadge(items.length, bg: AppColors.plumBg, fg: AppColors.plumFg),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(l?.tr('salon_service_gallery_title') ?? 'Galerie de designs', style: AppText.title(21)),
+                      Text(choiceName.trim().isEmpty ? _tr(l, 'svc_opt_untitledChoice', 'Choix sans nom') : choiceName,
+                          style: AppText.body(13, c: _OC.muted)),
+                    ]),
+                  ),
+                  IconButton.filledTonal(
+                    onPressed: () => Navigator.pop(ctx),
+                    icon: const Icon(Icons.close_rounded),
+                    style: IconButton.styleFrom(backgroundColor: AppColors.cream),
+                  ),
                 ]),
-                const SizedBox(height: 14),
-                // Gallery grid
-                if (items.isNotEmpty)
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.45),
-                    child: GridView.builder(
-                      shrinkWrap: true,
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: isTablet(ctx) ? 3 : 2, crossAxisSpacing: 10, mainAxisSpacing: 10, childAspectRatio: 0.75,
-                      ),
-                      itemCount: items.length,
-                      itemBuilder: (_, i) {
-                        final item = items[i];
-                        return GestureDetector(
-                          onTap: () => _editGalleryItem(
-                              ctx, setModalState, items, i, ch, choiceIdx, stepIdx, l),
-                          child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.border),
+                const SizedBox(height: 12),
+                Flexible(
+                  child: items.isEmpty
+                      ? _DashedBox(
+                          height: 150,
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(Icons.image_outlined, color: _OC.muted, size: 26),
+                            const SizedBox(height: 8),
+                            Text(_tr(l, 'svc_opt_noDesign', 'Aucun design ajouté'), style: AppText.body(14, w: FontWeight.w600, c: _OC.muted)),
+                          ]),
+                        )
+                      : GridView.builder(
+                          shrinkWrap: true,
+                          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                            maxCrossAxisExtent: 130,
+                            mainAxisSpacing: 10,
+                            crossAxisSpacing: 10,
+                            childAspectRatio: .72,
                           ),
-                          clipBehavior: Clip.hardEdge,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    Image.network(item['thumbnailUrl'] ?? item['url'] ?? '', fit: BoxFit.cover,
-                                      errorBuilder: (_, _, _) => Container(color: AppColors.beige,
-                                        child: const Icon(Icons.broken_image_outlined, color: AppColors.textDisabled))),
-                                    if (item['isVideo'] == true)
-                                      Center(child: Container(
-                                        width: 36, height: 36,
-                                        decoration: const BoxDecoration(color: Color(0x731F241C), shape: BoxShape.circle),
-                                        child: const Icon(Icons.play_arrow_rounded, color: Colors.white),
-                                      )),
-                                    Positioned(top: 4, right: 4,
+                          itemCount: items.length,
+                          itemBuilder: (_, i) {
+                            final it = items[i];
+                            return InkWell(
+                              onTap: () => _editGalleryItem(ctx, setModalState, items, i, ch, choiceIdx, stepIdx, l),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                AspectRatio(
+                                  aspectRatio: 1,
+                                  child: Stack(fit: StackFit.expand, children: [
+                                    _DesignThumb(item: it, radius: 12, playSize: 22),
+                                    // Delete (kept from the previous editor).
+                                    PositionedDirectional(
+                                      top: 4,
+                                      end: 4,
                                       child: GestureDetector(
                                         onTap: () => setModalState(() {
                                           _deleteGalleryFileFromStorage(Map<String, dynamic>.from(items[i]));
                                           items.removeAt(i);
                                           ch[choiceIdx]['galleryItems'] = items;
-                                          _optionSteps[stepIdx]['choices'] = ch;
+                                          setState(() {});
                                         }),
                                         child: Container(
-                                          width: 30, height: 30,
+                                          width: 26,
+                                          height: 26,
                                           decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                                          child: const Icon(Icons.close_rounded, size: 16, color: Colors.white),
+                                          child: const Icon(Icons.close_rounded, size: 15, color: Colors.white),
                                         ),
                                       ),
                                     ),
-                                  ],
+                                  ]),
                                 ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(item['label'] ?? '', style: AppText.body(12, w: FontWeight.w700),
-                                      maxLines: 1, overflow: TextOverflow.ellipsis),
-                                    Text('+${item['priceModifier'] ?? 0} ${CurrencyHelper.symbol(widget.currency)} · +${item['durationModifier'] ?? 0} min',
-                                      style: AppText.muted(11)),
-                                  ],
+                                const SizedBox(height: 5),
+                                Text(_blank(it['label']) ? '—' : it['label'] as String,
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body(13, w: FontWeight.w600)),
+                                Directionality(
+                                  textDirection: TextDirection.ltr,
+                                  child: Text(_extraText(it['priceModifier'], it['durationModifier']),
+                                      style: AppText.body(12, w: FontWeight.w600, c: AppColors.green)),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ]),
+                            );
+                          },
                         ),
-                        );
-                      },
-                    ),
-                  ),
-                if (items.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: Column(children: [
-                      Container(
-                        width: 56, height: 56,
-                        decoration: const BoxDecoration(color: AppColors.plumBg, shape: BoxShape.circle),
-                        child: const Icon(Icons.photo_library_outlined, size: 26, color: AppColors.plumFg),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(l?.tr('salon_service_gallery_empty') ?? 'Aucun design ajouté',
-                        style: AppText.muted(13.5)),
-                    ]),
-                  ),
-                const SizedBox(height: 14),
-                // Add buttons
-                Row(
-                  children: [
-                    Expanded(
-                      child: PrimaryButton(
-                        l?.tr('gallery_add_photo') ?? 'Photo',
-                        icon: Icons.add_photo_alternate_outlined,
-                        color: AppColors.plumFg,
-                        height: 48,
-                        onTap: () => _pickGalleryItem(ctx, setModalState, stepIdx, choiceIdx, ch, items, l, false),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SoftButton(
-                        l?.tr('gallery_add_video') ?? 'Vidéo',
-                        icon: widget.isPremium ? Icons.videocam_outlined : Icons.lock_outline_rounded,
-                        bg: widget.isPremium ? AppColors.plumBg : AppColors.beige,
-                        fg: widget.isPremium ? AppColors.plumFg : AppColors.textMuted,
-                        height: 48,
-                        onTap: widget.isPremium
-                            ? () => _pickGalleryItem(ctx, setModalState, stepIdx, choiceIdx, ch, items, l, true)
-                            : () => _showVideoPremiumDialog(ctx, l),
-                      ),
-                    ),
-                  ],
                 ),
-              ],
+                const SizedBox(height: 12),
+                Row(children: [
+                  Expanded(
+                    child: _BigButton(
+                      label: l?.tr('gallery_add_photo') ?? 'Photo',
+                      icon: Icons.add_rounded,
+                      bg: AppColors.greenDark,
+                      fg: AppColors.cream,
+                      onTap: () => _pickGalleryItem(ctx, setModalState, stepIdx, choiceIdx, ch, items, l, false),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: widget.isPremium
+                        ? _BigButton(
+                            label: l?.tr('gallery_add_video') ?? 'Vidéo',
+                            icon: Icons.add_rounded,
+                            bg: Colors.transparent,
+                            fg: AppColors.greenDark,
+                            border: AppColors.greenDark,
+                            onTap: () => _pickGalleryItem(ctx, setModalState, stepIdx, choiceIdx, ch, items, l, true),
+                          )
+                        : _BigButton(
+                            label: l?.tr('gallery_add_video') ?? 'Vidéo',
+                            icon: Icons.lock_outline_rounded,
+                            bg: _OC.lineSoft,
+                            fg: const Color(0xFF7C7F73),
+                            trailing: const _BusinessPill(),
+                          ),
+                  ),
+                ]),
+                if (!widget.isPremium)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(_tr(l, 'svc_opt_videoLocked', 'Les vidéos sont réservées au plan Business.'),
+                        textAlign: TextAlign.center, style: AppText.body(12.5, c: _OC.muted)),
+                  ),
+              ]),
             ),
           ),
         ),
@@ -1265,78 +1518,40 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     AppLocalizations? l,
   ) async {
     final item = items[index];
-    final labelCtrl =
-        TextEditingController(text: item['label']?.toString() ?? '');
-    final priceCtrl =
-        TextEditingController(text: '${item['priceModifier'] ?? 0}');
-    final durationCtrl =
-        TextEditingController(text: '${item['durationModifier'] ?? 0}');
-    final previewUrl = (item['thumbnailUrl'] ?? item['url'] ?? '') as String;
-    final isVideo = item['isVideo'] == true;
-
+    final labelCtrl = TextEditingController(text: item['label']?.toString() ?? '');
+    final priceCtrl = TextEditingController(text: '${item['priceModifier'] ?? 0}');
+    final durationCtrl = TextEditingController(text: '${item['durationModifier'] ?? 0}');
     final confirmed = await _designDetailsDialog(
       ctx,
       l,
-      previewUrl: previewUrl,
-      isVideo: isVideo,
+      previewUrl: (item['thumbnailUrl'] ?? item['url'] ?? '') as String,
+      isVideo: item['isVideo'] == true,
       labelCtrl: labelCtrl,
       priceCtrl: priceCtrl,
       durationCtrl: durationCtrl,
       confirmLabel: l?.tr('common_save') ?? 'Enregistrer',
     );
-
     if (confirmed == true) {
       setModalState(() {
         items[index] = {
           ...item,
-          'label': labelCtrl.text.trim().isEmpty
-              ? (item['label'] ?? 'Design ${index + 1}')
-              : labelCtrl.text.trim(),
-          'priceModifier': int.tryParse(priceCtrl.text) ?? 0,
-          'durationModifier': int.tryParse(durationCtrl.text) ?? 0,
+          'label': labelCtrl.text.trim().isEmpty ? (item['label'] ?? 'Design ${index + 1}') : labelCtrl.text.trim(),
+          'priceModifier': _numOf(priceCtrl.text),
+          'durationModifier': _numOf(durationCtrl.text).toInt(),
         };
         ch[choiceIdx]['galleryItems'] = items;
-        _optionSteps[stepIdx]['choices'] = ch;
       });
       setState(() {});
     }
   }
 
-  void _showVideoPremiumDialog(BuildContext ctx, AppLocalizations? l) {
-    showDialog(
-      context: ctx,
-      builder: (dCtx) => AlertDialog(
-        icon: Container(
-          width: 56, height: 56,
-          decoration: const BoxDecoration(
-            color: AppColors.plumBg,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.workspace_premium_rounded, color: AppColors.plumFg, size: 28),
-        ),
-        title: Text(
-          l?.tr('video_premium_dialog_title') ?? 'Fonctionnalité Business',
-          textAlign: TextAlign.center,
-          style: AppText.title(21),
-        ),
-        content: Text(
-          l?.tr('gallery_premium_required') ?? 'Les vidéos sont disponibles avec le plan Business',
-          textAlign: TextAlign.center,
-          style: AppText.body(14, c: AppColors.textMuted, h: 1.5),
-        ),
-        actions: [
-          Center(
-            child: TextButton(
-              onPressed: () => Navigator.pop(dCtx),
-              child: Text(l?.tr('common_ok') ?? 'OK'),
-            ),
-          ),
-        ],
-      ),
-    );
+  /// Signed number from a field: int when whole, double otherwise.
+  num _numOf(String text) {
+    final v = parseDecimal(text.replaceAll('−', '-')) ?? 0.0;
+    return v == v.roundToDouble() ? v.toInt() : v;
   }
 
-  /// Name / price / duration dialog for a gallery design (new or existing).
+  /// « Détails du design » : large preview (whole image), name, ± price, ± min.
   Future<bool?> _designDetailsDialog(
     BuildContext ctx,
     AppLocalizations? l, {
@@ -1349,65 +1564,82 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
   }) {
     return showDialog<bool>(
       context: ctx,
+      barrierColor: const Color(0x8C1E241B),
       builder: (dc) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        backgroundColor: _OC.card,
+        insetPadding: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(l?.tr('salon_service_gallery_item_title') ?? 'Détails du design', style: AppText.title(21)),
-                const SizedBox(height: 14),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  // Tall preview, whole image visible (portrait designs
-                  // were cropped to a thin strip at 140 px).
-                  child: Container(
-                    height: (MediaQuery.sizeOf(dc).height * 0.4).clamp(220.0, 360.0),
-                    color: AppColors.beige,
-                    child: Stack(fit: StackFit.expand, children: [
-                      Image.network(previewUrl, fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => Container(color: AppColors.beige,
-                          child: const Icon(Icons.image_outlined, color: AppColors.textDisabled, size: 36))),
-                      if (isVideo)
-                        Center(child: Container(
-                          width: 40, height: 40,
-                          decoration: const BoxDecoration(color: Color(0x731F241C), shape: BoxShape.circle),
-                          child: const Icon(Icons.play_arrow_rounded, color: Colors.white),
-                        )),
-                    ]),
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(l?.tr('salon_service_gallery_item_title') ?? 'Détails du design', style: AppText.title(20)),
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  height: 260,
+                  color: const Color(0xFF1E241B),
+                  child: Stack(fit: StackFit.expand, children: [
+                    Image.network(
+                      previewUrl,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const Icon(Icons.image_outlined, color: _OC.muted, size: 36),
+                    ),
+                    if (isVideo) const Center(child: Icon(Icons.play_arrow_rounded, color: _OC.card, size: 40)),
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(_tr(l, 'svc_opt_designName', 'Nom du design'), style: AppText.body(13, w: FontWeight.w600, c: _OC.text2)),
+              ),
+              _OptField(
+                initial: labelCtrl.text,
+                hint: _tr(l, 'svc_opt_designPh', 'ex. Fleurs'),
+                height: 46,
+                onChanged: (v) => labelCtrl.text = v,
+              ),
+              const SizedBox(height: 10),
+              Row(children: [
+                Expanded(
+                  child: _SignedField(
+                    initial: _numOf(priceCtrl.text),
+                    unit: CurrencyHelper.symbol(widget.currency),
+                    decimal: true,
+                    height: 46,
+                    onChanged: (v) => priceCtrl.text = '$v',
                   ),
                 ),
-                const SizedBox(height: 14),
-                AppField(
-                  label: l?.tr('salon_service_gallery_item_label') ?? 'Nom du design',
-                  controller: labelCtrl,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _SignedField(
+                    initial: _numOf(durationCtrl.text),
+                    unit: 'min',
+                    height: 46,
+                    onChanged: (v) => durationCtrl.text = '${v.toInt()}',
+                  ),
                 ),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Expanded(child: AppField(
-                    label: '+${CurrencyHelper.symbol(widget.currency)}',
-                    controller: priceCtrl,
-                    keyboard: TextInputType.number,
-                  )),
-                  const SizedBox(width: 10),
-                  Expanded(child: AppField(
-                    label: '+min',
-                    controller: durationCtrl,
-                    keyboard: TextInputType.number,
-                  )),
-                ]),
-                const SizedBox(height: 18),
-                Row(children: [
-                  Expanded(child: SoftButton(l?.tr('common_cancel') ?? 'Annuler', height: 48, onTap: () => Navigator.pop(dc, false))),
-                  const SizedBox(width: 10),
-                  Expanded(child: PrimaryButton(confirmLabel, height: 48, onTap: () => Navigator.pop(dc, true))),
-                ]),
-              ],
-            ),
+              ]),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(
+                  child: _BigButton(
+                    label: l?.tr('common_cancel') ?? 'Annuler',
+                    bg: Colors.transparent,
+                    fg: AppColors.greenDark,
+                    border: const Color(0xFFD8D0C1),
+                    onTap: () => Navigator.pop(dc, false),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _BigButton(label: confirmLabel, bg: AppColors.green, fg: Colors.white, onTap: () => Navigator.pop(dc, true)),
+                ),
+              ]),
+            ]),
           ),
         ),
       ),
@@ -1615,8 +1847,8 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
             if (thumbnailUrl != null) 'thumbnailUrl': thumbnailUrl,
             'isVideo': isVideo,
             'label': labelCtrl.text.trim().isEmpty ? 'Design ${items.length + 1}' : labelCtrl.text.trim(),
-            'priceModifier': int.tryParse(priceCtrl.text) ?? 0,
-            'durationModifier': int.tryParse(durationCtrl.text) ?? 0,
+            'priceModifier': _numOf(priceCtrl.text),
+            'durationModifier': _numOf(durationCtrl.text).toInt(),
           });
           ch[choiceIdx]['galleryItems'] = items;
           _optionSteps[stepIdx]['choices'] = ch;
@@ -1690,3 +1922,264 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
 /// Strips the trailing " *" some legacy labels carry, so the required
 /// marker can be drawn by [FieldLabel] instead.
 String _stripStar(String s) => s.replaceAll(RegExp(r'\s*\*\s*$'), '');
+
+// ── Options editor components (design « Service avec options ») ──
+
+enum _ChoiceKind { simple, whatsapp, gallery, sub }
+
+/// Extra tones of the options design (on top of [AppColors]).
+class _OC {
+  static const card = Color(0xFFFFFDF9);
+  static const mintSoft = Color(0xFFE3F0DB);
+  static const waSoft = Color(0xFFDCEFD2);
+  static const line = Color(0xFFE4DCCD);
+  static const lineSoft = Color(0xFFEFE9DE);
+  static const muted = Color(0xFF6E7366);
+  static const text2 = Color(0xFF5C6356);
+  static const hint = Color(0xFFA9AA9D);
+  static const error = Color(0xFFB3402A);
+  static const errorBg = Color(0xFFFBEDE9);
+}
+
+class _Grabber extends StatelessWidget {
+  const _Grabber();
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Container(width: 40, height: 5, decoration: BoxDecoration(color: const Color(0xFFD8D0C1), borderRadius: BorderRadius.circular(3))),
+      );
+}
+
+class _OptField extends StatelessWidget {
+  final String initial, hint;
+  final bool error, bold;
+  final double height, fontSize;
+  final ValueChanged<String> onChanged;
+  const _OptField({
+    super.key,
+    required this.initial,
+    required this.hint,
+    required this.onChanged,
+    this.error = false,
+    this.bold = false,
+    this.height = 46,
+    this.fontSize = 15,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(11);
+    return SizedBox(
+      height: height,
+      child: TextFormField(
+        initialValue: initial,
+        onChanged: onChanged,
+        style: AppText.body(fontSize, w: bold ? FontWeight.w600 : FontWeight.w500),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: AppText.body(fontSize, c: _OC.hint),
+          filled: true,
+          fillColor: error ? _OC.errorBg : AppColors.cream,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          enabledBorder: OutlineInputBorder(borderRadius: r, borderSide: BorderSide(color: error ? _OC.error : Colors.transparent, width: 1.5)),
+          focusedBorder: OutlineInputBorder(borderRadius: r, borderSide: BorderSide(color: error ? _OC.error : AppColors.green, width: 1.5)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Supplement field: [+/−] value unit. The small button flips the sign.
+class _SignedField extends StatefulWidget {
+  final num initial;
+  final String unit;
+  final bool decimal, small;
+  final double height;
+  final ValueChanged<num> onChanged;
+  const _SignedField({
+    super.key,
+    required this.initial,
+    required this.unit,
+    required this.onChanged,
+    this.decimal = false,
+    this.small = false,
+    this.height = 44,
+  });
+
+  @override
+  State<_SignedField> createState() => _SignedFieldState();
+}
+
+class _SignedFieldState extends State<_SignedField> {
+  late bool _neg = widget.initial < 0;
+  late final _ctrl = TextEditingController(text: widget.initial == 0 ? '' : formatDecimal(widget.initial.abs()));
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _emit() {
+    final abs = parseDecimal(_ctrl.text) ?? 0.0;
+    final v = _neg ? -abs : abs;
+    widget.onChanged(v == v.roundToDouble() ? v.toInt() : v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fs = widget.small ? 14.0 : 15.0;
+    return Container(
+      height: widget.height,
+      padding: const EdgeInsetsDirectional.only(start: 4, end: 8),
+      decoration: BoxDecoration(color: AppColors.cream, borderRadius: BorderRadius.circular(11)),
+      child: Row(children: [
+        InkWell(
+          onTap: () {
+            setState(() => _neg = !_neg);
+            _emit();
+          },
+          borderRadius: BorderRadius.circular(7),
+          child: Container(
+            width: widget.small ? 22 : 24,
+            height: widget.small ? 28 : 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: _OC.card, borderRadius: BorderRadius.circular(7)),
+            child: Text(_neg ? '−' : '+', style: AppText.body(fs, w: FontWeight.w700, c: AppColors.green)),
+          ),
+        ),
+        Expanded(
+          child: TextField(
+            controller: _ctrl,
+            onChanged: (v) {
+              final clean = v.replaceAll(',', '.').replaceAll(RegExp(widget.decimal ? r'[^0-9.]' : r'[^0-9]'), '');
+              if (clean != v) {
+                _ctrl.value = TextEditingValue(text: clean, selection: TextSelection.collapsed(offset: clean.length));
+              }
+              _emit();
+            },
+            keyboardType: TextInputType.numberWithOptions(decimal: widget.decimal),
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+            style: AppText.body(fs, w: FontWeight.w600),
+            decoration: InputDecoration(
+              hintText: '0',
+              hintStyle: AppText.body(fs, c: _OC.hint),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              filled: false,
+              isDense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+        ),
+        Text(widget.unit, style: AppText.body(widget.small ? 11.5 : 12, c: _OC.muted)),
+      ]),
+    );
+  }
+}
+
+/// Gallery item thumbnail (network image, play icon for videos).
+class _DesignThumb extends StatelessWidget {
+  final Map<String, dynamic> item;
+  final double radius, playSize;
+  const _DesignThumb({required this.item, required this.radius, required this.playSize});
+
+  @override
+  Widget build(BuildContext context) {
+    final url = (item['thumbnailUrl'] ?? item['url'] ?? '') as String;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Stack(fit: StackFit.expand, children: [
+        if (url.isNotEmpty)
+          Image.network(url, fit: BoxFit.cover, errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFFD9CBB4)))
+        else
+          const ColoredBox(color: Color(0xFFD9CBB4)),
+        if (item['isVideo'] == true) Center(child: Icon(Icons.play_arrow_rounded, color: _OC.card, size: playSize)),
+      ]),
+    );
+  }
+}
+
+class _BigButton extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final Color bg, fg;
+  final Color? border;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  const _BigButton({required this.label, required this.bg, required this.fg, this.icon, this.border, this.trailing, this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: bg,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: border == null ? BorderSide.none : BorderSide(color: border!, width: 1.5),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: SizedBox(
+            height: 50,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              if (icon != null) ...[Icon(icon, size: 18, color: fg), const SizedBox(width: 8)],
+              Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: AppText.body(15, w: FontWeight.w700, c: fg))),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            ]),
+          ),
+        ),
+      );
+}
+
+class _BusinessPill extends StatelessWidget {
+  const _BusinessPill();
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: AppColors.greenDark, borderRadius: BorderRadius.circular(999)),
+        child: Text('Business', style: AppText.body(11, w: FontWeight.w700, c: AppColors.greenMint)),
+      );
+}
+
+/// Dashed border box (add a step, empty gallery).
+class _DashedBox extends StatelessWidget {
+  final double height, radius;
+  final Color color;
+  final Widget child;
+  final VoidCallback? onTap;
+  const _DashedBox({required this.height, required this.child, this.color = const Color(0xFFCFC5B3), this.radius = 12, this.onTap});
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(radius),
+        child: CustomPaint(
+          painter: _DashPainter(color, radius),
+          child: SizedBox(height: height, child: Center(child: child)),
+        ),
+      );
+}
+
+class _DashPainter extends CustomPainter {
+  final Color color;
+  final double radius;
+  _DashPainter(this.color, this.radius);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    final path = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)));
+    for (final m in path.computeMetrics()) {
+      for (double d = 0; d < m.length; d += 9) {
+        canvas.drawPath(m.extractPath(d, d + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashPainter o) => o.color != color || o.radius != radius;
+}
