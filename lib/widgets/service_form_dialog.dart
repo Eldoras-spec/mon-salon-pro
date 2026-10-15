@@ -1988,7 +1988,7 @@ class _OptField extends StatelessWidget {
   }
 }
 
-/// Supplement field: [+/−] value unit. The small button flips the sign.
+/// Supplement field: [+] value unit. The « + » button adds 1; never negative.
 class _SignedField extends StatefulWidget {
   final num initial;
   final String unit;
@@ -2010,8 +2010,7 @@ class _SignedField extends StatefulWidget {
 }
 
 class _SignedFieldState extends State<_SignedField> {
-  late bool _neg = widget.initial < 0;
-  late final _ctrl = TextEditingController(text: widget.initial == 0 ? '' : formatDecimal(widget.initial.abs()));
+  late final _ctrl = TextEditingController(text: widget.initial <= 0 ? '' : formatDecimal(widget.initial));
 
   @override
   void dispose() {
@@ -2020,8 +2019,7 @@ class _SignedFieldState extends State<_SignedField> {
   }
 
   void _emit() {
-    final abs = parseDecimal(_ctrl.text) ?? 0.0;
-    final v = _neg ? -abs : abs;
+    final v = parseDecimal(_ctrl.text) ?? 0.0;
     widget.onChanged(v == v.roundToDouble() ? v.toInt() : v);
   }
 
@@ -2035,7 +2033,9 @@ class _SignedFieldState extends State<_SignedField> {
       child: Row(children: [
         InkWell(
           onTap: () {
-            setState(() => _neg = !_neg);
+            final v = (parseDecimal(_ctrl.text) ?? 0.0) + 1;
+            final t = formatDecimal(v);
+            _ctrl.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
             _emit();
           },
           borderRadius: BorderRadius.circular(7),
@@ -2044,7 +2044,7 @@ class _SignedFieldState extends State<_SignedField> {
             height: widget.small ? 28 : 30,
             alignment: Alignment.center,
             decoration: BoxDecoration(color: _OC.card, borderRadius: BorderRadius.circular(7)),
-            child: Text(_neg ? '−' : '+', style: AppText.body(fs, w: FontWeight.w700, c: AppColors.green)),
+            child: Text('+', style: AppText.body(fs, w: FontWeight.w700, c: AppColors.green)),
           ),
         ),
         Expanded(
