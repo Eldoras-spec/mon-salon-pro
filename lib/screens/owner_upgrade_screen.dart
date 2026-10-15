@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io' show Platform;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -132,7 +133,7 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
       }
       if (info != null) {
         final otherStore =
-            Platform.isIOS ? Store.playStore : Store.appStore;
+            !kIsWeb && Platform.isIOS ? Store.playStore : Store.appStore;
         final onOtherStore = info.entitlements.active.values
             .any((e) => e.store == otherStore);
         if (onOtherStore) {
@@ -149,7 +150,7 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
       // a 2nd sub. (Cross-store subs were already blocked above, so every
       // active entitlement here is Play-owned.) iOS handles this natively.
       GoogleProductChangeInfo? changeInfo;
-      if (Platform.isAndroid && info != null) {
+      if (!kIsWeb && Platform.isAndroid && info != null) {
         // RC returns Google sub ids as "subId:basePlanId" on Billing 5+;
         // the product-change API wants the bare id — strip the suffix.
         final newProductId = pkg.storeProduct.identifier.split(':').first;
@@ -462,7 +463,7 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        Platform.isIOS
+                        !kIsWeb && Platform.isIOS
                             ? (l?.tr('upgrade.secure_note_ios') ??
                                 'Paiement sécurisé géré par Apple. Vous confirmerez avec Face ID / Touch ID.')
                             : (l?.tr('upgrade.secure_note_android') ??
@@ -702,7 +703,7 @@ int _periodDays(PeriodUnit unit, int value) => switch (unit) {
 /// eligible (anything else → no promise in the UI).
 Future<int?> _resolveStoreTrialDays(StoreProduct product) async {
   try {
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       final free = product.defaultOption?.freePhase?.billingPeriod;
       if (free == null) return null;
       final d = _periodDays(free.unit, free.value);

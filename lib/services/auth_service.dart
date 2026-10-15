@@ -1,7 +1,8 @@
-import 'dart:io';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart' show XFile;
+import '../utils/media_compressor.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../models/user_model.dart';
 import 'database_service.dart';
@@ -250,11 +251,12 @@ class AuthService {
   // Versioned filename (timestamp) so the URL changes on each update —
   // otherwise the 7-day Cache-Control would serve stale avatars to
   // other clients who already fetched the previous version.
-  Future<String> uploadProfilePicture(String uid, File imageFile) async {
+  Future<String> uploadProfilePicture(String uid, XFile imageFile) async {
     try {
       final ts = DateTime.now().millisecondsSinceEpoch;
       final ref = _storage.ref().child('user_profiles').child('${uid}_$ts.jpg');
-      await ref.putFile(
+      await MediaCompressor.upload(
+        ref,
         imageFile,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
       );

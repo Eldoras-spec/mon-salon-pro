@@ -1,6 +1,6 @@
 {
-    "name": "mon_salon",
-    "short_name": "mon_salon",
+    "name": "Mon Salon Pro",
+    "short_name": "Mon Salon Pro",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#2E3A28",

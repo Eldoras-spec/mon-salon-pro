@@ -9,7 +9,6 @@ import '../models/salon_model.dart';
 import '../providers/owner_providers.dart';
 import '../providers/team_providers.dart';
 import '../services/app_localizations.dart';
-import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../services/database_service.dart';
@@ -793,7 +792,7 @@ class _MemberCard extends StatelessWidget {
       context,
       isVideo: false,
     );
-    final result = await MediaCompressor.compressImage(File(picked.path));
+    final result = await MediaCompressor.compressImage(picked);
     overlay.remove();
     if (!context.mounted) return;
     if (result == null) {
@@ -809,7 +808,8 @@ class _MemberCard extends StatelessWidget {
       final ref = FirebaseStorage.instance.ref().child(
         'salons/$salonId/team/${member.id}_${DateTime.now().millisecondsSinceEpoch}.jpg',
       );
-      await ref.putFile(
+      await MediaCompressor.upload(
+        ref,
         result.file,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
       );

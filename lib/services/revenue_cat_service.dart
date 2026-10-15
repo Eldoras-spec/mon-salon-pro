@@ -35,7 +35,7 @@ class RevenueCatService {
   /// Configure the SDK with the platform-specific API key. Safe to call
   /// multiple times — subsequent calls are no-ops.
   static Future<void> initialize() async {
-    if (_initialized) return;
+    if (_initialized || kIsWeb) return;
 
     String? apiKey;
     if (Platform.isIOS) {

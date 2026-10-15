@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../services/app_localizations.dart';
+import '../../utils/tablet_helper.dart';
 
 /// ---------- Conteneurs ----------
 
@@ -761,7 +762,7 @@ class InfoBox extends StatelessWidget {
 
 /// Ouvre une bottom sheet sur téléphone, une boîte de dialogue centrée (max 600 px) sur tablette.
 Future<T?> showAdaptiveSheet<T>(BuildContext context, {required String title, required Widget Function(BuildContext) builder, double heightFactor = .92}) {
-  final tablet = MediaQuery.sizeOf(context).shortestSide >= 600;
+  final tablet = isTablet(context);
   if (tablet) {
     return showDialog<T>(
       context: context,

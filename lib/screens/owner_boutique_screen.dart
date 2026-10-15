@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -636,7 +635,7 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
   String _paymentOptions = 'both';
   bool _isActive = true;
   List<String> _imageUrls = [];
-  final List<File> _newImages = [];
+  final List<XFile> _newImages = [];
   bool _saving = false;
 
   final _categories = [
@@ -713,7 +712,7 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
       context,
       isVideo: false,
     );
-    final result = await MediaCompressor.compressImage(File(picked.path));
+    final result = await MediaCompressor.compressImage(picked);
     compressOverlay.remove();
     if (!mounted) return;
     if (result == null) {
@@ -742,7 +741,8 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
       final ref = storage.ref(
         'products/${widget.salonId}/${DateTime.now().millisecondsSinceEpoch}_${urls.length}.jpg',
       );
-      await ref.putFile(
+      await MediaCompressor.upload(
+        ref,
         file,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
       );
@@ -1297,7 +1297,7 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
 
 class _ImageTile extends StatelessWidget {
   final String? imageUrl;
-  final File? file;
+  final XFile? file;
   final VoidCallback onRemove;
   const _ImageTile({this.imageUrl, this.file, required this.onRemove});
 
@@ -1316,7 +1316,7 @@ class _ImageTile extends StatelessWidget {
               image: DecorationImage(
                 image: imageUrl != null
                     ? NetworkImage(imageUrl!) as ImageProvider
-                    : FileImage(file!),
+                    : MediaCompressor.imageProvider(file!),
                 fit: BoxFit.cover,
               ),
             ),

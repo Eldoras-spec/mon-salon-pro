@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../constants/map_tiles.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:geocoding/geocoding.dart';
+import '../services/geocoder.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -106,7 +106,7 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
       }
 
       final position = await Geolocator.getCurrentPosition();
-      final placemarks = await placemarkFromCoordinates(
+      final p = await Geocoder.reverse(
         position.latitude,
         position.longitude,
       );
@@ -114,12 +114,11 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
       setState(() {
         _latitude = position.latitude;
         _longitude = position.longitude;
-        if (placemarks.isNotEmpty) {
-          final p = placemarks.first;
+        if (p != null) {
           if ((p.street ?? '').trim().isNotEmpty) {
             _streetController.text = p.street!.trim();
           }
-          final city = p.locality ?? p.administrativeArea ?? '';
+          final city = p.city ?? '';
           if (city.isNotEmpty) _cityController.text = city;
           if ((p.postalCode ?? '').isNotEmpty) {
             _postalCodeController.text = p.postalCode!;
@@ -164,10 +163,10 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
     // Forward-geocode the typed address when GPS wasn't used.
     if ((lat == null || lng == null) && fullAddress.isNotEmpty) {
       try {
-        final locations = await locationFromAddress(fullAddress);
-        if (locations.isNotEmpty) {
-          lat = locations.first.latitude;
-          lng = locations.first.longitude;
+        final found = await Geocoder.forward(fullAddress);
+        if (found != null) {
+          lat = found.latitude;
+          lng = found.longitude;
         }
       } catch (_) {}
     }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -16,7 +17,9 @@ class ForceUpdateScreen extends StatelessWidget {
   void _openStore() {
     // Desktop builds have no store: send them to the download page instead
     // of the Play Store.
-    final url = Platform.isIOS
+    final url = kIsWeb
+        ? 'https://monsalon.web.app/'
+        : Platform.isIOS
         ? _appStoreUrl
         : Platform.isAndroid
             ? _playStoreUrl

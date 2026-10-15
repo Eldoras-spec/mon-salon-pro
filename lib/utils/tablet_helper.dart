@@ -1,8 +1,14 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 
-/// Returns true if the screen width is >= 600 (tablet).
-bool isTablet(BuildContext context) =>
-    MediaQuery.sizeOf(context).shortestSide >= 600;
+/// Large-screen layout (sidebar, dialogs instead of bottom sheets…).
+/// Mobile: the device's shortest side (a phone in landscape stays a phone).
+/// Web: the window WIDTH — a desktop browser window is often less than 600
+/// px tall, which used to drop it to the phone layout.
+bool isTablet(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return kIsWeb ? size.width >= 760 : size.shortestSide >= 600;
+}
 
 /// Wraps child with a centered max-width container on tablets.
 /// On phones, returns the child as-is.

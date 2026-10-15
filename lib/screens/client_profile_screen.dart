@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -151,7 +150,7 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
       context,
       isVideo: false,
     );
-    final result = await MediaCompressor.compressImage(File(picked.path));
+    final result = await MediaCompressor.compressImage(picked);
     overlay.remove();
     if (!mounted) return;
 

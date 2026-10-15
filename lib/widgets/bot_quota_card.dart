@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io' show Platform;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -182,7 +183,7 @@ class BotQuotaCard extends StatelessWidget {
             ],
             // Desktop only: Apple AND Google Play forbid linking to an
             // external payment page for a digital service inside the app.
-            if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) ...[
+            if (kIsWeb || Platform.isWindows || Platform.isMacOS || Platform.isLinux) ...[
               const SizedBox(height: 14),
               PrimaryButton(
                 l?.tr('bot_quota_manage') ?? 'Gérer mon abonnement bot',

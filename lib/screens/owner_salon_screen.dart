@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue, Timestamp;
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import '../constants/map_tiles.dart';
@@ -8,7 +7,6 @@ import 'package:flutter_map/flutter_map.dart'
     show FlutterMap, MapOptions, InteractionOptions, InteractiveFlag, TileLayer, MarkerLayer, Marker, RetinaMode, SimpleAttributionWidget;
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:geolocator/geolocator.dart';
-import 'package:geocoding/geocoding.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:intl/intl.dart';
@@ -21,6 +19,7 @@ import '../models/salon_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
 import '../services/database_service.dart';
+import '../services/geocoder.dart';
 import '../utils/media_compressor.dart';
 import 'owner_onboarding_step1_screen.dart';
 import '../utils/currency_helper.dart';
@@ -281,7 +280,7 @@ class _SalonBodyState extends State<_SalonBody> {
     // Compress image
     if (!context.mounted) return;
     final compressOverlay = MediaCompressor.showCompressionOverlay(context, isVideo: false);
-    final result = await MediaCompressor.compressImage(File(picked.path));
+    final result = await MediaCompressor.compressImage(picked);
     compressOverlay.remove();
     if (!context.mounted) return;
     if (result == null) {
@@ -306,7 +305,8 @@ class _SalonBodyState extends State<_SalonBody> {
       final storageRef = FirebaseStorage.instance
           .ref()
           .child('salons/${salon.id}/cover_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await storageRef.putFile(
+      await MediaCompressor.upload(
+        storageRef,
         file,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
       );
@@ -867,18 +867,17 @@ class _EditInfoSheetState extends State<_EditInfoSheet> {
       }
 
       final position = await Geolocator.getCurrentPosition();
-      final placemarks = await placemarkFromCoordinates(
+      final p = await Geocoder.reverse(
         position.latitude,
         position.longitude,
       );
 
-      if (placemarks.isNotEmpty) {
-        final p = placemarks.first;
+      if (p != null) {
         setState(() {
           _latitude = position.latitude;
           _longitude = position.longitude;
           _street.text = (p.street ?? '').trim();
-          _city.text = p.locality ?? p.administrativeArea ?? '';
+          _city.text = p.city ?? '';
           _postalCode.text = p.postalCode ?? '';
           _country.text =
               (p.country ?? '').isNotEmpty ? p.country! : 'Maroc';
@@ -943,10 +942,10 @@ class _EditInfoSheetState extends State<_EditInfoSheet> {
       }
       if (lat == null || lng == null) {
         try {
-          final locations = await locationFromAddress(fullAddress);
-          if (locations.isNotEmpty) {
-            lat = locations.first.latitude;
-            lng = locations.first.longitude;
+          final found = await Geocoder.forward(fullAddress);
+          if (found != null) {
+            lat = found.latitude;
+            lng = found.longitude;
           }
         } catch (_) {}
         // Geocoder miss on a salon that already had a pin: keep the old pin
@@ -1525,7 +1524,7 @@ class _GallerySectionState extends State<_GallerySection> {
       return;
     }
 
-    File? file;
+    XFile? file;
     String ext;
 
     final picker = ImagePicker();
@@ -1544,8 +1543,8 @@ class _GallerySectionState extends State<_GallerySection> {
     if (!mounted) return;
     final compressOverlay = MediaCompressor.showCompressionOverlay(context, isVideo: video);
     final result = video
-        ? await MediaCompressor.compressVideo(File(picked.path))
-        : await MediaCompressor.compressImage(File(picked.path));
+        ? await MediaCompressor.compressVideo(picked)
+        : await MediaCompressor.compressImage(picked);
     compressOverlay.remove();
     if (!mounted) return;
     if (result == null) {
@@ -1559,7 +1558,7 @@ class _GallerySectionState extends State<_GallerySection> {
     }
 
     file = result.file;
-    ext = video ? file.path.split('.').last : 'jpg';
+    ext = video ? MediaCompressor.extOf(file, 'mp4') : 'jpg';
 
     setState(() { _uploading = true; _uploadProgress = 0; });
     try {
@@ -1570,7 +1569,8 @@ class _GallerySectionState extends State<_GallerySection> {
 
       // Cache-Control: 7 days — clients revisiting the gallery reuse local cache
       // instead of re-downloading the same videos/images (main egress saver).
-      final uploadTask = storageRef.putFile(
+      final uploadTask = await MediaCompressor.startUpload(
+        storageRef,
         file,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
       );
@@ -1844,8 +1844,8 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
       // Compress both images
       if (!mounted) return;
       final compressOverlay = MediaCompressor.showCompressionOverlay(context, isVideo: false);
-      final beforeResult = await MediaCompressor.compressImage(File(beforePicked.path));
-      final afterResult = await MediaCompressor.compressImage(File(afterPicked.path));
+      final beforeResult = await MediaCompressor.compressImage(beforePicked);
+      final afterResult = await MediaCompressor.compressImage(afterPicked);
       compressOverlay.remove();
       if (!mounted) return;
       if (beforeResult == null || afterResult == null) {
@@ -1895,7 +1895,8 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
       final beforeRef = FirebaseStorage.instance
           .ref()
           .child('$storageBase/before_$ts.jpg');
-      await beforeRef.putFile(
+      await MediaCompressor.upload(
+        beforeRef,
         beforeResult.file,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
       );
@@ -1905,7 +1906,8 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
       final afterRef = FirebaseStorage.instance
           .ref()
           .child('$storageBase/after_$ts.jpg');
-      await afterRef.putFile(
+      await MediaCompressor.upload(
+        afterRef,
         afterResult.file,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
       );

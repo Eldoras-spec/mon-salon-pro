@@ -1868,5 +1868,12 @@
   "svc_opt_errChoice": "اسم الخيار مطلوب",
   "svc_opt_errBanner1": "حقل واحد يجب إكماله قبل الحفظ",
   "svc_opt_errBannerN": "{n} حقول يجب إكمالها قبل الحفظ",
-  "svc_opt_subPh": "اسم الخيار الفرعي"
+  "svc_opt_subPh": "اسم الخيار الفرعي",
+  "sidebar_section_daily": "اليومي",
+  "sidebar_section_manage": "الإدارة",
+  "sidebar_section_account": "الحساب",
+  "sidebar_switch_profile": "تغيير الملف الشخصي",
+  "login_web_signup_note": "يتم التسجيل في تطبيق Mon Salon Pro على الهاتف.",
+  "login_badge_appstore_top": "حمّله من",
+  "login_badge_play_top": "احصل عليه من"
 }

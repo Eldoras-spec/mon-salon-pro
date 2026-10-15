@@ -1,5 +1,5 @@
-import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -1666,7 +1666,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     if (picked == null) return;
 
     // Compress media before upload
-    File fileToUpload = File(picked.path);
+    XFile fileToUpload = picked;
     OverlayEntry? compressOverlay;
     if (ctx.mounted) {
       compressOverlay = MediaCompressor.showCompressionOverlay(ctx, isVideo: isVideo);
@@ -1773,14 +1773,15 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
       // isn't the salon id (wrong folder / rejected by storage rules).
       final uid = widget.salonId;
       final ts = DateTime.now().millisecondsSinceEpoch;
-      final ext = fileToUpload.path.split('.').last;
+      final ext = MediaCompressor.extOf(fileToUpload, isVideo ? 'mp4' : 'jpg');
 
       // Upload main file with progress.
       // Cache-Control: 7 days — clients re-viewing the same gallery media
       // cache it locally instead of re-downloading from Storage (saves egress).
       final storageRef = FirebaseStorage.instance.ref()
           .child('salons/$uid/designs/$ts.$ext');
-      final uploadTask = storageRef.putFile(
+      final uploadTask = await MediaCompressor.startUpload(
+        storageRef,
         fileToUpload,
         SettableMetadata(cacheControl: 'public, max-age=604800'),
       );
@@ -1799,7 +1800,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
 
       // Generate and upload thumbnail for videos
       String? thumbnailUrl;
-      if (isVideo) {
+      if (isVideo && !kIsWeb) {
         try {
           final Uint8List? thumbData = await vt.VideoThumbnail.thumbnailData(
             video: fileToUpload.path,

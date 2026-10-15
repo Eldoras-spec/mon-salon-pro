@@ -16,9 +16,13 @@ class NotificationsScreen extends StatefulWidget {
   /// `emp_${salonId}_${memberId}` so a member in profile-selector mode
   /// (sharing the owner's Firebase session) still sees THEIR own notifs,
   /// not the owner's.
-  const NotificationsScreen({super.key, this.userId});
+  const NotificationsScreen({super.key, this.userId, this.onClose});
 
   final String? userId;
+
+  /// Set when shown as the large-screen side panel: a close button instead
+  /// of the back arrow.
+  final VoidCallback? onClose;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -218,7 +222,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 children: [
                   ScreenTitle(
                     l?.tr('notifications_title') ?? 'Notifications',
-                    onBack: canPop ? () => Navigator.pop(context) : null,
+                    onBack: widget.onClose == null && canPop ? () => Navigator.pop(context) : null,
+                    actions: [
+                      if (widget.onClose != null)
+                        RoundIconButton(
+                          icon: Icons.close_rounded,
+                          bg: AppColors.beige,
+                          size: 40,
+                          onTap: widget.onClose,
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 18),
                   body,

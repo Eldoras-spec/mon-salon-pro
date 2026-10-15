@@ -68,7 +68,9 @@ void main() async {
   await initializeDateFormatting('ar', null);
 
   // Register background message handler before NotificationService init
-  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  if (!kIsWeb) {
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  }
 
   // Initialize push notifications (don't block app launch if it fails)
   try {
@@ -228,7 +230,9 @@ class _MonSalonProAppState extends ConsumerState<MonSalonProApp> {
                   );
                 }
                 final hasLaunchedBefore = snap.data ?? false;
-                if (!hasLaunchedBefore) {
+                // Web dashboard: management only — sign-up and onboarding
+                // happen in the mobile app, so no welcome carousel.
+                if (!hasLaunchedBefore && !kIsWeb) {
                   // First launch → registration
                   SharedPreferences.getInstance().then(
                     (prefs) => prefs.setBool('has_launched_before', true),

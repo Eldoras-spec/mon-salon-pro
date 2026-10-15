@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -232,7 +233,7 @@ class _Body extends StatelessWidget {
     // subscriber who moved iPhone → Android (or the reverse) would otherwise be
     // sent to the wrong store and never find their subscription. Fall back to
     // the current device platform if the RevenueCat lookup fails.
-    bool onGoogle = Platform.isAndroid;
+    bool onGoogle = !kIsWeb && Platform.isAndroid;
     try {
       final info = await Purchases.getCustomerInfo();
       final active = info.entitlements.active.values;

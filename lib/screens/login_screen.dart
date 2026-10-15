@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import '../providers/auth_providers.dart';
 import '../services/app_localizations.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
+import '../widgets/auth_web.dart';
 import 'basic_registration_screen.dart';
 import 'employee_login_screen.dart';
 import 'forgot_password_screen.dart';
@@ -231,7 +233,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   if (i == 1) {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (_) => const EmployeeLoginScreen()),
+                      kIsWeb
+                          ? instantRoute(const EmployeeLoginScreen())
+                          : MaterialPageRoute(builder: (_) => const EmployeeLoginScreen()),
                     );
                   }
                 },
@@ -317,7 +321,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ),
               const SizedBox(height: 4),
 
-              // Create account link
+              // Web dashboard: no sign-up — accounts are created in the
+              // mobile app (store badges).
+              if (kIsWeb) ...[
+                const SizedBox(height: 16),
+                const AuthStoreFooter(),
+              ],
+              // Create account link (mobile only).
+              if (!kIsWeb)
               Center(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -365,6 +376,25 @@ class AuthScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Web dashboard, wide window: brand panel on the start side, the card
+    // on the other (the card alone below 1100 px).
+    if (kIsWeb && MediaQuery.sizeOf(context).width >= 1100) {
+      return Scaffold(
+        backgroundColor: AppColors.cream,
+        body: Row(children: [
+          const Expanded(flex: 6, child: AuthShowcasePanel()),
+          Expanded(
+            flex: 4,
+            child: CenteredPanel(
+              width: 480,
+              child: card
+                  ? AppCard(padding: const EdgeInsets.all(32), radius: 28, child: child)
+                  : child,
+            ),
+          ),
+        ]),
+      );
+    }
     if (isTablet(context)) {
       return Scaffold(
         backgroundColor: AppColors.cream,

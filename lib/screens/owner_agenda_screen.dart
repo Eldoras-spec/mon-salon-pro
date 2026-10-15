@@ -317,7 +317,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
     }
   }
 
-  bool get _isTablet => MediaQuery.sizeOf(context).shortestSide >= 600;
+  bool get _isTablet => isTablet(context);
 
   /// Bottom sheet on phone, centered dialog (max 600 px) on tablet.
   Future<void> _showSheet(Widget Function(BuildContext ctx) builder) {

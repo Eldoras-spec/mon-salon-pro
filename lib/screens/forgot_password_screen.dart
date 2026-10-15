@@ -7,6 +7,7 @@ import '../providers/auth_providers.dart';
 import '../services/app_localizations.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'login_screen.dart' show AuthScaffold, AuthIconBadge, AuthLoadingButton, AuthTextField;
 
 class ForgotPasswordScreen extends ConsumerStatefulWidget {
@@ -80,13 +81,27 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: RoundIconButton(
-              icon: Icons.chevron_left_rounded,
-              onTap: () => Navigator.pop(context),
+          if (kIsWeb)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                onPressed: () => Navigator.pop(context),
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: AppColors.green),
+                icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                label: Text(
+                  l?.tr('forgot_back_to_login') ?? 'Retour à la connexion',
+                  style: AppText.body(13.5, w: FontWeight.w700, c: AppColors.green),
+                ),
+              ),
+            )
+          else
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: RoundIconButton(
+                icon: Icons.chevron_left_rounded,
+                onTap: () => Navigator.pop(context),
+              ),
             ),
-          ),
           SizedBox(height: _emailSent && !isTablet(context) ? 56 : 12),
           _emailSent ? _buildSuccessView(l) : _buildFormView(l),
         ],
@@ -100,12 +115,14 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AuthIconBadge(icon: Icons.key_outlined),
+          kIsWeb
+              ? const AuthIconBadge(icon: Icons.key_outlined, size: 56, bg: AppColors.amberBg, fg: AppColors.amberFg)
+              : const AuthIconBadge(icon: Icons.key_outlined),
           const SizedBox(height: 12),
           Text(
             l?.tr('forgot_title') ?? 'Mot de passe oublié',
             textAlign: TextAlign.center,
-            style: AppText.title(28),
+            style: AppText.title(kIsWeb ? 26 : 28),
           ),
           const SizedBox(height: 8),
           Text(
@@ -137,14 +154,17 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
             loading: _isLoading,
             onTap: _sendResetEmail,
           ),
-          const SizedBox(height: 4),
-          Center(
-            child: LinkText(
-              l?.tr('forgot_back_to_login') ?? 'Retour à la connexion',
-              color: AppColors.textMuted,
-              onTap: () => Navigator.pop(context),
+          // Web: the "Retour à la connexion" link is already on top.
+          if (!kIsWeb) ...[
+            const SizedBox(height: 4),
+            Center(
+              child: LinkText(
+                l?.tr('forgot_back_to_login') ?? 'Retour à la connexion',
+                color: AppColors.textMuted,
+                onTap: () => Navigator.pop(context),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

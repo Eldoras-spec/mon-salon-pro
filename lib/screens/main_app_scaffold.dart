@@ -8,9 +8,12 @@ import '../theme/app_theme.dart';
 import '../models/user_model.dart';
 import '../providers/auth_providers.dart';
 import '../providers/owner_providers.dart';
+import '../providers/owner_tasks_provider.dart';
 import '../providers/team_providers.dart';
 import '../utils/page_transitions.dart';
+import '../widgets/ds/app_sidebar.dart';
 import '../widgets/ds/ui.dart';
+import '../utils/tablet_helper.dart';
 import '../widgets/member_avatar.dart';
 import 'client_profile_screen.dart';
 import 'conversations_screen.dart';
@@ -62,8 +65,7 @@ class _NavEntry {
 class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   int _currentIndex = 0;
 
-  bool _isTablet(BuildContext context) =>
-      MediaQuery.sizeOf(context).shortestSide >= 600;
+  bool _isTablet(BuildContext context) => isTablet(context);
 
   @override
   Widget build(BuildContext context) {
@@ -301,184 +303,178 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   // TABLET LAYOUT — Sidebar + Content
   // ═══════════════════════════════════════════════════════════════
 
+  // Large screens: the selected destination + one nested Navigator per
+  // visited destination. Sub-screens open INSIDE the content area (the
+  // sidebar stays), and each destination keeps its state when you come back.
+  String _activeKey = 'home';
+  final Set<String> _visited = {};
+  final Map<String, GlobalKey<NavigatorState>> _navKeys = {};
+  final GlobalKey<ScaffoldState> _shellKey = GlobalKey<ScaffoldState>();
+
+  static const Map<String, (IconData, IconData)> _sidebarIcons = {
+    'home': (Icons.home_outlined, Icons.home_rounded),
+    'rdv': (Icons.event_note_outlined, Icons.event_note_rounded),
+    'agenda': (Icons.calendar_view_week_outlined, Icons.calendar_view_week_rounded),
+    'salon': (Icons.storefront_outlined, Icons.storefront_rounded),
+    'services': (Icons.content_cut_rounded, Icons.content_cut_rounded),
+    'messages': (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded),
+    'finances': (Icons.account_balance_wallet_outlined, Icons.account_balance_wallet_rounded),
+    'promos': (Icons.sell_outlined, Icons.sell_rounded),
+    'products': (Icons.inventory_2_outlined, Icons.inventory_2_rounded),
+    'team': (Icons.groups_outlined, Icons.groups_rounded),
+    'indispo': (Icons.event_busy_outlined, Icons.event_busy_rounded),
+    'clients': (Icons.favorite_outline_rounded, Icons.favorite_rounded),
+    'stats': (Icons.insights_outlined, Icons.insights_rounded),
+    'cards': (Icons.credit_card_outlined, Icons.credit_card_rounded),
+    'subscription': (Icons.workspace_premium_outlined, Icons.workspace_premium_rounded),
+    'profile': (Icons.account_circle_outlined, Icons.account_circle_rounded),
+  };
+
+  /// Sidebar section of a destination: 0 daily, 1 management, 2 account.
+  static int _sectionOf(String key) => switch (key) {
+        'home' || 'rdv' || 'agenda' => 0,
+        'cards' || 'subscription' || 'profile' => 2,
+        _ => 1,
+      };
+
+  void _selectDestination(String key) {
+    if (key == _activeKey) {
+      // Same entry again: back to its first screen.
+      _navKeys[key]?.currentState?.popUntil((r) => r.isFirst);
+      return;
+    }
+    setState(() => _activeKey = key);
+  }
+
   Widget _buildTabletLayout(bool isGerant) {
     final l = AppLocalizations.of(context);
     final items = _sidebarEntries(isGerant);
-    if (_currentIndex >= items.length) _currentIndex = 0;
+    if (!items.any((e) => e.key == _activeKey)) _activeKey = items.first.key;
+    _visited.add(_activeKey);
+
     final activeMember = ref.watch(activeTeamMemberProvider);
     final name = activeMember?.name ?? widget.userModel.fullName;
+    final photo = activeMember?.photoUrl ?? widget.userModel.profileImageUrl;
     final roleLabel = activeMember == null
         ? (l?.tr('selector_owner') ?? 'Propriétaire')
         : activeMember.role == 'gerant'
         ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
         : (l?.tr('team_role_member') ?? 'Employé(e)');
-    final unread = ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0;
+    final unread = (ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0) > 0;
+    final unreadMessages = ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0;
     final switchProfile = _switchProfileAction();
-    const sideBorder = BorderSide(color: Color(0xFFECE7DE));
+    final collapsed = MediaQuery.sizeOf(context).width < 1100;
+    final bellLabel = l?.tr('notifications_title') ?? 'Notifications';
+    void openNotifications() => _shellKey.currentState?.openEndDrawer();
 
-    return Scaffold(
-      backgroundColor: AppColors.cream,
-      body: Row(
-        children: [
-          // ── Sidebar ──
-          Container(
-            width: 220,
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(right: sideBorder),
-            ),
-            child: SafeArea(
-              right: false,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
-                              child: Image.asset('assets/icone.png', width: 38, height: 38),
-                            ),
-                            const SizedBox(width: 10),
-                            Text('Mon Salon', style: AppText.display(19)),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        PrimaryButton(
-                          l?.tr('menu_new_appointment') ??
-                              'Nouveau rendez-vous',
-                          icon: Icons.add_rounded,
-                          height: 46,
-                          onTap: () =>
-                              _openNewAppointment(Navigator.of(context)),
-                        ),
-                      ],
-                    ),
+    final titles = [
+      l?.tr('sidebar_section_daily') ?? 'QUOTIDIEN',
+      l?.tr('sidebar_section_manage') ?? 'GESTION',
+      l?.tr('sidebar_section_account') ?? 'COMPTE',
+    ];
+    SidebarItem toItem(_NavEntry e) {
+      final icons = _sidebarIcons[e.key] ?? (e.icon, e.icon);
+      return SidebarItem(
+        key: e.key,
+        label: e.label,
+        icon: icons.$1,
+        activeIcon: icons.$2,
+        badge: e.key == 'messages' ? unreadMessages : 0,
+      );
+    }
+
+    final sections = [
+      for (var i = 0; i < 3; i++)
+        SidebarSection(titles[i], [
+          for (final e in items)
+            if (_sectionOf(e.key) == i) toItem(e),
+        ]),
+    ];
+
+    final avatar = MemberAvatar(name: name, photoUrl: photo, radius: 19);
+    final footer = Row(children: [
+      Expanded(
+        child: Tooltip(
+          message: l?.tr('sidebar_switch_profile') ?? 'Changer de profil',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            hoverColor: AppColors.beige,
+            onTap: switchProfile,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(children: [
+                avatar,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.body(13.5, w: FontWeight.w700)),
+                      Text(roleLabel, style: AppText.muted(12)),
+                    ],
                   ),
-                  Expanded(
-                    child: ListView.builder(
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      itemCount: items.length,
-                      itemBuilder: (_, i) {
-                        final item = items[i];
-                        final selected = i == _currentIndex;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Material(
-                            color: selected
-                                ? AppColors.greenLight
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(14),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: () => setState(() => _currentIndex = i),
-                              child: SizedBox(
-                                height: 44,
-                                child: Row(
-                                  children: [
-                                    const SizedBox(width: 12),
-                                    Icon(
-                                      item.icon,
-                                      size: 19,
-                                      color: selected
-                                          ? AppColors.greenOk
-                                          : AppColors.textMuted,
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        item.label,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppText.body(
-                                          13.5,
-                                          w: selected
-                                              ? FontWeight.w800
-                                              : FontWeight.w600,
-                                          c: selected
-                                              ? AppColors.greenDark
-                                              : AppColors.greenDeep,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                  // ── Active profile + notifications ──
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                    decoration: const BoxDecoration(
-                      border: Border(top: sideBorder),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: switchProfile,
-                            child: Row(
-                              children: [
-                                MemberAvatar(
-                                  name: name,
-                                  photoUrl:
-                                      activeMember?.photoUrl ??
-                                      widget.userModel.profileImageUrl,
-                                  radius: 20,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppText.body(
-                                          13.5,
-                                          w: FontWeight.w700,
-                                        ),
-                                      ),
-                                      Text(
-                                        roleLabel,
-                                        style: AppText.muted(11.5),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        RoundIconButton(
-                          icon: Icons.notifications_none_rounded,
-                          bg: AppColors.cream,
-                          size: 44,
-                          badge: unread,
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const NotificationsScreen(),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ]),
             ),
           ),
-          // ── Content ──
-          Expanded(child: items[_currentIndex].screen()),
+        ),
+      ),
+      const SizedBox(width: 8),
+      SidebarBell(unread: unread, tooltip: bellLabel, onTap: openNotifications),
+    ]);
+    final collapsedFooter = Column(children: [
+      SidebarBell(unread: unread, tooltip: bellLabel, onTap: openNotifications),
+      const SizedBox(height: 8),
+      Tooltip(
+        message: '$name · $roleLabel',
+        child: InkWell(customBorder: const CircleBorder(), onTap: switchProfile, child: avatar),
+      ),
+    ]);
+
+    return Scaffold(
+      key: _shellKey,
+      backgroundColor: AppColors.cream,
+      endDrawer: Drawer(
+        width: 420,
+        backgroundColor: AppColors.cream,
+        shape: const RoundedRectangleBorder(),
+        child: NotificationsScreen(onClose: () => _shellKey.currentState?.closeEndDrawer()),
+      ),
+      body: Row(
+        children: [
+          AppSidebar(
+            sections: sections,
+            activeKey: _activeKey,
+            onSelect: _selectDestination,
+            newLabel: l?.tr('menu_new_appointment') ?? 'Nouveau rendez-vous',
+            onNew: () => _openNewAppointment(Navigator.of(context)),
+            footer: footer,
+            collapsedFooter: collapsedFooter,
+            collapsed: collapsed,
+          ),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                for (final e in items)
+                  if (_visited.contains(e.key))
+                    Offstage(
+                      offstage: e.key != _activeKey,
+                      child: TickerMode(
+                        enabled: e.key == _activeKey,
+                        child: Navigator(
+                          key: _navKeys.putIfAbsent(e.key, () => GlobalKey<NavigatorState>()),
+                          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => e.screen()),
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+          ),
         ],
       ),
     );

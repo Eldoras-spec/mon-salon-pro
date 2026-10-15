@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -31,13 +30,13 @@ class _OwnerOnboardingStep2ScreenState
   final _picker = ImagePicker();
 
   // Cover photo
-  File? _coverPhotoFile;
+  XFile? _coverPhotoFile;
   String? _coverPhotoUrl;
   bool _isUploadingCover = false;
 
   // Gallery: each item holds the local file, the remote URL and its upload state
   final List<Map<String, dynamic>> _galleryItems = [];
-  // each map: {'file': File, 'url': String?, 'uploading': bool}
+  // each map: {'file': XFile, 'url': String?, 'uploading': bool}
 
   bool get _hasCoverPhoto => _coverPhotoFile != null;
   bool get _isAnyUploading =>
@@ -51,9 +50,10 @@ class _OwnerOnboardingStep2ScreenState
 
   // ── Upload helper ────────────────────────────────────────────────────────────
 
-  Future<String?> _uploadToStorage(File file, String storagePath) async {
+  Future<String?> _uploadToStorage(XFile file, String storagePath) async {
     final ref = FirebaseStorage.instance.ref().child(storagePath);
-    await ref.putFile(
+    await MediaCompressor.upload(
+      ref,
       file,
       SettableMetadata(cacheControl: 'public, max-age=604800'),
     );
@@ -69,7 +69,7 @@ class _OwnerOnboardingStep2ScreenState
     // Compress
     if (!mounted) return;
     final compressOverlay = MediaCompressor.showCompressionOverlay(context, isVideo: false);
-    final result = await MediaCompressor.compressImage(File(picked.path));
+    final result = await MediaCompressor.compressImage(picked);
     compressOverlay.remove();
     if (!mounted) return;
     if (result == null) {
@@ -135,7 +135,7 @@ class _OwnerOnboardingStep2ScreenState
     // Compress
     if (!mounted) return;
     final compressOverlay = MediaCompressor.showCompressionOverlay(context, isVideo: false);
-    final result = await MediaCompressor.compressImage(File(picked.path));
+    final result = await MediaCompressor.compressImage(picked);
     compressOverlay.remove();
     if (!mounted) return;
     if (result == null) {
@@ -199,7 +199,7 @@ class _OwnerOnboardingStep2ScreenState
     if (!mounted) return;
     final compressOverlay =
         MediaCompressor.showCompressionOverlay(context, isVideo: true);
-    final result = await MediaCompressor.compressVideo(File(picked.path));
+    final result = await MediaCompressor.compressVideo(picked);
     compressOverlay.remove();
     if (!mounted) return;
     if (result == null) {
@@ -480,7 +480,7 @@ class _OwnerOnboardingStep2ScreenState
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Image.file(_coverPhotoFile!, fit: BoxFit.cover),
+          Image(image: MediaCompressor.imageProvider(_coverPhotoFile!), fit: BoxFit.cover),
           Container(color: Colors.black.withValues(alpha: 0.25)),
           if (_isUploadingCover)
             const Center(
@@ -528,7 +528,7 @@ class _OwnerOnboardingStep2ScreenState
 
   Widget _buildGalleryTile(int index) {
     final item = _galleryItems[index];
-    final file = item['file'] as File;
+    final file = item['file'] as XFile;
     final uploading = item['uploading'] as bool;
     final isVideo = item['isVideo'] == true;
     return ClipRRect(
@@ -544,7 +544,7 @@ class _OwnerOnboardingStep2ScreenState
                   color: Colors.white, size: 32),
             )
           else
-            Image.file(file, fit: BoxFit.cover),
+            Image(image: MediaCompressor.imageProvider(file), fit: BoxFit.cover),
           if (uploading)
             Container(
               color: Colors.black.withValues(alpha: 0.45),

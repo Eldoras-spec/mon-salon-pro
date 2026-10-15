@@ -1868,5 +1868,12 @@
   "svc_opt_errChoice": "Nom du choix requis",
   "svc_opt_errBanner1": "1 champ à compléter avant d’enregistrer",
   "svc_opt_errBannerN": "{n} champs à compléter avant d’enregistrer",
-  "svc_opt_subPh": "Nom de la sous-option"
+  "svc_opt_subPh": "Nom de la sous-option",
+  "sidebar_section_daily": "QUOTIDIEN",
+  "sidebar_section_manage": "GESTION",
+  "sidebar_section_account": "COMPTE",
+  "sidebar_switch_profile": "Changer de profil",
+  "login_web_signup_note": "L'inscription se fait dans l'app mobile Mon Salon Pro.",
+  "login_badge_appstore_top": "Télécharger dans l'",
+  "login_badge_play_top": "Disponible sur"
 }

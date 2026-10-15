@@ -1,13 +1,16 @@
 import 'dart:io';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_compress/video_compress.dart';
 
-/// Result of a compression operation.
+/// Result of a compression operation. [file] is an XFile so the same flow
+/// works on mobile (a path on disk) and on the web (an in-memory blob).
 class CompressionResult {
   CompressionResult({required this.file, required this.originalSize, required this.compressedSize});
-  final File file;
+  final XFile file;
   final int originalSize;
   final int compressedSize;
 
@@ -24,17 +27,58 @@ class MediaCompressor {
   static const int maxImageInputBytes = 100 * 1024 * 1024; // 100 MB
   static const int maxVideoInputBytes = 200 * 1024 * 1024; // 200 MB
 
+  /// Upload [f] to [ref]: putFile on mobile, putData on the web (no file
+  /// system there). Returns the task so callers can follow its progress.
+  static Future<UploadTask> startUpload(Reference ref, XFile f, [SettableMetadata? metadata]) async {
+    if (kIsWeb) {
+      final md = metadata ?? SettableMetadata();
+      return ref.putData(
+        await f.readAsBytes(),
+        SettableMetadata(
+          cacheControl: md.cacheControl,
+          contentType: md.contentType ?? f.mimeType,
+          customMetadata: md.customMetadata,
+        ),
+      );
+    }
+    return ref.putFile(File(f.path), metadata);
+  }
+
+  /// File extension of [f] (the web path is a blob: URL, so prefer the name).
+  static String extOf(XFile f, String fallback) {
+    for (final s in [f.name, f.path]) {
+      final dot = s.lastIndexOf('.');
+      if (dot > 0 && dot < s.length - 1) {
+        final ext = s.substring(dot + 1).toLowerCase();
+        if (RegExp(r'^[a-z0-9]{2,5}$').hasMatch(ext)) return ext;
+      }
+    }
+    return fallback;
+  }
+
+  /// [startUpload] and wait for it to finish.
+  static Future<TaskSnapshot> upload(Reference ref, XFile f, [SettableMetadata? metadata]) async =>
+      await startUpload(ref, f, metadata);
+
+  /// Preview of a picked (not yet uploaded) image. On the web the XFile path
+  /// is a blob: URL.
+  static ImageProvider imageProvider(XFile f) =>
+      kIsWeb ? NetworkImage(f.path) as ImageProvider : FileImage(File(f.path));
+
   /// Compress an image to JPEG with good quality. Targets < 15MB.
-  static Future<CompressionResult?> compressImage(File file) async {
-    final originalSize = await file.length();
+  static Future<CompressionResult?> compressImage(XFile picked) async {
+    final originalSize = await picked.length();
 
     if (originalSize > maxImageInputBytes) return null;
 
     // If already small enough, skip compression
     if (originalSize < 500 * 1024) {
-      return CompressionResult(file: file, originalSize: originalSize, compressedSize: originalSize);
+      return CompressionResult(file: picked, originalSize: originalSize, compressedSize: originalSize);
     }
 
+    if (kIsWeb) return _compressImageWeb(picked, originalSize);
+
+    final file = File(picked.path);
     try {
       final dir = await getTemporaryDirectory();
       final targetPath = '${dir.path}/img_${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -60,13 +104,37 @@ class MediaCompressor {
       }
 
       if (result == null) return null;
-      final compressedFile = File(result.path);
-      final compressedSize = await compressedFile.length();
+      final compressedSize = await File(result.path).length();
 
-      return CompressionResult(file: compressedFile, originalSize: originalSize, compressedSize: compressedSize);
+      return CompressionResult(file: XFile(result.path), originalSize: originalSize, compressedSize: compressedSize);
     } catch (e) {
       debugPrint('Image compression error: $e');
       return null;
+    }
+  }
+
+  /// Web: re-encode in the browser (pica, loaded by web/index.html). Falls
+  /// back to the original file if the browser can't compress it.
+  static Future<CompressionResult?> _compressImageWeb(XFile picked, int originalSize) async {
+    try {
+      final bytes = await FlutterImageCompress.compressWithList(
+        await picked.readAsBytes(),
+        quality: 85,
+        minWidth: 1920,
+        minHeight: 1920,
+        format: CompressFormat.jpeg,
+      );
+      if (bytes.isEmpty || bytes.length >= originalSize) {
+        return CompressionResult(file: picked, originalSize: originalSize, compressedSize: originalSize);
+      }
+      return CompressionResult(
+        file: XFile.fromData(bytes, mimeType: 'image/jpeg', name: 'img_${DateTime.now().millisecondsSinceEpoch}.jpg'),
+        originalSize: originalSize,
+        compressedSize: bytes.length,
+      );
+    } catch (e) {
+      debugPrint('Web image compression error: $e');
+      return CompressionResult(file: picked, originalSize: originalSize, compressedSize: originalSize);
     }
   }
 
@@ -78,10 +146,17 @@ class MediaCompressor {
   /// this with two guards: (a) skip outright for files under 20 MB (well-
   /// encoded 1080p clips usually live there), and (b) compare sizes after
   /// compression and keep whichever is smaller.
-  static Future<CompressionResult?> compressVideo(File file) async {
-    final originalSize = await file.length();
+  static Future<CompressionResult?> compressVideo(XFile picked) async {
+    final originalSize = await picked.length();
 
     if (originalSize > maxVideoInputBytes) return null;
+
+    // No video transcoding in the browser: upload as is (the caller still
+    // enforces maxVideoSizeBytes).
+    if (kIsWeb) {
+      return CompressionResult(file: picked, originalSize: originalSize, compressedSize: originalSize);
+    }
+    final file = File(picked.path);
 
     // Sweep the PREVIOUS transcode before starting this one — never after
     // uploading this one, which would delete the file the caller is still
@@ -99,7 +174,7 @@ class MediaCompressor {
     // (modern phone in H.265, ~3-4 Mbps) often sits between 10-20 MB. The
     // package's H.264 transcode would inflate those clips significantly.
     if (originalSize < 20 * 1024 * 1024) {
-      return CompressionResult(file: file, originalSize: originalSize, compressedSize: originalSize);
+      return CompressionResult(file: picked, originalSize: originalSize, compressedSize: originalSize);
     }
 
     try {
@@ -119,7 +194,7 @@ class MediaCompressor {
       // genuinely oversized file is still refused, and for the right reason.
       if (info == null || info.file == null) {
         return CompressionResult(
-          file: file,
+          file: picked,
           originalSize: originalSize,
           compressedSize: originalSize,
         );
@@ -138,19 +213,19 @@ class MediaCompressor {
           await compressedFile.delete();
         } catch (_) {}
         return CompressionResult(
-          file: file,
+          file: picked,
           originalSize: originalSize,
           compressedSize: originalSize,
         );
       }
 
-      return CompressionResult(file: compressedFile, originalSize: originalSize, compressedSize: compressedSize);
+      return CompressionResult(file: XFile(compressedFile.path), originalSize: originalSize, compressedSize: compressedSize);
     } catch (e) {
       debugPrint('Video compression error: $e');
       // Same reasoning as the null-info branch above: a thrown transcode leaves
       // the source untouched and perfectly uploadable.
       return CompressionResult(
-        file: file,
+        file: picked,
         originalSize: originalSize,
         compressedSize: originalSize,
       );

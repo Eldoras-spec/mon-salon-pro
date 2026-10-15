@@ -1868,5 +1868,12 @@
   "svc_opt_errChoice": "Nombre de la opción obligatorio",
   "svc_opt_errBanner1": "1 campo por completar antes de guardar",
   "svc_opt_errBannerN": "{n} campos por completar antes de guardar",
-  "svc_opt_subPh": "Nombre de la subopción"
+  "svc_opt_subPh": "Nombre de la subopción",
+  "sidebar_section_daily": "DIARIO",
+  "sidebar_section_manage": "GESTIÓN",
+  "sidebar_section_account": "CUENTA",
+  "sidebar_switch_profile": "Cambiar de perfil",
+  "login_web_signup_note": "El registro se hace en la app móvil Mon Salon Pro.",
+  "login_badge_appstore_top": "Descárgalo en el",
+  "login_badge_play_top": "Disponible en"
 }

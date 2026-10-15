@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -62,10 +63,13 @@ class TeamProfileSelectorScreen extends ConsumerWidget {
       ...?teamAsync.valueOrNull?.map((m) => _MemberTile(member: m)),
     ];
 
+    // Web dashboard, wide window: 3 tiles per row on the brand green.
+    final wide = kIsWeb && MediaQuery.sizeOf(context).width >= 1100;
     return Scaffold(
-      backgroundColor: _bezel,
+      backgroundColor: wide ? AppColors.greenDark : _bezel,
       body: SafeArea(
         child: CenteredPanel(
+          width: wide ? 560 : 500,
           child: Column(
             children: [
               const SizedBox(height: 12),
@@ -106,7 +110,7 @@ class TeamProfileSelectorScreen extends ConsumerWidget {
               const SizedBox(height: 28),
 
               GridView.count(
-                crossAxisCount: 2,
+                crossAxisCount: wide ? 3 : 2,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 12,

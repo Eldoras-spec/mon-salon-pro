@@ -20,7 +20,7 @@ class FbEventsService {
   /// FIRST in its own try-block so that any FB SDK failure can't prevent
   /// the system prompt from appearing.
   static Future<void> initialize() async {
-    if (_initialized) return;
+    if (_initialized || kIsWeb) return;
     _initialized = true;
 
     bool attGranted = false;
@@ -63,6 +63,7 @@ class FbEventsService {
   /// Tag the current Firebase user inside Meta so events can be
   /// reconciled across devices/sessions.
   static Future<void> setUserId(String? userId) async {
+    if (kIsWeb) return;
     try {
       if (userId == null || userId.isEmpty) {
         await _fb.clearUserID();
@@ -78,6 +79,7 @@ class FbEventsService {
   /// (`fb_mobile_complete_registration`) which Meta App campaigns can optimize
   /// on directly. Optimize on "Complete Registration" in Meta.
   static Future<void> logSalonCreated() async {
+    if (kIsWeb) return;
     try {
       await _fb.logCompletedRegistration(registrationMethod: 'salon_onboarding');
     } catch (_) {}
@@ -86,6 +88,7 @@ class FbEventsService {
   /// Generic custom event passthrough (e.g. completed_registration,
   /// onboarding_finished, salon_published). Use sparingly.
   static Future<void> logEvent(String name, {Map<String, dynamic>? params}) async {
+    if (kIsWeb) return;
     try {
       await _fb.logEvent(name: name, parameters: params);
     } catch (_) {}

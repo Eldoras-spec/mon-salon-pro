@@ -12,6 +12,8 @@ import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import '../widgets/auth_web.dart';
 import 'login_screen.dart' show AuthScaffold, AuthIconBadge, AuthLoadingButton;
 
 /// Screen where an employee pastes the 8-char code ("XK3F-9B2M") the owner
@@ -153,21 +155,33 @@ class _EmployeeLoginScreenState extends ConsumerState<EmployeeLoginScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: RoundIconButton(
-              icon: Icons.chevron_left_rounded,
-              onTap: () => Navigator.maybePop(context),
+          if (kIsWeb) ...[
+            AuthRoleHeader(selected: 1, onSelect: (_) => Navigator.maybePop(context)),
+            const SizedBox(height: 22),
+            const AuthIconBadge(icon: Icons.badge_outlined, size: 48),
+            const SizedBox(height: 8),
+            Text(
+              l?.tr('emp_login_title') ?? 'Connexion employé',
+              textAlign: TextAlign.center,
+              style: AppText.title(22),
             ),
-          ),
-          const SizedBox(height: 12),
-          const AuthIconBadge(icon: Icons.badge_outlined),
-          const SizedBox(height: 12),
-          Text(
-            l?.tr('emp_login_title') ?? 'Connexion employé',
-            textAlign: TextAlign.center,
-            style: AppText.title(28),
-          ),
+          ] else ...[
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: RoundIconButton(
+                icon: Icons.chevron_left_rounded,
+                onTap: () => Navigator.maybePop(context),
+              ),
+            ),
+            const SizedBox(height: 12),
+            const AuthIconBadge(icon: Icons.badge_outlined),
+            const SizedBox(height: 12),
+            Text(
+              l?.tr('emp_login_title') ?? 'Connexion employé',
+              textAlign: TextAlign.center,
+              style: AppText.title(28),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
             l?.tr('emp_login_subtitle') ?? 'Entrez le code à 8 caractères que votre propriétaire vous a donné.',
@@ -230,11 +244,19 @@ class _EmployeeLoginScreenState extends ConsumerState<EmployeeLoginScreen> {
             onTap: _submit,
           ),
           const SizedBox(height: 14),
-          Text(
-            l?.tr('emp_login_help') ?? 'Vous n\'avez pas de code ? Demandez-le à votre propriétaire depuis son interface.',
-            textAlign: TextAlign.center,
-            style: AppText.muted(13.5),
-          ),
+          if (kIsWeb)
+            InfoBox(
+              icon: Icons.info_outline_rounded,
+              bg: AppColors.beige,
+              fg: AppColors.textMuted,
+              text: l?.tr('emp_login_help') ?? 'Vous n\'avez pas de code ? Demandez-le à votre propriétaire depuis son interface.',
+            )
+          else
+            Text(
+              l?.tr('emp_login_help') ?? 'Vous n\'avez pas de code ? Demandez-le à votre propriétaire depuis son interface.',
+              textAlign: TextAlign.center,
+              style: AppText.muted(13.5),
+            ),
         ],
       ),
     );

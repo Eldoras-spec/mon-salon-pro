@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
@@ -57,6 +58,7 @@ class NotificationService {
 
   /// Initialize FCM, permissions, local notifications, and register handlers.
   Future<void> initialize() async {
+    if (kIsWeb) return;
     // 1. Initialize timezone data
     tz.initializeTimeZones();
 
@@ -130,6 +132,7 @@ class NotificationService {
 
   /// Get the current FCM token and save it to Firestore for the given user.
   Future<void> saveTokenForUser(String userId) async {
+    if (kIsWeb) return;
     if (_tokenRefreshUser != userId) {
       await _tokenRefreshSub?.cancel();
       _tokenRefreshUser = userId;

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io' show Platform;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -798,7 +799,7 @@ class _UsageCard extends StatelessWidget {
         .replaceAll('{date}',
             DateFormat('d MMM', Localizations.localeOf(context).languageCode)
                 .format(nextReset));
-    final desktop = Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+    final desktop = kIsWeb || Platform.isWindows || Platform.isMacOS || Platform.isLinux;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
