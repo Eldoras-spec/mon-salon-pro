@@ -190,7 +190,7 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 isOwner && ref.watch(setupTasksProvider).isNotEmpty;
 
             // ── Today's appointments ────────────────────────────────
-            final todaySection = Column(
+            Widget todaySection({bool compact = false}) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SectionLabel(
@@ -204,6 +204,8 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 else if (todayUpcoming.isEmpty)
                   EmptyState(
                     icon: Icons.calendar_today_outlined,
+                    // Inside the dashboard card: no second card around it.
+                    boxed: !compact,
                     title:
                         l?.tr('home_no_appointments_today') ??
                         "Aucun rendez-vous prévu aujourd'hui",
@@ -215,12 +217,42 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                     OwnerAppointmentTile(
                       key: ValueKey(todayUpcoming[i].id),
                       appointment: todayUpcoming[i],
+                      compact: compact,
                       onStatusChanged: () =>
                           ref.invalidate(ownerHomeAppointmentsProvider),
                     ),
                   ],
               ],
             );
+
+            final revenueMonthCard = Consumer(
+                builder: (context, ref, _) {
+                  final revenueAsync = ref.watch(
+                    ownerCurrentMonthRevenueProvider,
+                  );
+                  return _RevenueCard(
+                    monthlyRevenue: revenueAsync.valueOrNull ?? 0,
+                    salon: salon,
+                    loading: revenueAsync.isLoading,
+                  );
+                },
+              );
+            final byEmployeeCard = _RevenueByEmployeeCard(
+              key: _byEmployeeKey,
+              salon: salon,
+              homeAppointments: appointmentsAsync.valueOrNull ?? const [],
+              currency: currency,
+            );
+            final weeklyCard = _WeeklyChart(
+              dayCounts: weekDayCounts,
+              weekTotal: weekTotal,
+              weekRevenue: weekRevenue,
+              currency: currency,
+              todayIndex: todayIndex,
+              dayLabels: dayLabels,
+            );
+            // AI Summary (hidden for new salons with no appointments)
+            final showAi = salon != null && appointments.isNotEmpty;
 
             // Card order (1 column phone, 2 on tablet).
             // User choice: salon link + setup first, then the daily cards.
@@ -232,43 +264,177 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
               if (hasSetup) OwnerSetupCard(key: _setupKey),
               // Tasks to do (hidden when empty) — right under setup (user choice).
               if (hasTasks) OwnerTasksCard(key: _tasksKey),
-              todaySection,
-              // Revenue card (current month)
+              todaySection(),
+              revenueMonthCard,
+              byEmployeeCard,
+              weeklyCard,
+              if (showAi) _AISummaryCard(key: _aiKey, salonId: salon.id),
+            ];
+
+            final hero = _HeroCard(
+              todayRevenue: weekDayRevenue[todayIndex],
+              yesterdayRevenue: yesterdayRevenue,
+              todayCompleted: todayCompleted,
+              upcoming: todayUpcoming.length,
+              weekRevenue: weekDayRevenue,
+              todayIndex: todayIndex,
+              dayLabels: dayLabels,
+              currency: currency,
+              loading: appointmentsAsync.isLoading,
+            );
+            final statTiles = <Widget>[
+              StatTile(
+                icon: Icons.calendar_today_outlined,
+                // All of today's bookings (done + to come), not
+                // only the upcoming ones: it read 0 by evening.
+                value: appointmentsAsync.hasValue
+                    ? '${appointments.where((a) => OwnerHomeScreen._isToday(a.dateTime, salon?.timezone) && a.status != 'cancelled' && a.status != 'no_show').length}'
+                    : '…',
+                label: l?.tr('home_today') ?? "Aujourd'hui",
+              ),
               Consumer(
                 builder: (context, ref, _) {
-                  final revenueAsync = ref.watch(
-                    ownerCurrentMonthRevenueProvider,
+                  final countAsync = ref.watch(
+                    ownerCurrentMonthCompletedCountProvider,
                   );
-                  return _RevenueCard(
-                    monthlyRevenue: revenueAsync.valueOrNull ?? 0,
-                    salon: salon,
-                    loading: revenueAsync.isLoading,
+                  return StatTile(
+                    icon: Icons.check_rounded,
+                    // Keep the last count while it refreshes.
+                    value: countAsync.hasValue
+                        ? '${countAsync.valueOrNull ?? 0}'
+                        : (countAsync.hasError ? '—' : '…'),
+                    label:
+                        l?.tr('home_completed_month') ??
+                        'Terminés ce mois',
                   );
                 },
               ),
-              // Revenue by employee (Today / Week / Month)
-              _RevenueByEmployeeCard(
-                key: _byEmployeeKey,
-                salon: salon,
-                homeAppointments: appointmentsAsync.valueOrNull ?? const [],
-                currency: currency,
+              StatTile(
+                icon: Icons.star_outline_rounded,
+                iconBg: AppColors.goldBg,
+                iconFg: AppColors.goldFg,
+                value: salon?.rating != null
+                    ? salon!.rating.toStringAsFixed(1)
+                    : '—',
+                label: l?.tr('home_rating') ?? 'Note',
               ),
-              // Weekly chart
-              _WeeklyChart(
-                dayCounts: weekDayCounts,
-                weekTotal: weekTotal,
-                weekRevenue: weekRevenue,
-                currency: currency,
-                todayIndex: todayIndex,
-                dayLabels: dayLabels,
-              ),
-              // AI Summary (hidden for new salons with no appointments)
-              if (salon != null && appointments.isNotEmpty)
-                _AISummaryCard(key: _aiKey, salonId: salon.id),
             ];
+
+            // ── Free team cap banners ─────────────────────────
+            // Either a countdown banner during the 30-day grace
+            // period, or a post-grace banner showing how many
+            // members were deactivated. Both send to the upgrade
+            // screen. Owner only — gerants/members don't see them.
+            final capBanners = (salon != null && isOwner)
+                ? Consumer(
+                    builder: (context, ref, _) {
+                      final team =
+                          ref.watch(ownerTeamProvider).valueOrNull ??
+                          const <TeamMemberModel>[];
+                      final now = DateTime.now();
+                      final graceEnd = salon.freeCapGraceEndsAt;
+                      final inGrace =
+                          salon.isFree &&
+                          graceEnd != null &&
+                          now.isBefore(graceEnd) &&
+                          team.length > PlanConfig.freeTeamMemberCap;
+                      final deactivatedCount = team
+                          .where((m) => m.isDeactivatedByCap)
+                          .length;
+                      if (inGrace) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 20),
+                          child: _TeamCapGraceBanner(
+                            graceEnd: graceEnd,
+                            teamCount: team.length,
+                          ),
+                        );
+                      }
+                      if (salon.isFree && deactivatedCount > 0) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 20),
+                          child: _TeamCapDeactivatedBanner(
+                            deactivatedCount: deactivatedCount,
+                          ),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  )
+                : const SizedBox.shrink();
+
+            final header = _HomeHeader(
+              userName: userName,
+              photoUrl: activeMember?.photoUrl ?? user?.profileImageUrl,
+              salon: salon,
+              onRefresh: () {
+                ref.invalidate(ownerSalonProvider);
+                ref.invalidate(ownerHomeAppointmentsProvider);
+              },
+            );
 
             final hPad = tablet ? 28.0 : 20.0;
 
+            return LayoutBuilder(builder: (context, box) {
+            if (box.maxWidth >= 1000) {
+              // ── Web dashboard grid (Claude Design « Accueil ») ──
+              Widget row(List<(int, Widget?)> cells) {
+                final present = [for (final c in cells) if (c.$2 != null) c];
+                if (present.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < present.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 16),
+                          Expanded(flex: present[i].$1, child: present[i].$2!),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }
+
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(28, 20, 28, 40),
+                children: [
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1280),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          header,
+                          const SizedBox(height: 16),
+                          row([
+                            if (isOwner) (6, hero),
+                            for (final t in statTiles) (2, t),
+                          ]),
+                          capBanners,
+                          row([
+                            (8, hasSetup ? OwnerSetupCard(key: _setupKey, columns: 2) : null),
+                            (4, hasTasks ? OwnerTasksCard(key: _tasksKey, framed: true) : null),
+                          ]),
+                          row([
+                            (4, AppCard(child: todaySection(compact: true))),
+                            (4, byEmployeeCard),
+                            (4, showAi ? _AISummaryCard(key: _aiKey, salonId: salon.id) : null),
+                          ]),
+                          row([
+                            (4, salon != null ? _SalonLinkCard(key: _linkKey, salon: salon) : null),
+                            (4, revenueMonthCard),
+                            (4, weeklyCard),
+                          ]),
+                          const _AddOnServicesSection(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }
             return RefreshIndicator(
               color: AppColors.green,
               onRefresh: () async {
@@ -280,28 +446,11 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(hPad, tablet ? 24 : 12, hPad, 32),
                 children: [
-                  _HomeHeader(
-                    userName: userName,
-                    photoUrl: activeMember?.photoUrl ?? user?.profileImageUrl,
-                    salon: salon,
-                  ),
+                  header,
                   const SizedBox(height: 16),
 
                   // ── Hero: collected today + 7-day bars (owner) ──────
-                  if (isOwner) ...[
-                    _HeroCard(
-                      todayRevenue: weekDayRevenue[todayIndex],
-                      yesterdayRevenue: yesterdayRevenue,
-                      todayCompleted: todayCompleted,
-                      upcoming: todayUpcoming.length,
-                      weekRevenue: weekDayRevenue,
-                      todayIndex: todayIndex,
-                      dayLabels: dayLabels,
-                      currency: currency,
-                      loading: appointmentsAsync.isLoading,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
+                  if (isOwner) ...[hero, const SizedBox(height: 12)],
 
                   // ── Quick stats ──────────────────────────────────────
                   // Same height for the 3 tiles (labels may wrap).
@@ -309,95 +458,15 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: StatTile(
-                            icon: Icons.calendar_today_outlined,
-                            // All of today's bookings (done + to come), not
-                            // only the upcoming ones: it read 0 by evening.
-                            value: appointmentsAsync.hasValue
-                                ? '${appointments.where((a) => OwnerHomeScreen._isToday(a.dateTime, salon?.timezone) && a.status != 'cancelled' && a.status != 'no_show').length}'
-                                : '…',
-                            label: l?.tr('home_today') ?? "Aujourd'hui",
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Consumer(
-                            builder: (context, ref, _) {
-                              final countAsync = ref.watch(
-                                ownerCurrentMonthCompletedCountProvider,
-                              );
-                              return StatTile(
-                                icon: Icons.check_rounded,
-                                // Keep the last count while it refreshes.
-                                value: countAsync.hasValue
-                                    ? '${countAsync.valueOrNull ?? 0}'
-                                    : (countAsync.hasError ? '—' : '…'),
-                                label:
-                                    l?.tr('home_completed_month') ??
-                                    'Terminés ce mois',
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: StatTile(
-                            icon: Icons.star_outline_rounded,
-                            iconBg: AppColors.goldBg,
-                            iconFg: AppColors.goldFg,
-                            value: salon?.rating != null
-                                ? salon!.rating.toStringAsFixed(1)
-                                : '—',
-                            label: l?.tr('home_rating') ?? 'Note',
-                          ),
-                        ),
+                        for (var i = 0; i < statTiles.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 10),
+                          Expanded(child: statTiles[i]),
+                        ],
                       ],
                     ),
                   ),
                   const SizedBox(height: 20),
-
-                  // ── Free team cap banners ─────────────────────────
-                  // Either a countdown banner during the 30-day grace
-                  // period, or a post-grace banner showing how many
-                  // members were deactivated. Both send to the upgrade
-                  // screen. Owner only — gerants/members don't see them.
-                  if (salon != null && isOwner)
-                    Consumer(
-                      builder: (context, ref, _) {
-                        final team =
-                            ref.watch(ownerTeamProvider).valueOrNull ??
-                            const <TeamMemberModel>[];
-                        final now = DateTime.now();
-                        final graceEnd = salon.freeCapGraceEndsAt;
-                        final inGrace =
-                            salon.isFree &&
-                            graceEnd != null &&
-                            now.isBefore(graceEnd) &&
-                            team.length > PlanConfig.freeTeamMemberCap;
-                        final deactivatedCount = team
-                            .where((m) => m.isDeactivatedByCap)
-                            .length;
-                        if (inGrace) {
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 20),
-                            child: _TeamCapGraceBanner(
-                              graceEnd: graceEnd,
-                              teamCount: team.length,
-                            ),
-                          );
-                        }
-                        if (salon.isFree && deactivatedCount > 0) {
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 20),
-                            child: _TeamCapDeactivatedBanner(
-                              deactivatedCount: deactivatedCount,
-                            ),
-                          );
-                        }
-                        return const SizedBox.shrink();
-                      },
-                    ),
+                  capBanners,
 
                   ResponsiveGrid(
                     tabletColumns: 2,
@@ -410,6 +479,7 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 ],
               ),
             );
+            });
           },
         ),
       ),
@@ -427,11 +497,15 @@ class _HomeHeader extends ConsumerWidget {
     required this.userName,
     required this.photoUrl,
     required this.salon,
+    this.onRefresh,
   });
 
   final String userName;
   final String? photoUrl;
   final SalonModel? salon;
+
+  /// Large screens (no pull-to-refresh): refresh button on the right.
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -537,15 +611,26 @@ class _HomeHeader extends ConsumerWidget {
         ),
         const SizedBox(height: 4),
         // One line: the font shrinks for long salon names.
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: AlignmentDirectional.centerStart,
-          child: Text(
-            '${(l?.tr('home_hello_name') ?? 'Bonjour {name}').replaceAll('{name}', userName)} 👋',
-            maxLines: 1,
-            style: AppText.title(tablet ? 34 : 30),
+        Row(children: [
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                '${(l?.tr('home_hello_name') ?? 'Bonjour {name}').replaceAll('{name}', userName)} 👋',
+                maxLines: 1,
+                style: AppText.title(tablet ? 34 : 30),
+              ),
+            ),
           ),
-        ),
+          if (tablet && onRefresh != null) ...[
+            const SizedBox(width: 12),
+            Tooltip(
+              message: l?.tr('common_refresh') ?? 'Actualiser',
+              child: RoundIconButton(icon: Icons.refresh_rounded, onTap: onRefresh),
+            ),
+          ],
+        ]),
       ],
     );
   }
@@ -1034,30 +1119,107 @@ class _AddOnServicesSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionLabel(l?.tr('addon_section_title') ?? 'Propulsez votre salon'),
-        Text(
-          l?.tr('addon_section_subtitle') ?? 'Services premium Mon Salon',
-          style: AppText.muted(12.5),
-        ),
-        const SizedBox(height: 10),
-
-        // Horizontal carousel
-        SizedBox(
-          height: 204,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            itemCount: services.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (_, i) => _AddOnCard(
-              service: services[i],
-              dark: i == 0,
-              onTap: () => _open(services[i].message),
-            ),
+        _AddOnCarousel(
+          title: l?.tr('addon_section_title') ?? 'Propulsez votre salon',
+          subtitle: l?.tr('addon_section_subtitle') ?? 'Services premium Mon Salon',
+          count: services.length,
+          itemBuilder: (i, width) => _AddOnCard(
+            service: services[i],
+            dark: i == 0,
+            width: width,
+            onTap: () => _open(services[i].message),
           ),
         ),
       ],
     );
+  }
+}
+
+/// Header + horizontal list. On large screens (mouse) the cards share the
+/// width 4 at a time and ‹ › arrows page through them.
+class _AddOnCarousel extends StatefulWidget {
+  const _AddOnCarousel({
+    required this.title,
+    required this.subtitle,
+    required this.count,
+    required this.itemBuilder,
+  });
+  final String title, subtitle;
+  final int count;
+  final Widget Function(int index, double width) itemBuilder;
+
+  @override
+  State<_AddOnCarousel> createState() => _AddOnCarouselState();
+}
+
+class _AddOnCarouselState extends State<_AddOnCarousel> {
+  final _ctrl = ScrollController();
+  static const _gap = 12.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _page(double viewport, int dir) {
+    final target = (_ctrl.offset + dir * (viewport + _gap))
+        .clamp(0.0, _ctrl.position.maxScrollExtent);
+    _ctrl.animateTo(target, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final wide = isTablet(context) && box.maxWidth >= 900;
+      final cardW = wide ? (box.maxWidth - _gap * 3) / 4 : 236.0;
+      final has = _ctrl.hasClients;
+      final atStart = !has || _ctrl.offset <= 0;
+      final atEnd = has && _ctrl.offset >= _ctrl.position.maxScrollExtent - 1;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              wide ? Text(widget.title, style: AppText.title(22)) : SectionLabel(widget.title),
+              Text(widget.subtitle, style: AppText.muted(12.5)),
+            ]),
+          ),
+          if (wide) ...[
+            RoundIconButton(
+              icon: Icons.chevron_left_rounded,
+              bg: atStart ? AppColors.beige : AppColors.white,
+              fg: atStart ? AppColors.textDisabled : AppColors.greenDeep,
+              onTap: atStart ? null : () => _page(box.maxWidth, -1),
+            ),
+            const SizedBox(width: 8),
+            RoundIconButton(
+              icon: Icons.chevron_right_rounded,
+              bg: atEnd ? AppColors.beige : AppColors.white,
+              fg: atEnd ? AppColors.textDisabled : AppColors.greenDeep,
+              onTap: atEnd ? null : () => _page(box.maxWidth, 1),
+            ),
+          ],
+        ]),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 204,
+          child: ListView.separated(
+            controller: _ctrl,
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            itemCount: widget.count,
+            separatorBuilder: (_, _) => const SizedBox(width: _gap),
+            itemBuilder: (_, i) => widget.itemBuilder(i, cardW),
+          ),
+        ),
+      ]);
+    });
   }
 }
 
@@ -1081,10 +1243,12 @@ class _AddOnCard extends StatefulWidget {
     required this.service,
     required this.onTap,
     this.dark = false,
+    this.width = 236,
   });
   final _AddOnService service;
   final VoidCallback onTap;
   final bool dark;
+  final double width;
 
   @override
   State<_AddOnCard> createState() => _AddOnCardState();
@@ -1109,7 +1273,7 @@ class _AddOnCardState extends State<_AddOnCard> {
         duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         child: Container(
-          width: 236,
+          width: widget.width,
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: dark ? AppColors.greenDark : AppColors.white,

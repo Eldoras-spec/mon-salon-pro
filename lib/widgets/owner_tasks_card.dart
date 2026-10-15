@@ -16,7 +16,10 @@ import '../theme/app_theme.dart';
 import 'ds/ui.dart';
 
 class OwnerTasksCard extends ConsumerStatefulWidget {
-  const OwnerTasksCard({super.key});
+  const OwnerTasksCard({super.key, this.framed = false});
+
+  /// Web dashboard: header and rows inside one card.
+  final bool framed;
 
   @override
   ConsumerState<OwnerTasksCard> createState() => _OwnerTasksCardState();
@@ -51,6 +54,31 @@ class _OwnerTasksCardState extends ConsumerState<OwnerTasksCard> {
     if (tasks.isEmpty) return const SizedBox.shrink();
 
     final l = AppLocalizations.of(context);
+
+    if (widget.framed) {
+      return AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          InkWell(
+            onTap: _toggleCollapsed,
+            borderRadius: BorderRadius.circular(10),
+            child: SectionLabel(
+              l?.tr('owner_tasks_title') ?? 'Tâches à faire',
+              count: tasks.length,
+              trailing: Icon(
+                _collapsed ? Icons.keyboard_arrow_down_rounded : Icons.keyboard_arrow_up_rounded,
+                color: AppColors.textMuted,
+                size: 22,
+              ),
+            ),
+          ),
+          if (!_collapsed)
+            for (var i = 0; i < tasks.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: AppColors.divider),
+              _TaskTile(task: tasks[i]),
+            ],
+        ]),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

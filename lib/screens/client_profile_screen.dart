@@ -291,7 +291,7 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
 
                     // ── Section spécifique au type ─────────────────────────
                     if (isOwner) ...[
-                      const _OwnerSalonCard(),
+                      _SalonShortcuts(user: user),
                       if (!staff) const _SocialLinksCard(),
                     ] else ...[
                       _ClientStatsCard(user: user),
@@ -625,101 +625,71 @@ class _ClientStatsCard extends StatelessWidget {
 
 // ── Owner salon card ─────────────────────────────────────────────────────────
 
-class _OwnerSalonCard extends ConsumerWidget {
-  const _OwnerSalonCard();
+/// Owner shortcuts that used to sit in Paramètres › Salon: subscription and
+/// the Zayna bot. Shown on the profile page itself.
+class _SalonShortcuts extends ConsumerWidget {
+  const _SalonShortcuts({required this.user});
+  final UserModel user;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
-    final salonAsync = ref.watch(ownerSalonProvider);
-    final salon = salonAsync.valueOrNull;
+    final staff = _isStaffSession(ref);
+    final codeSession = ref.watch(employeeSessionProvider).valueOrNull != null;
+    final ownerAccount = user.userType == UserType.owner && !staff;
 
+    final salonRows = <Widget>[
+      // ── Abonnement (propriétaire uniquement — pas pour les gérants
+      // qui partagent la session owner via custom token) ──────────
+      if (ownerAccount && !codeSession)
+        ListRow(
+          leading: const IconTile(
+            Icons.workspace_premium_outlined,
+            bg: AppColors.goldBg,
+            fg: AppColors.goldFg,
+            size: 36,
+          ),
+          title: l?.tr('menu_subscription') ?? 'Mon abonnement',
+          chevron: true,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const OwnerSubscriptionScreen()),
+          ),
+        ),
+      // ── Assistant BOT (propriétaire uniquement, gate Business in-screen) ─
+      if (ownerAccount)
+        ListRow(
+          leading: const IconTile(
+            Icons.smart_toy_outlined,
+            bg: AppColors.greenDark,
+            fg: AppColors.greenMint,
+            size: 36,
+          ),
+          title: l?.tr('menu_bot_settings') ?? 'Assistant BOT',
+          chevron: true,
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const OwnerBotSettingsScreen()),
+          ),
+        ),
+    ];
+
+    if (salonRows.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
-      child: _Card(
-        title: l?.tr('profile_my_salon') ?? 'Mon Salon',
-        child: salon == null
-            ? Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  l?.tr('profile_no_salon') ?? 'Aucun salon configuré',
-                  style: AppText.muted(13.5),
-                ),
-              )
-            : Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, bottom: 6),
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: salon.logoUrl != null
-                              ? Image.network(
-                                  salon.logoUrl!,
-                                  width: 48,
-                                  height: 48,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => _logoFallback(),
-                                )
-                              : _logoFallback(),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                salon.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppText.body(15, w: FontWeight.w700),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${salon.city} · ${salon.category}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: AppText.muted(12.5),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1, color: AppColors.divider),
-                  KvRow(
-                    l?.tr('profile_services') ?? 'Services',
-                    '${salon.services.length}',
-                  ),
-                  KvRow(
-                    l?.tr('profile_reviews') ?? 'Avis',
-                    '${salon.reviewCount}',
-                  ),
-                  KvRow(
-                    l?.tr('home_rating') ?? 'Note',
-                    '${salon.rating.toStringAsFixed(1)} / 5',
-                  ),
-                ],
-              ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8, top: 4),
+            child: Text((l?.tr('profile_group_salon') ?? 'Salon').toUpperCase(), style: AppText.label()),
+          ),
+          DividedList(children: salonRows),
+        ],
       ),
     );
   }
-
-  Widget _logoFallback() => Container(
-    width: 48,
-    height: 48,
-    color: AppColors.greenSoft,
-    child: const Icon(
-      Icons.storefront_outlined,
-      color: AppColors.green,
-      size: 22,
-    ),
-  );
 }
-
-// ── Social links card ────────────────────────────────────────────────────────
 
 class _SocialLinksCard extends ConsumerStatefulWidget {
   const _SocialLinksCard();
@@ -1108,42 +1078,6 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
     final codeSession = ref.watch(employeeSessionProvider).valueOrNull != null;
     final ownerAccount = widget.user.userType == UserType.owner && !staff;
 
-    final salonRows = <Widget>[
-      // ── Abonnement (propriétaire uniquement — pas pour les gérants
-      // qui partagent la session owner via custom token) ──────────
-      if (ownerAccount && !codeSession)
-        ListRow(
-          leading: const IconTile(
-            Icons.workspace_premium_outlined,
-            bg: AppColors.goldBg,
-            fg: AppColors.goldFg,
-            size: 36,
-          ),
-          title: l?.tr('menu_subscription') ?? 'Mon abonnement',
-          chevron: true,
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const OwnerSubscriptionScreen()),
-          ),
-        ),
-      // ── Assistant BOT (propriétaire uniquement, gate Business in-screen) ─
-      if (ownerAccount)
-        ListRow(
-          leading: const IconTile(
-            Icons.smart_toy_outlined,
-            bg: AppColors.greenDark,
-            fg: AppColors.greenMint,
-            size: 36,
-          ),
-          title: l?.tr('menu_bot_settings') ?? 'Assistant BOT',
-          chevron: true,
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const OwnerBotSettingsScreen()),
-          ),
-        ),
-    ];
-
     final securityRows = <Widget>[
       // ── Sécurité (owner only: resets the OWNER's password) ───────
       if (!staff)
@@ -1276,8 +1210,6 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (salonRows.isNotEmpty)
-          _group(l?.tr('profile_group_salon') ?? 'Salon', salonRows),
         if (securityRows.isNotEmpty)
           _group(l?.tr('profile_security') ?? 'Sécurité', securityRows),
         _group(l?.tr('profile_group_app') ?? 'Application', appRows),

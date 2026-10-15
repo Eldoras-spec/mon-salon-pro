@@ -620,8 +620,13 @@ class OwnerAppointmentTile extends ConsumerStatefulWidget {
     required this.onStatusChanged,
     this.onTap,
     this.selected = false,
+    this.compact = false,
   });
   final AppointmentModel appointment;
+
+  /// Dense one-line row (web dashboard home): time, service + client,
+  /// member initials, status. Same fiche on click.
+  final bool compact;
   final VoidCallback onStatusChanged;
 
   /// Overrides the default "open fiche" behaviour.
@@ -674,6 +679,51 @@ class _AppointmentTileState extends ConsumerState<OwnerAppointmentTile>
     final (statusLabel, statusBg, statusFg) = _statusStyle(a.status, l);
     final pay = _paymentStyle(a, l, currency);
     final memberName = a.assignedMemberName;
+
+    if (widget.compact) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: AppColors.cream,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            hoverColor: AppColors.beige,
+            onTap: widget.onTap ?? _openDetail,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(children: [
+                SizedBox(width: 54, child: Text(timeStr, style: AppText.display(17))),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    Text(a.serviceName,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body(13.5, w: FontWeight.w700)),
+                    Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.muted(12)),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                if (memberName != null && memberName.isNotEmpty)
+                  Tooltip(message: memberName, child: Avatar(memberName, size: 26))
+                else
+                  Tooltip(
+                    message: l?.tr('appointments_unassigned') ?? 'Non assigné',
+                    child: const Icon(Icons.person_off_outlined, size: 18, color: AppColors.orangeFg),
+                  ),
+                const SizedBox(width: 8),
+                if (_updating)
+                  const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(color: AppColors.green, strokeWidth: 2))
+                else
+                  Pill(statusLabel, bg: statusBg, fg: statusFg),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

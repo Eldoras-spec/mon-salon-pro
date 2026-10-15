@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../constants/map_tiles.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart'
-    show FlutterMap, MapOptions, InteractionOptions, InteractiveFlag, TileLayer, MarkerLayer, Marker, RetinaMode, SimpleAttributionWidget;
+    show FlutterMap, MapOptions, InteractionOptions, InteractiveFlag, TileLayer, MarkerLayer, Marker, RetinaMode;
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
@@ -630,7 +630,7 @@ class _SalonMiniMap extends StatelessWidget {
                       retinaMode: RetinaMode.isHighDensity(context),
                       userAgentPackageName: 'com.blagence.monsalon',
                     ),
-                    const SimpleAttributionWidget(source: Text(MapTiles.attribution)),
+                    const MapAttribution(),
                     MarkerLayer(markers: [
                       Marker(
                         point: LatLng(lat!, lng!),

@@ -263,8 +263,7 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
                                     userAgentPackageName:
                                         'com.blagence.monsalon',
                                   ),
-                                  const SimpleAttributionWidget(
-                                      source: Text(MapTiles.attribution)),
+                                  const MapAttribution(),
                                   MarkerLayer(markers: [
                                     Marker(
                                       point: LatLng(_latitude!, _longitude!),

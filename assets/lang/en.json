@@ -1875,5 +1875,6 @@
   "sidebar_switch_profile": "Switch profile",
   "login_web_signup_note": "Sign-up happens in the Mon Salon Pro mobile app.",
   "login_badge_appstore_top": "Download on the",
-  "login_badge_play_top": "Get it on"
+  "login_badge_play_top": "Get it on",
+  "common_refresh": "Refresh"
 }

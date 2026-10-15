@@ -28,15 +28,7 @@ class MemberAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (photoUrl != null && photoUrl!.isNotEmpty) {
-      return CircleAvatar(
-        radius: radius,
-        backgroundImage: NetworkImage(photoUrl!),
-        backgroundColor: backgroundColor ?? AppColors.brand100,
-        onBackgroundImageError: (_, __) {},
-      );
-    }
-    return CircleAvatar(
+    final initials = CircleAvatar(
       radius: radius,
       backgroundColor: backgroundColor ?? AppColors.brand100,
       child: Text(
@@ -47,6 +39,25 @@ class MemberAvatar extends StatelessWidget {
           color: AppColors.brand700,
         ),
       ),
+    );
+    if (photoUrl == null || photoUrl!.isEmpty) return initials;
+    // Photo over the initials: if it can't load (offline, deleted, or an
+    // external host the browser blocks), the initials stay visible. On the
+    // web, images from hosts without CORS are shown with an <img> element.
+    return SizedBox(
+      width: radius * 2,
+      height: radius * 2,
+      child: Stack(fit: StackFit.expand, children: [
+        initials,
+        ClipOval(
+          child: Image.network(
+            photoUrl!,
+            fit: BoxFit.cover,
+            webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+            errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+          ),
+        ),
+      ]),
     );
   }
 }

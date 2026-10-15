@@ -17,7 +17,10 @@ import '../utils/page_transitions.dart';
 import 'ds/ui.dart';
 
 class OwnerSetupCard extends ConsumerStatefulWidget {
-  const OwnerSetupCard({super.key});
+  const OwnerSetupCard({super.key, this.columns = 1});
+
+  /// 2 on the web dashboard: tasks laid out in two columns, titles only.
+  final int columns;
 
   @override
   ConsumerState<OwnerSetupCard> createState() => _OwnerSetupCardState();
@@ -86,7 +89,24 @@ class _OwnerSetupCardState extends ConsumerState<OwnerSetupCard> {
           ),
           if (!_collapsed) ...[
             const SizedBox(height: 4),
-            for (final task in tasks) _SetupTile(task: task),
+            if (widget.columns <= 1)
+              for (final task in tasks) _SetupTile(task: task)
+            else
+              for (var i = 0; i < tasks.length; i += widget.columns)
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  for (var j = 0; j < widget.columns; j++) ...[
+                    if (j > 0) const SizedBox(width: 24),
+                    Expanded(
+                      child: i + j < tasks.length
+                          ? DecoratedBox(
+                              decoration: const BoxDecoration(
+                                  border: Border(bottom: BorderSide(color: AppColors.divider))),
+                              child: _SetupTile(task: tasks[i + j], compact: true),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ]),
           ],
         ],
       ),
@@ -95,8 +115,9 @@ class _OwnerSetupCardState extends ConsumerState<OwnerSetupCard> {
 }
 
 class _SetupTile extends ConsumerWidget {
-  const _SetupTile({required this.task});
+  const _SetupTile({required this.task, this.compact = false});
   final SetupTask task;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -107,9 +128,9 @@ class _SetupTile extends ConsumerWidget {
 
     return ListRow(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      leading: IconTile(meta.icon, bg: meta.bg, fg: meta.fg, size: 38),
+      leading: IconTile(meta.icon, bg: meta.bg, fg: meta.fg, size: compact ? 32 : 38),
       title: meta.title,
-      subtitle: meta.subtitle,
+      subtitle: compact ? null : meta.subtitle,
       chevron: !dismissible,
       onTap: () => _navigate(context, ref, task.key),
       trailing: dismissible
