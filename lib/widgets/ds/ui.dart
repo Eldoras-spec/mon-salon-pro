@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../theme/app_colors.dart';
@@ -362,7 +363,9 @@ class ChipRow extends StatelessWidget {
           child: AppChip(items[i], active: multi?.contains(i) ?? i == selected, onTap: () => onSelect(i)),
         )
     ];
-    if (!scroll) return Wrap(children: chips);
+    // Mouse + wide window (web dashboard): wrap instead of a horizontal
+    // scroll that a mouse can't easily drag.
+    if (!scroll || (kIsWeb && MediaQuery.sizeOf(context).width >= 1100)) return Wrap(children: chips);
     return SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: chips));
   }
 }

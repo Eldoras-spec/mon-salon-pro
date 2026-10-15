@@ -376,6 +376,231 @@ class _OwnerAppointmentsScreenState
     );
   }
 
+  // ── Web dashboard (content ≥ 1100 px) ──────────────────────────────────
+
+  Widget _searchField(AppLocalizations? l) => TextField(
+        controller: _searchCtrl,
+        onChanged: (v) => setState(() => _searchQuery = v.trim()),
+        style: AppText.body(14, w: FontWeight.w600),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: l?.tr('appointments_search_hint') ?? 'Rechercher par client, service…',
+          prefixIcon: const Icon(Icons.search_rounded, size: 20, color: AppColors.textMuted),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  onPressed: () {
+                    _searchCtrl.clear();
+                    setState(() => _searchQuery = '');
+                  },
+                  icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textMuted),
+                )
+              : null,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          filled: true,
+          fillColor: Colors.white,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: const BorderSide(color: AppColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(999),
+            borderSide: const BorderSide(color: AppColors.green, width: 2),
+          ),
+        ),
+      );
+
+  Widget _desktop(AsyncValue<List<AppointmentModel>> appointmentsAsync, AppLocalizations? l) {
+    final all = appointmentsAsync.valueOrNull;
+    final items = all == null ? const <AppointmentModel>[] : _filter(all);
+    final selectedOpen = all?.any((a) => a.id == _selectedApptId) ?? false;
+
+    Widget table() {
+      if (appointmentsAsync.isLoading && all == null) {
+        return const Center(child: CircularProgressIndicator(color: AppColors.green));
+      }
+      if (appointmentsAsync.hasError && all == null) {
+        return EmptyState(
+          icon: Icons.error_outline_rounded,
+          boxed: false,
+          title: (l?.tr('common_error') ?? 'Erreur : {error}')
+              .replaceAll('{error}', '${appointmentsAsync.error}'),
+        );
+      }
+      if (items.isEmpty) {
+        return SingleChildScrollView(child: _EmptyState(filter: _selected));
+      }
+      return Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          boxShadow: AppShadows.card,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(children: [
+          const _ApptTableHeader(),
+          const Divider(height: 1, color: AppColors.divider),
+          Expanded(
+            child: ListView.separated(
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const Divider(height: 1, color: AppColors.divider),
+              itemBuilder: (_, i) => _ApptTableRow(
+                key: ValueKey('row_${items[i].id}'),
+                appointment: items[i],
+                selected: items[i].id == _selectedApptId,
+                onTap: () => setState(() {
+                  _selectedApptId = items[i].id;
+                  _panelUpdating = false;
+                }),
+              ),
+            ),
+          ),
+        ]),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 20, 28, 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        // Title + actions
+        Row(children: [
+          Expanded(child: Text(l?.tr('appointments_title') ?? 'Rendez-vous', style: AppText.title(28))),
+          OutlinedButton.icon(
+            onPressed: _openAgenda,
+            icon: const Icon(Icons.calendar_view_week_rounded, size: 19),
+            label: Text(l?.tr('menu_agenda') ?? 'Agenda'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.greenDeep,
+              backgroundColor: Colors.white,
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              side: const BorderSide(color: AppColors.border),
+              shape: const StadiumBorder(),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: l?.tr('common_refresh') ?? 'Actualiser',
+            child: RoundIconButton(
+              icon: Icons.refresh_rounded,
+              onTap: () => ref.invalidate(ownerAppointmentsRangeProvider),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: l?.tr('appointments_add_tooltip') ?? 'Ajouter un rendez-vous',
+            child: RoundIconButton(
+              icon: Icons.add_rounded,
+              bg: AppColors.green,
+              fg: Colors.white,
+              onTap: () => _showAddAppointmentSheet(context),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 16),
+        // Filters on one line
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Expanded(
+            child: Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final f in _Filter.values)
+                AppChip(
+                  f.localizedLabel(l),
+                  active: f == _selected,
+                  onTap: () => setState(() => _selected = f),
+                ),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          SizedBox(
+            width: 180,
+            child: _PeriodDropdown(
+              selected: ref.watch(appointmentsPeriodProvider),
+              onSelect: (p) => ref.read(appointmentsPeriodProvider.notifier).state = p,
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 190,
+            child: _MemberDropdown(
+              selectedMemberId: _memberFilterId,
+              onSelect: (id) => setState(() => _memberFilterId = id),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(width: 280, child: _searchField(l)),
+        ]),
+        const SizedBox(height: 16),
+        Expanded(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: table()),
+            const SizedBox(width: 16),
+            SizedBox(
+              width: 440,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                  boxShadow: AppShadows.card,
+                ),
+                child: selectedOpen
+                    ? Stack(children: [
+                        Positioned.fill(child: _detailPanelBody(appointmentsAsync)),
+                        PositionedDirectional(
+                          top: 16,
+                          end: 16,
+                          child: RoundIconButton(
+                            icon: Icons.close_rounded,
+                            bg: AppColors.beige,
+                            size: 36,
+                            onTap: () => setState(() => _selectedApptId = null),
+                          ),
+                        ),
+                      ])
+                    : Center(
+                        child: EmptyState(
+                          icon: Icons.touch_app_outlined,
+                          title: l?.tr('appointments_select_prompt') ?? 'Sélectionnez un rendez-vous',
+                          text: l?.tr('appointments_select_prompt_hint') ??
+                              'Touchez un rendez-vous dans la liste pour afficher sa fiche.',
+                          boxed: false,
+                        ),
+                      ),
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  /// Fiche of the selected appointment, without its own card (the 440 px
+  /// panel is the card).
+  Widget _detailPanelBody(AsyncValue<List<AppointmentModel>> appointmentsAsync) {
+    final all = appointmentsAsync.valueOrNull ?? const <AppointmentModel>[];
+    final selected = all.where((a) => a.id == _selectedApptId).firstOrNull;
+    if (selected == null) return const SizedBox.shrink();
+    final actions = _ApptActions(
+      host: this,
+      ref: ref,
+      appointment: selected,
+      onStatusChanged: _onStatusChanged,
+      setUpdating: (v) => setState(() => _panelUpdating = v),
+    );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(22, 22, 22, 28),
+      child: _AppointmentDetail(
+        key: ValueKey('detail_${selected.id}'),
+        appointment: selected,
+        actions: actions,
+        inSheet: false,
+        updating: _panelUpdating,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -428,6 +653,7 @@ class _OwnerAppointmentsScreenState
           // Master-detail only when the detail panel gets a usable width;
           // a narrow tablet viewport keeps the list and opens the fiche
           // in a centered dialog.
+          if (c.maxWidth >= 1100) return _desktop(appointmentsAsync, l);
           final split = c.maxWidth >= 760;
           if (!split) {
             return master(
@@ -456,6 +682,118 @@ class _OwnerAppointmentsScreenState
             ],
           );
         }),
+      ),
+    );
+  }
+}
+
+// ── Web dashboard table ─────────────────────────────────────────────────────
+
+const _apptCols = [13, 15, 18, 15, 13, 12];
+
+class _ApptTableHeader extends StatelessWidget {
+  const _ApptTableHeader();
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final labels = [
+      l?.tr('appt_col_datetime') ?? 'Date · Heure',
+      l?.tr('appt_col_service') ?? 'Prestation',
+      l?.tr('appt_col_client') ?? 'Client',
+      l?.tr('appt_col_member') ?? 'Employé',
+      l?.tr('appt_col_payment') ?? 'Paiement · Prix',
+      l?.tr('appt_col_status') ?? 'Statut',
+    ];
+    return Container(
+      color: AppColors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(children: [
+        for (var i = 0; i < labels.length; i++)
+          Expanded(
+            flex: _apptCols[i],
+            child: Text(labels[i].toUpperCase(),
+                style: AppText.body(11, w: FontWeight.w700, c: AppColors.textMuted).copyWith(letterSpacing: .8)),
+          ),
+      ]),
+    );
+  }
+}
+
+class _ApptTableRow extends ConsumerStatefulWidget {
+  const _ApptTableRow({super.key, required this.appointment, required this.selected, required this.onTap});
+  final AppointmentModel appointment;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  ConsumerState<_ApptTableRow> createState() => _ApptTableRowState();
+}
+
+class _ApptTableRowState extends ConsumerState<_ApptTableRow> with _ClientIdentity {
+  @override
+  void initState() {
+    super.initState();
+    resolveClient(widget.appointment);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final a = widget.appointment;
+    final salon = ref.read(ownerSalonProvider).valueOrNull;
+    final currency = salon?.currency ?? 'MAD';
+    final (statusLabel, statusBg, statusFg) = _statusStyle(a.status, l);
+    final pay = _paymentStyle(a, l, currency);
+    final member = a.assignedMemberName;
+    Widget cell(int i, Widget child) => Expanded(flex: _apptCols[i], child: Padding(
+          padding: const EdgeInsetsDirectional.only(end: 10),
+          child: child,
+        ));
+    Widget two(String top, String? bottom, {Color? bottomColor, TextStyle? topStyle}) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(top, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: topStyle ?? AppText.body(13.5, w: FontWeight.w700)),
+            if (bottom != null)
+              Text(bottom, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppText.body(12, w: FontWeight.w600, c: bottomColor ?? AppColors.textMuted)),
+          ],
+        );
+
+    return Material(
+      color: widget.selected ? AppColors.greenSoft : Colors.white,
+      child: InkWell(
+        onTap: widget.onTap,
+        hoverColor: AppColors.beige,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            border: BorderDirectional(
+              start: BorderSide(color: widget.selected ? AppColors.green : Colors.transparent, width: 3),
+            ),
+          ),
+          child: Row(children: [
+            cell(0, two(_dayLabel(context, a.dateTime, salon?.timezone), DateFormat('HH:mm').format(a.dateTime))),
+            cell(1, Text(a.serviceName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: AppText.body(13.5, w: FontWeight.w700))),
+            cell(2, two(displayName(context, a), clientPhone, topStyle: AppText.body(13.5, w: FontWeight.w600))),
+            cell(3, member != null && member.isNotEmpty
+                ? Row(children: [
+                    Avatar(member, size: 26),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(member.split(' ').first, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: AppText.body(13.5, w: FontWeight.w600))),
+                  ])
+                : Text(l?.tr('appointments_unassigned') ?? 'Non assigné',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: AppText.body(13.5, w: FontWeight.w600, c: AppColors.orangeFg))),
+            cell(4, two(CurrencyHelper.format(a.price, currency), pay?.$1, bottomColor: pay?.$3)),
+            cell(5, Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Pill(statusLabel, bg: statusBg, fg: statusFg, dot: true))),
+          ]),
+        ),
       ),
     );
   }
@@ -1534,7 +1872,7 @@ Future<void> showOwnerAddAppointmentSheet(
         insetPadding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: 600,
+            maxWidth: MediaQuery.sizeOf(ctx).width >= 1100 ? 880 : 600,
             maxHeight: MediaQuery.sizeOf(ctx).height * 0.9,
           ),
           child: OwnerAddAppointmentSheet(
@@ -2884,29 +3222,7 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
         '${_selectedTime.hour.toString().padLeft(2, '0')}:${_selectedTime.minute.toString().padLeft(2, '0')}';
     final currency = widget.salon.currency;
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(22, widget.asDialog ? 22 : 0, 22, bottom + 24),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Handle (bottom sheet only)
-            if (!widget.asDialog)
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFDDD6CA),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-
-            // Header
-            Row(
+    final headerW = Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
@@ -2933,9 +3249,37 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
                   onTap: () => Navigator.pop(context),
                 ),
               ],
-            ),
-            const SizedBox(height: 20),
-
+            );
+    final submitW = _loading
+                ? Container(
+                    height: 54,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.green.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(27),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              color: Colors.white, strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(l?.tr('appointments_creating') ?? 'Création...',
+                            style: AppText.body(15.5,
+                                w: FontWeight.w700, c: Colors.white)),
+                      ],
+                    ),
+                  )
+                : PrimaryButton(
+                    l?.tr('appointments_create') ?? 'Créer le rendez-vous',
+                    icon: Icons.check_rounded,
+                    onTap: _submit,
+                  );
+    final leftFields = <Widget>[
             // Client name
             AppField(
               label: l?.tr('appointments_client_name') ?? 'Nom du client *',
@@ -2972,7 +3316,8 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
             FieldLabel(l?.tr('appointments_employee_label') ?? 'Employé *'),
             _buildMemberPicker(l),
             const SizedBox(height: 18),
-
+    ];
+    final rightFields = <Widget>[
             // Date
             FieldLabel(l?.tr('appointments_date_label') ?? 'Date *'),
             _buildCalendar(),
@@ -3082,39 +3427,64 @@ class _OwnerAddAppointmentSheetState extends State<OwnerAddAppointmentSheet> {
                 ),
               ),
             ],
+    ];
 
-            const SizedBox(height: 20),
+    // Web dashboard: 880 px dialog, client + service + staff on the left,
+    // date + time + summary on the right, submit in a footer bar.
+    if (widget.asDialog && MediaQuery.sizeOf(context).width >= 1100) {
+      return Column(children: [
+        Padding(padding: const EdgeInsets.fromLTRB(24, 22, 24, 16), child: headerW),
+        const Divider(height: 1, color: AppColors.divider),
+        Expanded(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 20, 14, 24),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: leftFields),
+              ),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(14, 20, 24, 24),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rightFields),
+              ),
+            ),
+          ]),
+        ),
+        const Divider(height: 1, color: AppColors.divider),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
+          child: Row(children: [const Spacer(), SizedBox(width: 280, child: submitW)]),
+        ),
+      ]);
+    }
 
-            // Submit button
-            _loading
-                ? Container(
-                    height: 54,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.green.withValues(alpha: 0.6),
-                      borderRadius: BorderRadius.circular(27),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              color: Colors.white, strokeWidth: 2),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(l?.tr('appointments_creating') ?? 'Création...',
-                            style: AppText.body(15.5,
-                                w: FontWeight.w700, c: Colors.white)),
-                      ],
-                    ),
-                  )
-                : PrimaryButton(
-                    l?.tr('appointments_create') ?? 'Créer le rendez-vous',
-                    icon: Icons.check_rounded,
-                    onTap: _submit,
+    return Padding(
+      padding: EdgeInsets.fromLTRB(22, widget.asDialog ? 22 : 0, 22, bottom + 24),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Handle (bottom sheet only)
+            if (!widget.asDialog)
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDDD6CA),
+                    borderRadius: BorderRadius.circular(2),
                   ),
+                ),
+              ),
+            headerW,
+            const SizedBox(height: 20),
+            ...leftFields,
+            ...rightFields,
+            const SizedBox(height: 20),
+            submitW,
           ],
         ),
       ),

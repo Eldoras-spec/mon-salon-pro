@@ -1876,5 +1876,11 @@
   "login_web_signup_note": "يتم التسجيل في تطبيق Mon Salon Pro على الهاتف.",
   "login_badge_appstore_top": "حمّله من",
   "login_badge_play_top": "احصل عليه من",
-  "common_refresh": "تحديث"
+  "common_refresh": "تحديث",
+  "appt_col_datetime": "التاريخ · الوقت",
+  "appt_col_service": "الخدمة",
+  "appt_col_client": "العميل",
+  "appt_col_member": "الموظف",
+  "appt_col_payment": "الدفع · السعر",
+  "appt_col_status": "الحالة"
 }

@@ -1876,5 +1876,11 @@
   "login_web_signup_note": "El registro se hace en la app móvil Mon Salon Pro.",
   "login_badge_appstore_top": "Descárgalo en el",
   "login_badge_play_top": "Disponible en",
-  "common_refresh": "Actualizar"
+  "common_refresh": "Actualizar",
+  "appt_col_datetime": "Fecha · Hora",
+  "appt_col_service": "Servicio",
+  "appt_col_client": "Cliente",
+  "appt_col_member": "Empleado",
+  "appt_col_payment": "Pago · Precio",
+  "appt_col_status": "Estado"
 }
