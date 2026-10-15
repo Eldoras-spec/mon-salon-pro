@@ -1882,5 +1882,8 @@
   "appt_col_client": "Cliente",
   "appt_col_member": "Empleado",
   "appt_col_payment": "Pago · Precio",
-  "appt_col_status": "Estado"
+  "appt_col_status": "Estado",
+  "agenda_prev_week": "Semana anterior",
+  "agenda_next_week": "Semana siguiente",
+  "common_search": "Buscar…"
 }

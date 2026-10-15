@@ -319,6 +319,18 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
 
   bool get _isTablet => isTablet(context);
 
+  /// Web dashboard (mouse, wide window).
+  bool get _isWide => _isTablet && MediaQuery.sizeOf(context).width >= 1100;
+
+  Future<void> _refreshAll() async {
+    _loadedWeeks.clear();
+    final page = _weekPager.hasClients
+        ? (_weekPager.page?.round() ?? _weekPageFor(_selectedDate))
+        : _weekPageFor(_selectedDate);
+    unawaited(_loadWeekCounts(_mondayForPage(page)));
+    await _loadData();
+  }
+
   /// Bottom sheet on phone, centered dialog (max 600 px) on tablet.
   Future<void> _showSheet(Widget Function(BuildContext ctx) builder) {
     if (_isTablet) {
@@ -505,14 +517,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
         bottom: false,
         child: RefreshIndicator(
           color: AppColors.green,
-          onRefresh: () async {
-            _loadedWeeks.clear();
-            final page = _weekPager.hasClients
-                ? (_weekPager.page?.round() ?? _weekPageFor(_selectedDate))
-                : _weekPageFor(_selectedDate);
-            unawaited(_loadWeekCounts(_mondayForPage(page)));
-            await _loadData();
-          },
+          onRefresh: _refreshAll,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -572,7 +577,46 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    if (tablet)
+                    if (_isWide) ...[
+                      SizedBox(
+                        width: 240,
+                        child: TextField(
+                          controller: _searchCtrl,
+                          onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                          style: AppText.body(14, w: FontWeight.w600),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: l?.tr('common_search') ?? 'Rechercher…',
+                            filled: true,
+                            fillColor: AppColors.white,
+                            prefixIcon: const Icon(Icons.search_rounded, size: 18, color: AppColors.textMuted),
+                            suffixIcon: _query.isEmpty
+                                ? null
+                                : IconButton(
+                                    icon: const Icon(Icons.close_rounded, size: 18, color: AppColors.textMuted),
+                                    onPressed: _closeSearch,
+                                  ),
+                            contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: const BorderSide(color: AppColors.border)),
+                            enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: const BorderSide(color: AppColors.border)),
+                            focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(999),
+                                borderSide: const BorderSide(color: AppColors.green, width: 2)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SoftButton(copyLabel, icon: Icons.copy_rounded, height: 44, expand: false, onTap: _shareAgenda),
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: l?.tr('common_refresh') ?? 'Actualiser',
+                        child: RoundIconButton(icon: Icons.refresh_rounded, onTap: _refreshAll),
+                      ),
+                    ] else if (tablet)
                       PrimaryButton(
                         copyLabel,
                         icon: Icons.copy_rounded,
@@ -589,7 +633,8 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                           onTap: _shareAgenda,
                         ),
                       ),
-                    const SizedBox(width: 10),
+                    if (!_isWide) const SizedBox(width: 10),
+                    if (!_isWide)
                     Tooltip(
                       message: l?.tr('appointments_search_hint') ??
                           'Rechercher par client, service…',
@@ -605,7 +650,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
               ),
 
               // ── Search field ──
-              if (_searchOpen)
+              if (_searchOpen && !_isWide)
                 Padding(
                   padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
                   child: TextField(
@@ -831,7 +876,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
       );
     }
 
-    return SizedBox(
+    final pager = SizedBox(
       height: h + 12,
       child: PageView.builder(
         controller: _weekPager,
@@ -847,6 +892,40 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
         },
       ),
     );
+    if (!_isWide) return pager;
+    // Mouse: the week can't be swiped — ‹ › arrows and « Aujourd'hui ».
+    final l = AppLocalizations.of(context);
+    void go(int dir) => _weekPager.animateToPage(
+          (_weekPager.page?.round() ?? _weekPageFor(_selectedDate)) + dir,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+    return Row(children: [
+      Tooltip(
+        message: l?.tr('agenda_prev_week') ?? 'Semaine précédente',
+        child: RoundIconButton(icon: Icons.chevron_left_rounded, bg: AppColors.beige, onTap: () => go(-1)),
+      ),
+      const SizedBox(width: 6),
+      Expanded(child: pager),
+      const SizedBox(width: 6),
+      Tooltip(
+        message: l?.tr('agenda_next_week') ?? 'Semaine suivante',
+        child: RoundIconButton(icon: Icons.chevron_right_rounded, bg: AppColors.beige, onTap: () => go(1)),
+      ),
+      const SizedBox(width: 10),
+      SizedBox(
+        width: 140,
+        child: OutlineButton(
+        l?.tr('appointments_filter_today') ?? "Aujourd'hui",
+        height: 44,
+        onTap: () {
+          final now = DateTime.now();
+          setState(() => _calendarMonth = DateTime(now.year, now.month));
+          _selectDate(now);
+        },
+      ),
+      ),
+    ]);
   }
 
   Widget _buildCalendarOverlay() {
@@ -1074,6 +1153,55 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
   Widget _buildColumnLegend(
       List<(TeamMemberModel?, int, List<AppointmentModel>)> cols, double colW) {
     final l = AppLocalizations.of(context);
+    if (_isWide) {
+      return SizedBox(
+        height: 52,
+        child: Row(children: [
+          SizedBox(width: _timeColumnWidth),
+          Expanded(
+            child: SingleChildScrollView(
+              controller: _headerScrollController,
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final col in cols)
+                  SizedBox(
+                    width: colW,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Row(children: [
+                        col.$1 != null
+                            ? MemberAvatar(name: col.$1!.name, photoUrl: col.$1!.photoUrl, radius: 15)
+                            : const CircleAvatar(
+                                radius: 15,
+                                backgroundColor: AppColors.orangeBg,
+                                child: Text('?', style: TextStyle(color: AppColors.orangeFg, fontWeight: FontWeight.w700)),
+                              ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                            Text(
+                              col.$1 != null
+                                  ? _firstName(col.$1!.name)
+                                  : (l?.tr('agenda_unassigned') ?? 'Non assigné'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.body(13.5, w: FontWeight.w700),
+                            ),
+                            Text(
+                              (l?.tr('agenda_count') ?? '{count} RDV').replaceAll('{count}', '${col.$3.length}'),
+                              style: AppText.muted(11.5),
+                            ),
+                          ]),
+                        ),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ]),
+      );
+    }
     return SizedBox(
       height: 28,
       child: Row(

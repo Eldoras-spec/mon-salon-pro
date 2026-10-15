@@ -1882,5 +1882,8 @@
   "appt_col_client": "العميل",
   "appt_col_member": "الموظف",
   "appt_col_payment": "الدفع · السعر",
-  "appt_col_status": "الحالة"
+  "appt_col_status": "الحالة",
+  "agenda_prev_week": "الأسبوع السابق",
+  "agenda_next_week": "الأسبوع التالي",
+  "common_search": "بحث…"
 }
