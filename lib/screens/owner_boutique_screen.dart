@@ -16,6 +16,7 @@ import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
 import '../utils/number_format.dart';
 import '../utils/media_compressor.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'main_app_scaffold.dart';
@@ -61,7 +62,9 @@ void _openProductForm(
         insetPadding: const EdgeInsets.all(24),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
+          constraints: BoxConstraints(
+            maxWidth: isWideLayout(context) ? 720 : 600,
+          ),
           child: form,
         ),
       ),
@@ -142,6 +145,7 @@ class _OwnerBoutiqueScreenState extends ConsumerState<OwnerBoutiqueScreen>
     // route (phone "+" sheet, dashboard shortcuts, notifications) → back.
     final inShell =
         context.findAncestorWidgetOfExactType<MainAppScaffold>() != null;
+    if (isWideLayout(context)) return _buildWide(l, inShell);
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
@@ -224,6 +228,79 @@ class _OwnerBoutiqueScreenState extends ConsumerState<OwnerBoutiqueScreen>
     );
   }
 
+  /// Large-screen (web dashboard) layout: 1280 px page, no swipe between
+  /// tabs (mouse), consumables and orders as tables.
+  Widget _buildWide(AppLocalizations? l, bool inShell) {
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: AnimatedBuilder(
+          animation: _tabController,
+          builder: (context, _) {
+            final tab = _tabController.index;
+            return DeskPage(
+              scroll: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DeskHeader(
+                    l?.tr('inventory_title') ?? 'Stock & Produits',
+                    onBack: inShell ? null : () => Navigator.maybePop(context),
+                    actions: [
+                      // "+" adds to the visible tab; orders are created by
+                      // clients, not from here.
+                      if (tab != OwnerBoutiqueScreen.tabOrders)
+                        Tooltip(
+                          message: tab == OwnerBoutiqueScreen.tabSupplies
+                              ? (l?.tr('inventory_add_product') ??
+                                    'Ajouter un produit')
+                              : (l?.tr('boutique_new_product') ??
+                                    'Nouveau produit'),
+                          child: RoundIconButton(
+                            icon: Icons.add_rounded,
+                            bg: AppColors.green,
+                            fg: Colors.white,
+                            onTap: () => tab == OwnerBoutiqueScreen.tabSupplies
+                                ? OwnerInventoryTab.openAdd(context, ref)
+                                : _showProductForm(context),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: Segmented(
+                        items: [
+                          l?.tr('products_tab_sales') ?? 'Vente',
+                          l?.tr('products_tab_supplies') ?? 'Consommables',
+                          l?.tr('boutique_orders_tab') ?? 'Commandes',
+                        ],
+                        selected: tab,
+                        onSelect: (i) => _tabController.index = i,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Expanded(
+                    child: switch (tab) {
+                      OwnerBoutiqueScreen.tabSupplies =>
+                        const OwnerInventoryTab(),
+                      OwnerBoutiqueScreen.tabOrders => const _OrdersTab(),
+                      _ => const _ProductsTab(),
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   void _showProductForm(BuildContext context, {ProductModel? product}) {
     final salon = ref.read(ownerSalonProvider).valueOrNull;
     if (salon == null) return;
@@ -244,7 +321,9 @@ class _ProductsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final productsAsync = ref.watch(ownerProductsProvider);
-    final hp = _gutter(context);
+    // Large screen: the DeskPage frame of the parent screen already pads.
+    final wide = isWideLayout(context);
+    final hp = wide ? 0.0 : _gutter(context);
 
     final l = AppLocalizations.of(context);
     return productsAsync.when(
@@ -281,16 +360,7 @@ class _ProductsTab extends ConsumerWidget {
         }
         final lowCount = products.where((p) => p.isLowStock).length;
 
-        return ListView(
-          padding: EdgeInsets.fromLTRB(hp, 8, hp, 32),
-          children: [
-            MaxWidth(
-              width: 1100,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Stats
-                  IntrinsicHeight(
+        final stats = IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -316,7 +386,27 @@ class _ProductsTab extends ConsumerWidget {
                         ),
                       ],
                     ),
-                  ),
+                  );
+
+        return ListView(
+          padding: EdgeInsets.fromLTRB(hp, wide ? 0 : 8, hp, 32),
+          children: [
+            MaxWidth(
+              width: wide ? 1280 : 1100,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Stats
+                  if (wide)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 620),
+                        child: stats,
+                      ),
+                    )
+                  else
+                    stats,
                   const SizedBox(height: 18),
                   for (final cat in categories) ...[
                     SectionLabel(
@@ -328,6 +418,7 @@ class _ProductsTab extends ConsumerWidget {
                       products: products
                           .where((p) => p.category == cat)
                           .toList(),
+                      wide: wide,
                     ),
                     const SizedBox(height: 18),
                   ],
@@ -343,15 +434,20 @@ class _ProductsTab extends ConsumerWidget {
 
 /// 2 columns on phone, 3–4 on tablet (based on the available width).
 class _ProductGrid extends StatelessWidget {
-  const _ProductGrid({required this.products});
+  const _ProductGrid({required this.products, this.wide = false});
   final List<ProductModel> products;
+
+  /// Large screen: 5–6 columns.
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
         final w = c.maxWidth;
-        final cols = w >= 900 ? 4 : (w >= 560 ? 3 : 2);
+        final cols = wide
+            ? (w >= 1080 ? 6 : 5)
+            : (w >= 900 ? 4 : (w >= 560 ? 3 : 2));
         const gap = 12.0;
         final rows = <Widget>[];
         for (var i = 0; i < products.length; i += cols) {
@@ -894,9 +990,8 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
         Expanded(
           child: Form(
             key: _formKey,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
-              children: [
+            child: _twoColumnList(
+              left: [
                 // Images
                 FieldLabel(l?.tr('boutique_photos') ?? 'Photos (max 3)'),
                 SizedBox(
@@ -1030,7 +1125,8 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                     ),
                   ],
                 ),
-
+              ],
+              right: [
                 const SizedBox(height: 4),
                 SectionLabel(l?.tr('boutique_delivery') ?? 'Livraison'),
                 const SizedBox(height: 6),
@@ -1262,6 +1358,41 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
     );
   }
 
+  /// Phone / tablet: one scrolling column (product fields then delivery
+  /// fields). Large screen (720 px dialog): the two groups side by side.
+  Widget _twoColumnList({
+    required List<Widget> left,
+    required List<Widget> right,
+  }) {
+    const padding = EdgeInsets.fromLTRB(22, 12, 22, 20);
+    if (!isWideLayout(context)) {
+      return ListView(padding: padding, children: [...left, ...right]);
+    }
+    return ListView(
+      padding: padding,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: left,
+              ),
+            ),
+            const SizedBox(width: 20),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: right,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildField(
     String label,
     TextEditingController ctrl, {
@@ -1373,6 +1504,8 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
   _OrdersFilter _filter = _OrdersFilter.twoWeeks;
   final _searchCtrl = TextEditingController();
   String _searchQuery = '';
+  // Large screen: order shown in the side panel.
+  String? _selectedId;
 
   @override
   void dispose() {
@@ -1420,6 +1553,208 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
       case _OrdersFilter.all:
         return l?.tr('boutique_filter_all') ?? 'Toutes les commandes';
     }
+  }
+
+  /// Large-screen layout: search + period on one line, orders table, the
+  /// selected order's detail (same content as the card) in a side panel.
+  Widget _buildWide(
+    AppLocalizations? l,
+    AsyncValue<List<OrderModel>> ordersAsync,
+    Widget search,
+    Widget filter,
+  ) {
+    // Pills never overflow a narrow cell: they scale down instead.
+    Widget fit(Widget w) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: w,
+    );
+    final cellText = AppText.body(13, w: FontWeight.w600);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: search),
+            const SizedBox(width: 12),
+            SizedBox(width: 260, child: filter),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: ordersAsync.when(
+            loading: () => const Center(
+              child: CircularProgressIndicator(color: AppColors.green),
+            ),
+            error: (e, _) => Center(
+              child: Text(
+                '${l?.tr('common_error_short') ?? 'Erreur'}: $e',
+                style: AppText.muted(14),
+              ),
+            ),
+            data: (orders) {
+              final filtered = _searchQuery.trim().isEmpty
+                  ? orders
+                  : orders.where(_matchesSearch).toList();
+              final currency =
+                  ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD';
+
+              if (filtered.isEmpty) {
+                return SingleChildScrollView(
+                  child: MaxWidth(
+                    width: 560,
+                    child: EmptyState(
+                      icon: Icons.receipt_long_outlined,
+                      title: l?.tr('boutique_no_orders') ?? 'Aucune commande',
+                    ),
+                  ),
+                );
+              }
+
+              final selected = filtered
+                  .where((o) => o.id == _selectedId)
+                  .firstOrNull;
+              // Panel open → fewer columns (actions are in the panel).
+              final compact = selected != null;
+
+              final dateCol = DeskCol(
+                l?.tr('boutique_col_date') ?? 'Date',
+                flex: 9,
+              );
+              final clientCol = DeskCol(
+                l?.tr('appt_col_client') ?? 'Client',
+                flex: 15,
+              );
+              final totalCol = DeskCol(
+                l?.tr('appointments_total') ?? 'Total',
+                flex: 10,
+                alignEnd: true,
+              );
+              final statusCol = DeskCol(
+                l?.tr('appt_col_status') ?? 'Statut',
+                flex: 12,
+              );
+
+              final table = DeskTable<OrderModel>(
+                rows: filtered,
+                selected: (o) => o.id == _selectedId,
+                onTap: (o) => setState(
+                  () => _selectedId = o.id == _selectedId ? null : o.id,
+                ),
+                columns: compact
+                    ? [dateCol, clientCol, totalCol, statusCol]
+                    : [
+                        dateCol,
+                        clientCol,
+                        DeskCol(
+                          l?.tr('appointments_client_phone') ?? 'Téléphone',
+                          flex: 13,
+                        ),
+                        DeskCol(
+                          l?.tr('boutique_col_items') ?? 'Articles',
+                          flex: 7,
+                        ),
+                        DeskCol(
+                          l?.tr('boutique_delivery') ?? 'Livraison',
+                          flex: 10,
+                        ),
+                        DeskCol(
+                          l?.tr('boutique_col_payment') ?? 'Paiement',
+                          flex: 16,
+                        ),
+                        totalCol,
+                        statusCol,
+                        const DeskCol('', flex: 22, alignEnd: true),
+                      ],
+                cells: (o) {
+                  final card = _OrderCard(order: o, currency: currency);
+                  final date = Text(
+                    '${o.createdAt.day}/${o.createdAt.month}/${o.createdAt.year}',
+                    style: cellText,
+                  );
+                  final client = Text(
+                    o.clientName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body(13.5, w: FontWeight.w700),
+                  );
+                  final total = Text(
+                    CurrencyHelper.format(o.grandTotal, currency),
+                    maxLines: 1,
+                    style: AppText.body(13.5, w: FontWeight.w800),
+                  );
+                  final status = fit(card.statusPill(l));
+                  if (compact) return [date, client, total, status];
+                  final itemCount = o.items.fold<int>(
+                    0,
+                    (s, i) => s + i.quantity,
+                  );
+                  final actions = card.actionsFor(
+                    context,
+                    l,
+                    height: 34,
+                    expand: false,
+                  );
+                  return [
+                    date,
+                    client,
+                    Text(
+                      o.clientPhone,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: cellText,
+                    ),
+                    Text('$itemCount', style: cellText),
+                    fit(
+                      Pill(
+                        o.deliveryMethod == 'delivery'
+                            ? (l?.tr('boutique_delivery_short') ?? 'Livraison')
+                            : (l?.tr('boutique_pickup_short') ?? 'Retrait'),
+                        icon: o.deliveryMethod == 'delivery'
+                            ? Icons.delivery_dining_outlined
+                            : Icons.store_outlined,
+                        bg: AppColors.blueBg,
+                        fg: AppColors.blueFg,
+                      ),
+                    ),
+                    fit(card._paymentPill(l)),
+                    total,
+                    status,
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.end,
+                      children: actions,
+                    ),
+                  ];
+                },
+              );
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: table),
+                  if (selected != null) ...[
+                    const SizedBox(width: 16),
+                    DeskPanel(
+                      width: 480,
+                      onClose: () => setState(() => _selectedId = null),
+                      child: _OrderCard(
+                        key: ValueKey('order_panel_${selected.id}'),
+                        order: selected,
+                        currency: currency,
+                        flat: true,
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
   }
 
   void _onFilterChanged(_OrdersFilter v) {
@@ -1500,6 +1835,10 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
         icon: Icons.calendar_today_outlined,
       ),
     );
+
+    if (isWideLayout(context)) {
+      return _buildWide(l, ordersAsync, search, filter);
+    }
 
     return Column(
       children: [
@@ -1593,7 +1932,14 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
 class _OrderCard extends StatelessWidget {
   final OrderModel order;
   final String currency;
-  const _OrderCard({required this.order, this.currency = 'MAD'});
+  /// true = no card wrapper (large-screen side panel).
+  final bool flat;
+  const _OrderCard({
+    super.key,
+    required this.order,
+    this.currency = 'MAD',
+    this.flat = false,
+  });
 
   /// Effective status for display: legacy paid-pending orders (created
   /// before the webhook auto-confirms paid card orders) are presented as
@@ -1675,17 +2021,29 @@ class _OrderCard extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
+  /// Status pill (shared by the card and the large-screen table).
+  Widget statusPill(AppLocalizations? l) {
     final (statusBg, statusFg) = _statusColors;
+    return Pill(
+      _statusLabelLocalized(l),
+      bg: statusBg,
+      fg: statusFg,
+      dot: true,
+    );
+  }
 
-    // Actions (same conditions as before, restyled).
-    final actions = <Widget>[
+  /// Order actions (shared by the card and the large-screen table).
+  List<Widget> actionsFor(
+    BuildContext context,
+    AppLocalizations? l, {
+    double height = 42,
+    bool expand = true,
+  }) => [
       if (order.status == 'pending' || order.status == 'confirmed')
         DangerButton(
           l?.tr('boutique_cancel') ?? 'Annuler',
-          height: 42,
+          height: height,
+          expand: expand,
           onTap: () => _confirmCancelOrder(context, order),
         ),
       // "Confirmer" is only shown for COD/pickup pending orders.
@@ -1697,7 +2055,8 @@ class _OrderCard extends StatelessWidget {
         PrimaryButton(
           l?.tr('boutique_confirm') ?? 'Confirmer',
           icon: Icons.check_rounded,
-          height: 42,
+          height: height,
+          expand: expand,
           onTap: () => _db.updateOrderStatus(order.id, 'confirmed'),
         ),
       if (order.status == 'confirmed' ||
@@ -1711,7 +2070,8 @@ class _OrderCard extends StatelessWidget {
               ? (l?.tr('boutique_picked_up') ?? 'Récupérée')
               : (l?.tr('boutique_delivered') ?? 'Livrée'),
           icon: Icons.check_rounded,
-          height: 42,
+          height: height,
+          expand: expand,
           onTap: () => _db.updateOrderStatus(order.id, 'delivered'),
         ),
       // Failed-delivery return: only delivered + delivery method
@@ -1723,14 +2083,21 @@ class _OrderCard extends StatelessWidget {
           icon: Icons.assignment_return_outlined,
           bg: AppColors.amberBg,
           fg: AppColors.amberFg,
-          height: 42,
+          height: height,
+          expand: expand,
           onTap: () => _showReturnDialog(context, order),
         ),
     ];
 
-    return AppCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final (statusBg, statusFg) = _statusColors;
+
+    // Actions (same conditions as before, restyled).
+    final actions = actionsFor(context, l);
+
+    final body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Header
@@ -1760,6 +2127,8 @@ class _OrderCard extends StatelessWidget {
                 fg: statusFg,
                 dot: true,
               ),
+              // Room for the side panel's close button.
+              if (flat) const SizedBox(width: 44),
             ],
           ),
           const SizedBox(height: 10),
@@ -1902,8 +2271,10 @@ class _OrderCard extends StatelessWidget {
             ],
           ),
         ],
-      ),
-    );
+      );
+    // Large-screen side panel: the panel itself is the card.
+    if (flat) return body;
+    return AppCard(padding: const EdgeInsets.all(16), child: body);
   }
 
   void _showReturnDialog(BuildContext context, OrderModel o) {

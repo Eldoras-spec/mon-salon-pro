@@ -11,6 +11,7 @@ import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'owner_set_location_screen.dart';
@@ -56,7 +57,25 @@ class OwnerStripeConnectScreen extends ConsumerWidget {
       onBack: canPop ? () => Navigator.maybePop(context) : null,
     );
 
-    Widget framed(Widget child) => SingleChildScrollView(
+    final wide = isWideLayout(context);
+
+    Widget framed(Widget child) => wide
+        // Web dashboard: 720 px text column + dashboard header.
+        ? DeskPage(
+            maxWidth: 720,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DeskHeader(
+                  l?.tr('stripe_connect.title') ?? 'Paiements par carte',
+                  onBack: canPop ? () => Navigator.maybePop(context) : null,
+                ),
+                const SizedBox(height: 16),
+                child,
+              ],
+            ),
+          )
+        : SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           child: MaxWidth(
             child: Column(

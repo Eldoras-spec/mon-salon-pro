@@ -90,6 +90,7 @@ class DeskTable<T> extends StatelessWidget {
     this.selected,
     this.shrinkWrap = false,
     this.trailing,
+    this.trailingWidth = 96,
   });
 
   final List<DeskCol> columns;
@@ -101,6 +102,9 @@ class DeskTable<T> extends StatelessWidget {
 
   /// Optional row actions (icons / ⋯ menu) after the last column.
   final Widget Function(T row)? trailing;
+
+  /// Width reserved for [trailing] (48 for a single ⋯ menu).
+  final double trailingWidth;
 
   Widget _header() => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -114,7 +118,7 @@ class DeskTable<T> extends StatelessWidget {
                 style: AppText.body(11, w: FontWeight.w700, c: AppColors.textMuted).copyWith(letterSpacing: .8),
               ),
             ),
-          if (trailing != null) const SizedBox(width: 96),
+          if (trailing != null) SizedBox(width: trailingWidth),
         ]),
       );
 
@@ -145,7 +149,7 @@ class DeskTable<T> extends StatelessWidget {
                 ),
               ),
             if (trailing != null)
-              SizedBox(width: 96, child: Align(alignment: AlignmentDirectional.centerEnd, child: trailing!(r))),
+              SizedBox(width: trailingWidth, child: Align(alignment: AlignmentDirectional.centerEnd, child: trailing!(r))),
           ]),
         ),
       ),

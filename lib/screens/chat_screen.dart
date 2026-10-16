@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -8,6 +9,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import '../models/message_model.dart';
@@ -58,6 +60,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   final _scrollController = ScrollController();
   bool _sending = false;
   SalonModel? _salon;
+
+  /// Web dashboard composer: Enter sends, Shift+Enter inserts a new line.
+  late final FocusNode _inputFocus = FocusNode(onKeyEvent: _onInputKey);
+
+  KeyEventResult _onInputKey(FocusNode node, KeyEvent event) {
+    if (!isWideLayout(context)) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter) {
+      return KeyEventResult.ignored;
+    }
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    // Let an IME finish composing (Enter validates the composition).
+    if (_controller.value.composing.isValid &&
+        !_controller.value.composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    _send();
+    return KeyEventResult.handled;
+  }
 
   /// Paginated history loaded above the live 50 newest. Cleared on dispose.
   final List<MessageModel> _olderMessages = [];
@@ -251,6 +276,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
     _scrollController.removeListener(_onScroll);
     _controller.dispose();
+    _inputFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -316,6 +342,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     });
     final l = AppLocalizations.of(context);
     final tablet = isTablet(context);
+    // Web dashboard: white header / composer bars around the cream thread.
+    final wide = isWideLayout(context);
     final name = widget.otherPartyName;
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -323,14 +351,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         children: [
           // ── Header ──
           Container(
-            decoration: const BoxDecoration(
-              color: AppColors.cream,
-              border: Border(bottom: BorderSide(color: AppColors.border)),
+            constraints:
+                wide ? const BoxConstraints(minHeight: 68) : null,
+            alignment: wide ? AlignmentDirectional.centerStart : null,
+            decoration: BoxDecoration(
+              color: wide ? Colors.white : AppColors.cream,
+              border: Border(
+                  bottom: BorderSide(
+                      color: wide ? AppColors.divider : AppColors.border)),
             ),
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                padding: wide
+                    ? const EdgeInsets.symmetric(horizontal: 20, vertical: 12)
+                    : const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: Row(
                   children: [
                     if (widget.showBack) ...[
@@ -417,7 +452,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
                     return ListView.builder(
                       controller: _scrollController,
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                      padding: wide
+                          ? const EdgeInsets.fromLTRB(24, 20, 24, 12)
+                          : const EdgeInsets.fromLTRB(16, 14, 16, 8),
                       itemCount: messages.length + (_loadingOlder ? 1 : 0),
                       itemBuilder: (context, i) {
                         if (_loadingOlder && i == 0) {
@@ -466,9 +503,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               top: 10,
               bottom: MediaQuery.of(context).padding.bottom + 12,
             ),
-            decoration: const BoxDecoration(
-              color: AppColors.cream,
-              border: Border(top: BorderSide(color: AppColors.border)),
+            decoration: BoxDecoration(
+              color: wide ? Colors.white : AppColors.cream,
+              border: Border(
+                  top: BorderSide(
+                      color: wide ? AppColors.divider : AppColors.border)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -477,6 +516,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   _QuickReplyBar(
                     replies: _getQuickReplies(l),
                     onTap: (text) => _send(overrideText: text),
+                    wrap: wide,
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -485,6 +525,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   sending: _sending,
                   onSend: _send,
                   hintText: l?.tr('chat_input_hint') ?? 'Écrivez un message…',
+                  focusNode: wide ? _inputFocus : null,
+                  wide: wide,
                 ),
               ],
             ),
@@ -1016,12 +1058,51 @@ class _MessageBubbleState extends State<_MessageBubble> {
 // ── Quick reply bar (owner only) ──────────────────────────────────────────────
 
 class _QuickReplyBar extends StatelessWidget {
-  const _QuickReplyBar({required this.replies, required this.onTap});
+  const _QuickReplyBar(
+      {required this.replies, required this.onTap, this.wrap = false});
   final List<Map<String, String>> replies;
   final void Function(String text) onTap;
 
+  /// Web dashboard: chips wrap on several lines (no horizontal-only
+  /// scroll with a mouse).
+  final bool wrap;
+
+  Widget _chip(Map<String, String> r) => Material(
+        color: Colors.white,
+        shape: const StadiumBorder(
+            side: BorderSide(color: AppColors.secondary300)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          hoverColor: wrap ? AppColors.greenSoft : null,
+          onTap: () => onTap(r['text']!),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Center(
+              widthFactor: wrap ? 1 : null,
+              child: Text(r['label']!,
+                  style: AppText.body(12.5, w: FontWeight.w700)),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
+    if (wrap) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final r in replies) SizedBox(height: 32, child: _chip(r)),
+            ],
+          ),
+        ),
+      );
+    }
     return SizedBox(
       height: 36,
       child: ListView.separated(
@@ -1029,25 +1110,7 @@ class _QuickReplyBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: replies.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) {
-          final r = replies[i];
-          return Material(
-            color: Colors.white,
-            shape: const StadiumBorder(
-                side: BorderSide(color: AppColors.secondary300)),
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: () => onTap(r['text']!),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Center(
-                  child: Text(r['label']!,
-                      style: AppText.body(12.5, w: FontWeight.w700)),
-                ),
-              ),
-            ),
-          );
-        },
+        itemBuilder: (_, i) => _chip(replies[i]),
       ),
     );
   }
@@ -1061,16 +1124,24 @@ class _InputBar extends StatelessWidget {
     required this.sending,
     required this.onSend,
     required this.hintText,
+    this.focusNode,
+    this.wide = false,
   });
   final TextEditingController controller;
   final bool sending;
   final VoidCallback onSend;
   final String hintText;
 
+  /// Web dashboard: carries the Enter-to-send key handler.
+  final FocusNode? focusNode;
+
+  /// Web dashboard: 16 px field radius, 2 px green focus ring.
+  final bool wide;
+
   @override
   Widget build(BuildContext context) {
     final fieldBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(23),
+      borderRadius: BorderRadius.circular(wide ? 16 : 23),
       borderSide: const BorderSide(color: AppColors.border),
     );
     return Padding(
@@ -1081,7 +1152,8 @@ class _InputBar extends StatelessWidget {
           Expanded(
             child: TextField(
               controller: controller,
-              maxLines: 4,
+              focusNode: focusNode,
+              maxLines: wide ? 5 : 4,
               minLines: 1,
               textCapitalization: TextCapitalization.sentences,
               style: AppText.body(14.5, w: FontWeight.w500),
@@ -1095,7 +1167,7 @@ class _InputBar extends StatelessWidget {
                 enabledBorder: fieldBorder,
                 focusedBorder: fieldBorder.copyWith(
                     borderSide:
-                        const BorderSide(color: AppColors.green, width: 1.5)),
+                        BorderSide(color: AppColors.green, width: wide ? 2 : 1.5)),
               ),
               onSubmitted: (_) => onSend(),
             ),

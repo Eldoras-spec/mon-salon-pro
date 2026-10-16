@@ -185,6 +185,7 @@ class TeamMemberDetailSheet extends ConsumerStatefulWidget {
     this.onEdit,
     this.onDelete,
     this.onManageUnavailability,
+    this.embedded = false,
   });
 
   final TeamMemberModel member;
@@ -192,6 +193,12 @@ class TeamMemberDetailSheet extends ConsumerStatefulWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final VoidCallback? onManageUnavailability;
+
+  /// Large screens: rendered inside a side panel ([DeskPanel], which owns
+  /// the scroll view and the close button) instead of a modal route.
+  /// Actions then leave the panel open (the parent closes it, e.g. once the
+  /// member is deleted) instead of popping the route.
+  final bool embedded;
 
   @override
   ConsumerState<TeamMemberDetailSheet> createState() =>
@@ -501,6 +508,15 @@ class _TeamMemberDetailSheetState
     final tier = _PerfTier.of(_data?.monthBookedCount ?? 0);
     final tablet = isTablet(context);
 
+    // Side panel: the DeskPanel provides the card, the scroll view and the
+    // close button.
+    if (widget.embedded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _bodyChildren(l, m, tier, currency),
+      );
+    }
+
     return Container(
       decoration: BoxDecoration(
         color: AppColors.cream,
@@ -545,7 +561,27 @@ class _TeamMemberDetailSheetState
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 32),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+                children: _bodyChildren(l, m, tier, currency),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Leaves the modal route before an action (dialog / sheet only).
+  void _dismiss() {
+    if (!widget.embedded) Navigator.pop(context);
+  }
+
+  List<Widget> _bodyChildren(
+    AppLocalizations? l,
+    TeamMemberModel m,
+    _PerfTier tier,
+    String currency,
+  ) {
+    return [
                   _buildHeader(l, m, tier),
                   const SizedBox(height: 12),
                   if (_data == null && _loading) ...[
@@ -591,20 +627,14 @@ class _TeamMemberDetailSheetState
                       l?.tr('team_detail_manage_unavail') ?? 'Indisponibilités',
                       icon: Icons.event_busy_outlined,
                       onTap: () {
-                        Navigator.pop(context);
+                        _dismiss();
                         widget.onManageUnavailability!();
                       },
                     ),
                     const SizedBox(height: 8),
                   ],
                   if (_data != null && _error == null) _buildOwnerActions(l),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    ];
   }
 
   Widget _buildHeader(AppLocalizations? l, TeamMemberModel m, _PerfTier tier) {
@@ -976,7 +1006,7 @@ class _TeamMemberDetailSheetState
               l?.tr('common_edit') ?? 'Modifier',
               icon: Icons.edit_outlined,
               onTap: () {
-                Navigator.pop(context);
+                _dismiss();
                 widget.onEdit!();
               },
             ),
@@ -989,7 +1019,7 @@ class _TeamMemberDetailSheetState
               l?.tr('common_delete') ?? 'Supprimer',
               icon: Icons.delete_outline_rounded,
               onTap: () {
-                Navigator.pop(context);
+                _dismiss();
                 widget.onDelete!();
               },
             ),

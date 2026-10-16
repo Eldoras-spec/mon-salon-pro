@@ -13,6 +13,7 @@ import '../theme/app_constants.dart';
 import '../theme/app_theme.dart';
 import '../models/team_member_model.dart';
 import '../services/app_localizations.dart';
+import 'ds/desktop.dart';
 import 'ds/responsive.dart';
 import 'ds/ui.dart';
 import 'member_avatar.dart';
@@ -63,13 +64,15 @@ class ServiceFormDialog extends StatefulWidget {
       context: context,
       builder: (ctx) {
         final h = MediaQuery.sizeOf(ctx).height;
+        // Web dashboard: wider 2-column dialog (form + sticky preview).
+        final wide = isWideLayout(ctx);
         return Dialog(
           insetPadding: const EdgeInsets.all(24),
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 600),
+            constraints: BoxConstraints(maxWidth: wide ? 960 : 600),
             child: SizedBox(
-              height: math.min(860.0, h * 0.9),
+              height: wide ? math.min(900.0, h * 0.92) : math.min(860.0, h * 0.9),
               // Own messenger so validation snackbars show inside the dialog.
               child: ScaffoldMessenger(child: form),
             ),
@@ -231,6 +234,8 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     final isEdit = widget.existing != null;
     // Rendered inside a centered dialog (tablet) vs. pushed full screen.
     final inDialog = ModalRoute.of(context) is DialogRoute;
+    // Web dashboard (window ≥ 1100 px): 2 columns, form + sticky preview.
+    final wide = inDialog && isWideLayout(context);
     final title = isEdit
         ? (l?.tr('salon_service_form_edit') ?? 'Modifier le service')
         : (l?.tr('salon_service_form_new') ?? 'Nouveau service');
@@ -262,7 +267,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
               ),
               // Content
               Expanded(
-                child: SingleChildScrollView(
+                child: _wideBody(wide, l, SingleChildScrollView(
                   controller: _scrollController,
                   padding: EdgeInsets.fromLTRB(inDialog ? 24 : 20, 10, inDialog ? 24 : 20, 16),
                   child: MaxWidth(
@@ -424,7 +429,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
 
                         // Complex service (options) — design « Service avec options »
                         _optionsToggleCard(l),
-                        if (_isComplex) ..._optionsEditor(l),
+                        // Large screens: the preview sits in the sticky
+                        // right column instead of below the editor.
+                        if (_isComplex) ..._optionsEditor(l, withPreview: !wide),
                         const SizedBox(height: 16),
 
                         // Online card payment (Stripe Connect) — visible only
@@ -433,7 +440,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                       ],
                     ),
                   ),
-                ),
+                )),
               ),
 
               // Bottom action bar
@@ -443,7 +450,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                   color: AppColors.white,
                   border: Border(top: BorderSide(color: AppColors.divider)),
                 ),
-                child: MaxWidth(
+                child: wide
+                    ? _wideActionBar(l, isEdit)
+                    : MaxWidth(
                   width: 680,
                   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (_showOptErrors && _optionErrorCount > 0)
@@ -475,6 +484,55 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
         ),
     );
   }
+
+  /// Large-screen body: the form ([form], its own scroll view) on the left,
+  /// « Ce que verra la cliente » sticky on the right.
+  Widget _wideBody(bool wide, AppLocalizations? l, Widget form) {
+    if (!wide) return form;
+    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(child: form),
+      Container(
+        width: 360,
+        decoration: const BoxDecoration(
+          border: BorderDirectional(start: BorderSide(color: AppColors.divider)),
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 10, 24, 16),
+          child: _optionsPreview(l),
+        ),
+      ),
+    ]);
+  }
+
+  /// Large-screen bottom bar: validation banner on the start side, save
+  /// button on the end side.
+  Widget _wideActionBar(AppLocalizations? l, bool isEdit) => Row(children: [
+        Expanded(
+          child: _showOptErrors && _optionErrorCount > 0
+              ? Row(children: [
+                  const Icon(Icons.error_outline_rounded, size: 17, color: _OC.error),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _tr(l, _optionErrorCount > 1 ? 'svc_opt_errBannerN' : 'svc_opt_errBanner1',
+                          _optionErrorCount > 1 ? '{n} champs à compléter avant d’enregistrer' : '1 champ à compléter avant d’enregistrer',
+                          {'n': _optionErrorCount}),
+                      style: AppText.body(13, w: FontWeight.w600, c: _OC.error),
+                    ),
+                  ),
+                ])
+              : const SizedBox.shrink(),
+        ),
+        const SizedBox(width: 16),
+        SizedBox(
+          width: 260,
+          child: PrimaryButton(
+            isEdit ? (l?.tr('common_save') ?? 'Enregistrer') : (l?.tr('common_add') ?? 'Ajouter'),
+            height: 52,
+            onTap: _submit,
+          ),
+        ),
+      ]);
 
   /// Field-styled container around a [DropdownButton] (same look as AppField).
   Widget _dropdownBox(Widget dropdown) => Container(
@@ -754,7 +812,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
         ]),
       );
 
-  List<Widget> _optionsEditor(AppLocalizations? l) {
+  List<Widget> _optionsEditor(AppLocalizations? l, {bool withPreview = true}) {
     final roots = _rootSteps;
     return [
       const SizedBox(height: 14),
@@ -780,8 +838,10 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
           Text(l?.tr('salon_service_add_step') ?? 'Ajouter une étape', style: AppText.body(15.5, w: FontWeight.w700)),
         ]),
       ),
-      const SizedBox(height: 14),
-      _optionsPreview(l),
+      if (withPreview) ...[
+        const SizedBox(height: 14),
+        _optionsPreview(l),
+      ],
     ];
   }
 
@@ -1125,16 +1185,13 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
   Future<void> _pickChoiceType(AppLocalizations? l, Map<String, dynamic> step, int ci) async {
     final c = _choicesOf(step)[ci];
     final current = _kindOf(c);
-    final picked = await showModalBottomSheet<_ChoiceKind>(
-      context: context,
-      backgroundColor: _OC.card,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => SafeArea(
+    // Large screens: centered dialog instead of a bottom sheet.
+    final wide = isWideLayout(context);
+    Widget picker(BuildContext ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          padding: EdgeInsets.fromLTRB(16, wide ? 16 : 10, 16, 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            const _Grabber(),
+            if (!wide) const _Grabber(),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
               child: Text(_tr(l, 'svc_opt_typeTitle', 'Type de choix'), style: AppText.title(21)),
@@ -1175,8 +1232,27 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
               ),
           ]),
         ),
-      ),
-    );
+      );
+    final picked = wide
+        ? await showDialog<_ChoiceKind>(
+            context: context,
+            builder: (ctx) => Dialog(
+              backgroundColor: _OC.card,
+              insetPadding: const EdgeInsets.all(24),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: SingleChildScrollView(child: picker(ctx)),
+              ),
+            ),
+          )
+        : await showModalBottomSheet<_ChoiceKind>(
+            context: context,
+            backgroundColor: _OC.card,
+            isScrollControlled: true,
+            shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+            builder: picker,
+          );
     if (picked == null || picked == current) return;
     setState(() {
       // Leave the current type (same clean-up as before: sub-step removed,
@@ -1214,7 +1290,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
 
   Widget _optionsPreview(AppLocalizations? l) {
     const muted = Color(0xFF9C9D91);
-    final roots = _rootSteps;
+    // Also shown in the large-screen right column when the service has no
+    // options: there are then no steps to preview.
+    final roots = _isComplex ? _rootSteps : const <Map<String, dynamic>>[];
     return Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(color: AppColors.greenDark, borderRadius: BorderRadius.circular(20)),
@@ -1368,19 +1446,16 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
         ((ch[choiceIdx]['galleryItems'] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)));
     final choiceName = ch[choiceIdx]['label'] as String? ?? '';
 
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: _OC.card,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => StatefulBuilder(
+    // Large screens: centered dialog instead of a bottom sheet.
+    final wide = isWideLayout(context);
+    Widget manager(BuildContext _) => StatefulBuilder(
         builder: (ctx, setModalState) => ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * .86),
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * (wide ? .8 : .86)),
           child: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              padding: EdgeInsets.fromLTRB(16, wide ? 16 : 10, 16, 16),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const _Grabber(),
+                if (!wide) const _Grabber(),
                 const SizedBox(height: 8),
                 Row(children: [
                   Expanded(
@@ -1500,7 +1575,29 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
             ),
           ),
         ),
-      ),
+      );
+
+    if (wide) {
+      showDialog(
+        context: context,
+        builder: (dc) => Dialog(
+          backgroundColor: _OC.card,
+          insetPadding: const EdgeInsets.all(24),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: manager(dc),
+          ),
+        ),
+      );
+      return;
+    }
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: _OC.card,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: manager,
     );
   }
 

@@ -14,6 +14,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
 import '../widgets/bot_quota_card.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'owner_upgrade_screen.dart';
@@ -34,10 +35,12 @@ class OwnerSubscriptionScreen extends ConsumerWidget {
     final salonAsync = ref.watch(ownerSalonProvider);
     // Embedded in the tablet sidebar shell (root route) → no back button.
     final canPop = Navigator.of(context).canPop();
-    final title = ScreenTitle(
-      l?.tr('subscription.title') ?? 'Mon abonnement',
-      onBack: canPop ? () => Navigator.maybePop(context) : null,
-    );
+    final titleText = l?.tr('subscription.title') ?? 'Mon abonnement';
+    final onBack = canPop ? () => Navigator.maybePop(context) : null;
+    // Web dashboard (≥ 1100 px): dashboard header instead of the app title.
+    final Widget title = isWideLayout(context)
+        ? DeskHeader(titleText, onBack: onBack)
+        : ScreenTitle(titleText, onBack: onBack);
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -70,7 +73,9 @@ class _Loading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        padding: isWideLayout(context)
+            ? const EdgeInsets.fromLTRB(28, 20, 28, 0)
+            : const EdgeInsets.fromLTRB(20, 12, 20, 0),
         child: Column(children: [
           title,
           const Expanded(
@@ -144,11 +149,7 @@ class _Body extends StatelessWidget {
       ),
     ];
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-      child: MaxWidth(
-        width: tablet ? 860 : 720,
-        child: Column(
+    final content = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             title,
@@ -204,7 +205,17 @@ class _Body extends StatelessWidget {
               const SizedBox(height: 16),
             ],
           ],
-        ),
+        );
+
+    // Web dashboard: 860 px settings column.
+    if (isWideLayout(context)) {
+      return DeskPage(maxWidth: 860, child: content);
+    }
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      child: MaxWidth(
+        width: tablet ? 860 : 720,
+        child: content,
       ),
     );
   }

@@ -1885,5 +1885,21 @@
   "appt_col_status": "الحالة",
   "agenda_prev_week": "الأسبوع السابق",
   "agenda_next_week": "الأسبوع التالي",
-  "common_search": "بحث…"
+  "common_search": "بحث…",
+  "clients_col_rank": "الترتيب",
+  "clients_select_prompt": "اختر عميلاً",
+  "finances_col_label": "البيان",
+  "statistics_col_rank": "الترتيب",
+  "promotions_col_active": "مفعّل",
+  "promotions_col_title": "العنوان",
+  "promotions_col_discount": "الخصم",
+  "promotions_col_code": "الرمز",
+  "promotions_col_expiry": "الانتهاء",
+  "promotions_col_uses": "مرات الاستخدام",
+  "promotions_col_date": "التاريخ",
+  "promotions_col_reward": "الخصم الممنوح",
+  "boutique_col_date": "التاريخ",
+  "boutique_col_items": "المنتجات",
+  "boutique_col_payment": "الدفع",
+  "inventory_col_name": "الاسم"
 }

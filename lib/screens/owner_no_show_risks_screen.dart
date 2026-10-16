@@ -11,6 +11,7 @@ import '../providers/team_providers.dart';
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'owner_stripe_connect_screen.dart';
@@ -32,6 +33,8 @@ class OwnerNoShowRisksScreen extends ConsumerWidget {
               .replaceAll('{count}', '$count'),
       onBack: () => Navigator.pop(context),
     );
+
+    if (isWideLayout(context)) return _desktop(context, ref, l, clientsAsync, count);
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -70,6 +73,92 @@ class OwnerNoShowRisksScreen extends ConsumerWidget {
                     },
                   ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Web dashboard: DeskPage 1280, header with back + refresh, banners as
+  /// on mobile, cards in a 2-column grid.
+  Widget _desktop(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations? l,
+    AsyncValue<List<NoShowRiskClient>> clientsAsync,
+    int? count,
+  ) {
+    final canPop = Navigator.of(context).canPop();
+    final header = DeskHeader(
+      l?.tr('noshow_title') ?? 'RDV à risque',
+      subtitle: count == null
+          ? null
+          : (l?.tr('noshow_subtitle') ?? "Aujourd'hui · {count} RDV")
+              .replaceAll('{count}', '$count'),
+      onBack: canPop ? () => Navigator.pop(context) : null,
+      actions: [
+        Tooltip(
+          message: l?.tr('common_refresh') ?? 'Actualiser',
+          child: RoundIconButton(
+            icon: Icons.refresh_rounded,
+            onTap: () => ref.invalidate(noShowRiskClientsProvider),
+          ),
+        ),
+      ],
+    );
+
+    final empty = Padding(
+      padding: const EdgeInsets.only(top: 40),
+      child: EmptyState(
+        icon: Icons.verified_rounded,
+        title: l?.tr('noshow_empty_title') ?? 'Aucun RDV à risque',
+        text: l?.tr('noshow_empty_desc') ??
+            'Tous vos RDV d\'aujourd\'hui sont avec des clients fiables.',
+        boxed: false,
+      ),
+    );
+
+    final List<Widget> body = clientsAsync.when(
+      loading: () => const [
+        Padding(
+          padding: EdgeInsets.only(top: 60),
+          child: Center(child: CircularProgressIndicator(color: AppColors.green)),
+        ),
+      ],
+      error: (_, _) => [empty],
+      data: (clients) {
+        if (clients.isEmpty) return [empty];
+        return [
+          const _EnableDepositBanner(),
+          _buildInfoBanner(context, l),
+          const SizedBox(height: 16),
+          for (var i = 0; i < clients.length; i += 2) ...[
+            if (i > 0) const SizedBox(height: 16),
+            IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: _RiskClientCard(client: clients[i])),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: i + 1 < clients.length
+                      ? _RiskClientCard(client: clients[i + 1])
+                      : const SizedBox.shrink(),
+                ),
+              ]),
+            ),
+          ],
+        ];
+      },
+    );
+
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        bottom: false,
+        child: DeskPage(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            header,
+            const SizedBox(height: 16),
+            ...body,
+          ]),
         ),
       ),
     );

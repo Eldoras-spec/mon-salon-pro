@@ -15,6 +15,7 @@ import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bot_quota_card.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'owner_promotions_screen.dart';
@@ -158,27 +159,36 @@ class OwnerBotSettingsScreen extends ConsumerWidget {
     final salonAsync = ref.watch(ownerSalonProvider);
     final isBiz = salonAsync.valueOrNull?.isBusiness == true;
 
-    final title = ScreenTitle(
-      l?.tr('zayna_screen_title') ?? 'Assistante Zayna',
-      subtitle: isBiz ? (l?.tr('plan.business') ?? 'Business') : null,
-      onBack: () => Navigator.pop(context),
-      actions: [
-        Tooltip(
-          message: l?.tr('bot_settings.help_tooltip') ?? 'Comment ça marche ?',
-          child: RoundIconButton(
-            icon: Icons.help_outline_rounded,
-            onTap: () => showZaynaCapabilitiesSheet(context),
-          ),
-        ),
-      ],
+    final wide = isWideLayout(context);
+    final helpAction = Tooltip(
+      message: l?.tr('bot_settings.help_tooltip') ?? 'Comment ça marche ?',
+      child: RoundIconButton(
+        icon: Icons.help_outline_rounded,
+        onTap: () => showZaynaCapabilitiesSheet(context),
+      ),
     );
+    // Web dashboard (≥ 1100 px): dashboard header (back + help); the
+    // Business pill lives in the Zayna status card there.
+    final Widget title = wide
+        ? DeskHeader(
+            l?.tr('zayna_screen_title') ?? 'Assistante Zayna',
+            onBack: () => Navigator.pop(context),
+            actions: [helpAction],
+          )
+        : ScreenTitle(
+            l?.tr('zayna_screen_title') ?? 'Assistante Zayna',
+            subtitle: isBiz ? (l?.tr('plan.business') ?? 'Business') : null,
+            onBack: () => Navigator.pop(context),
+            actions: [helpAction],
+          );
 
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
         bottom: false,
         child: MaxWidth(
-          width: isTablet(context) ? 1100 : 720,
+          // Wide: DeskPage handles the 1280 / 720 columns itself.
+          width: wide ? double.infinity : (isTablet(context) ? 1100 : 720),
           child: salonAsync.when(
             data: (salon) {
               if (salon == null) return _TitledLoading(title: title);
@@ -214,7 +224,9 @@ class _TitledLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        padding: isWideLayout(context)
+            ? const EdgeInsets.fromLTRB(28, 20, 28, 0)
+            : const EdgeInsets.fromLTRB(20, 12, 20, 0),
         child: Column(
           children: [
             title,
@@ -381,6 +393,7 @@ class _BodyState extends State<_Body> {
         final hasNumber = botWhatsapp != null && botWhatsapp.isNotEmpty;
         final active = hasNumber && botStatus == 'active' && setupComplete;
         final tablet = isTablet(context);
+        final wide = isWideLayout(context);
 
         final List<Widget> sections = switch (_tab) {
           0 => [
@@ -413,12 +426,26 @@ class _BodyState extends State<_Body> {
         final left = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _ZaynaHeader(
-              botWhatsapp: botWhatsapp,
-              hasNumber: hasNumber,
-              active: active,
-              paused: paused,
-            ),
+            if (wide)
+              // Web dashboard: back / help live in the DeskHeader, the
+              // status block becomes a white card.
+              AppCard(
+                padding: const EdgeInsets.all(20),
+                child: _ZaynaHeader(
+                  botWhatsapp: botWhatsapp,
+                  hasNumber: hasNumber,
+                  active: active,
+                  paused: paused,
+                  inCard: true,
+                ),
+              )
+            else
+              _ZaynaHeader(
+                botWhatsapp: botWhatsapp,
+                hasNumber: hasNumber,
+                active: active,
+                paused: paused,
+              ),
             const SizedBox(height: 16),
             _UsageCard(quota: quota, botRdvCount: _botRdvCount),
             const SizedBox(height: 16),
@@ -450,6 +477,27 @@ class _BodyState extends State<_Body> {
             _EmergencyPauseCard(salonId: salonId, paused: paused),
           ],
         );
+
+        // Web dashboard: header + 2 columns (1 : 1.3) in a 1280 frame.
+        if (wide) {
+          return DeskPage(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                widget.title,
+                const SizedBox(height: 16),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 10, child: left),
+                    const SizedBox(width: 16),
+                    Expanded(flex: 13, child: right),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
 
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
@@ -580,11 +628,16 @@ class _ZaynaHeader extends StatefulWidget {
   final bool hasNumber;
   final bool active;
   final bool paused;
+
+  /// Web dashboard: rendered inside a card under the DeskHeader → no back
+  /// / help buttons here (they are in the DeskHeader).
+  final bool inCard;
   const _ZaynaHeader({
     required this.botWhatsapp,
     required this.hasNumber,
     required this.active,
     required this.paused,
+    this.inCard = false,
   });
 
   @override
@@ -644,11 +697,13 @@ class _ZaynaHeaderState extends State<_ZaynaHeader> {
       children: [
         // Pushed as a full-screen route (phone AND tablet) → back kept on
         // both, otherwise tablet users would have no way out.
-        RoundIconButton(
-          icon: Icons.chevron_left_rounded,
-          onTap: () => Navigator.maybePop(context),
-        ),
-        const SizedBox(width: 14),
+        if (!widget.inCard) ...[
+          RoundIconButton(
+            icon: Icons.chevron_left_rounded,
+            onTap: () => Navigator.maybePop(context),
+          ),
+          const SizedBox(width: 14),
+        ],
         Stack(
           clipBehavior: Clip.none,
           children: [
@@ -669,7 +724,9 @@ class _ZaynaHeaderState extends State<_ZaynaHeader> {
                 decoration: BoxDecoration(
                   color: dot,
                   shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.cream, width: 3),
+                  border: Border.all(
+                      color: widget.inCard ? AppColors.white : AppColors.cream,
+                      width: 3),
                 ),
               ),
             ),
@@ -750,14 +807,17 @@ class _ZaynaHeaderState extends State<_ZaynaHeader> {
             ],
           ),
         ),
-        const SizedBox(width: 8),
-        Tooltip(
-          message: l?.tr('bot_settings.help_tooltip') ?? 'Comment ça marche ?',
-          child: RoundIconButton(
-            icon: Icons.help_outline_rounded,
-            onTap: () => showZaynaCapabilitiesSheet(context),
+        if (!widget.inCard) ...[
+          const SizedBox(width: 8),
+          Tooltip(
+            message:
+                l?.tr('bot_settings.help_tooltip') ?? 'Comment ça marche ?',
+            child: RoundIconButton(
+              icon: Icons.help_outline_rounded,
+              onTap: () => showZaynaCapabilitiesSheet(context),
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -2631,14 +2691,14 @@ class _BusinessGateState extends State<_BusinessGate>
       ),
     ];
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-      child: MaxWidth(
-        child: Column(
+    final wide = isWideLayout(context);
+    final content = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            widget.title,
-            const SizedBox(height: 16),
+            if (!wide) ...[
+              widget.title,
+              const SizedBox(height: 16),
+            ],
             // ── Hero header + animated chat preview ────────────────
             HeroCard(
               padding: const EdgeInsets.all(18),
@@ -2737,8 +2797,31 @@ class _BusinessGateState extends State<_BusinessGate>
               style: AppText.muted(12),
             ),
           ],
+        );
+
+    // Web dashboard: header across the page, upsell in a centered 720
+    // column.
+    if (wide) {
+      return DeskPage(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            widget.title,
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: content,
+              ),
+            ),
+          ],
         ),
-      ),
+      );
+    }
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      child: MaxWidth(child: content),
     );
   }
 }

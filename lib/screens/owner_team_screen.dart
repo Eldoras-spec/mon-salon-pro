@@ -19,6 +19,7 @@ import 'owner_subscription_screen.dart';
 import '../utils/media_compressor.dart';
 import '../utils/timezone_helper.dart';
 import '../widgets/country_phone_field.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import '../widgets/employee_code_widget.dart';
@@ -145,6 +146,9 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
   late bool _showByService = widget.initialShowByService;
   final _scrollController = ScrollController();
 
+  /// Large-screen layout: member whose fiche is open in the side panel.
+  String? _selectedMemberId;
+
   @override
   void dispose() {
     _scrollController.dispose();
@@ -155,6 +159,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final tablet = isTablet(context);
+    final wide = isWideLayout(context);
     final teamAsync = ref.watch(ownerTeamProvider);
     final salonAsync = ref.watch(ownerSalonProvider);
     final activeMember = ref.watch(activeTeamMemberProvider);
@@ -164,10 +169,7 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
     final embedded =
         context.findAncestorWidgetOfExactType<MainAppScaffold>() != null;
 
-    final header = ScreenTitle(
-      l?.tr('team_title') ?? 'Mon Équipe',
-      onBack: embedded ? null : () => Navigator.maybePop(context),
-      actions: [
+    final headerActions = <Widget>[
         if (!isGerant)
           Tooltip(
             message: l?.tr('team_add_member') ?? 'Ajouter un membre',
@@ -186,8 +188,15 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
                   : null,
             ),
           ),
-      ],
-    );
+    ];
+    final onBack = embedded ? null : () => Navigator.maybePop(context);
+    final Widget header = wide
+        ? DeskHeader(l?.tr('team_title') ?? 'Mon Équipe', onBack: onBack, actions: headerActions)
+        : ScreenTitle(
+            l?.tr('team_title') ?? 'Mon Équipe',
+            onBack: onBack,
+            actions: headerActions,
+          );
 
     final Widget body = teamAsync.when(
       loading: () => const SizedBox(
@@ -277,12 +286,81 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
               ),
               onDeleteMember: (m) =>
                   _confirmDelete(context, ref, m, salonAsync.valueOrNull?.id),
+              // Large screens: the fiche opens in the side panel.
+              wide: wide,
+              selectedMemberId: _selectedMemberId,
+              onSelectMember: wide
+                  ? (m) => setState(() => _selectedMemberId = m.id)
+                  : null,
             ),
             const SizedBox(height: 8),
           ],
         );
       },
     );
+
+    if (wide) {
+      final salon = salonAsync.valueOrNull;
+      final selected = (teamAsync.valueOrNull ?? const <TeamMemberModel>[])
+          .where((m) => m.id == _selectedMemberId)
+          .firstOrNull;
+      void closePanel() => setState(() => _selectedMemberId = null);
+      return Scaffold(
+        backgroundColor: AppColors.cream,
+        body: SafeArea(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: DeskPage(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [header, const SizedBox(height: 16), body],
+                  ),
+                ),
+              ),
+              if (selected != null && salon != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 20, 28, 24),
+                  child: DeskPanel(
+                    width: 480,
+                    onClose: closePanel,
+                    // Room for the close button above the header card.
+                    padding: const EdgeInsets.fromLTRB(22, 58, 22, 28),
+                    child: TeamMemberDetailSheet(
+                      key: ValueKey('member_panel_${selected.id}'),
+                      member: selected,
+                      salon: salon,
+                      embedded: true,
+                      onEdit: () => _showEditMemberSheet(
+                        context,
+                        ref,
+                        selected,
+                        salon.id,
+                        salon.services,
+                      ),
+                      onDelete: () =>
+                          _confirmDelete(context, ref, selected, salon.id),
+                      onManageUnavailability: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => Scaffold(
+                            appBar: AppBar(title: Text(selected.name)),
+                            body: UnavailabilityTab(
+                              salonId: salon.id,
+                              member: selected,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.cream,
@@ -1537,8 +1615,17 @@ class _TeamServiceToggle extends StatefulWidget {
     required this.onAddMember,
     required this.onEditMember,
     required this.onDeleteMember,
+    this.wide = false,
+    this.selectedMemberId,
+    this.onSelectMember,
   });
   final List<TeamMemberModel> members;
+  /// Large-screen (web dashboard) layout.
+  final bool wide;
+  final String? selectedMemberId;
+  /// When set, tapping a card selects it (side panel) instead of opening
+  /// the detail dialog / sheet.
+  final void Function(TeamMemberModel)? onSelectMember;
   final SalonModel? salon;
   final bool isGerant;
   final bool showByService;
@@ -1603,6 +1690,10 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
   }
 
   void _openDetail(BuildContext context, TeamMemberModel m) {
+    if (widget.onSelectMember != null) {
+      widget.onSelectMember!(m);
+      return;
+    }
     showTeamMemberDetailSheet(
       context,
       member: m,
@@ -1662,18 +1753,24 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
           else
             LayoutBuilder(
               builder: (context, c) {
-                final cols = !tablet ? 1 : (c.maxWidth >= 860 ? 3 : 2);
+                final cols = widget.wide
+                    // Narrower when the 480 px fiche panel is open.
+                    ? (c.maxWidth >= 1300 ? 4 : (c.maxWidth >= 760 ? 3 : 2))
+                    : (!tablet ? 1 : (c.maxWidth >= 860 ? 3 : 2));
                 return _grid([
                   for (final m in widget.members)
-                    _MemberCard(
-                      member: m,
-                      isGerant: widget.isGerant,
-                      salonId: widget.salon?.id ?? '',
-                      onEdit: () => widget.onEditMember(m),
-                      onDelete: () => widget.onDeleteMember(m),
-                      onTap: widget.salon == null || widget.isGerant
-                          ? null
-                          : () => _openDetail(context, m),
+                    _selectedFrame(
+                      widget.wide && m.id == widget.selectedMemberId,
+                      _MemberCard(
+                        member: m,
+                        isGerant: widget.isGerant,
+                        salonId: widget.salon?.id ?? '',
+                        onEdit: () => widget.onEditMember(m),
+                        onDelete: () => widget.onDeleteMember(m),
+                        onTap: widget.salon == null || widget.isGerant
+                            ? null
+                            : () => _openDetail(context, m),
+                      ),
                     ),
                 ], cols);
               },
@@ -1687,9 +1784,25 @@ class _TeamServiceToggleState extends State<_TeamServiceToggle> {
             style: AppText.muted(13),
           ),
           const SizedBox(height: 14),
-          _grid(_buildServicePriorityList(l), tablet ? 2 : 1, gap: 12),
+          _grid(
+            _buildServicePriorityList(l),
+            widget.wide ? 3 : (tablet ? 2 : 1),
+            gap: widget.wide ? 16 : 12,
+          ),
         ],
       ],
+    );
+  }
+
+  /// Green outline on the member whose fiche is open (large screens).
+  Widget _selectedFrame(bool on, Widget card) {
+    if (!on) return card;
+    return Container(
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: AppColors.green, width: 2),
+      ),
+      child: card,
     );
   }
 

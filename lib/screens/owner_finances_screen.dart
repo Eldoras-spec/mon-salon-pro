@@ -10,6 +10,7 @@ import '../services/database_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 
@@ -163,6 +164,8 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
       onNext: _isCurrentMonth ? null : _nextMonth,
     );
 
+    final wide = isWideLayout(context);
+    Widget? deskBody;
     Widget body;
     if (salonId == null) {
       body = monthSelector;
@@ -182,57 +185,36 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
       final profit = revenue - totalCharges;
       String fmt(double v) => CurrencyHelper.format(v, currency);
 
-      final left = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          monthSelector,
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(
-              child: _AmountCard(
-                label: l?.tr('finances_revenue') ?? 'Revenus',
-                value: loadingRevenue ? '...' : fmt(revenue),
-                icon: Icons.trending_up_rounded,
-                bg: AppColors.greenSoft,
-                fg: AppColors.greenOk,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _AmountCard(
-                label: l?.tr('finances_charges') ?? 'Charges',
-                value: fmt(totalCharges),
-                icon: Icons.trending_down_rounded,
-                bg: AppColors.redBg,
-                fg: AppColors.redFg,
-              ),
-            ),
-          ]),
-          const SizedBox(height: 12),
-          _ProfitHero(
-            profit: loadingRevenue ? '...' : fmt(profit),
-            breakdown: loadingRevenue
-                ? null
-                : (l?.tr('finances_profit_breakdown') ??
-                        '{revenue} de revenus − {charges} de charges')
-                    .replaceAll('{revenue}', fmt(revenue))
-                    .replaceAll('{charges}', fmt(totalCharges)),
-            margin: (!loadingRevenue && revenue > 0)
-                ? (l?.tr('finances_net_margin') ?? 'Marge {pct} %')
-                    .replaceAll('{pct}',
-                        (profit / revenue * 100).toStringAsFixed(0))
-                : null,
-          ),
-          const SizedBox(height: 12),
-          _RevenueChargesChart(
-            data: ref.watch(_financeTrendProvider(key)).valueOrNull,
-          ),
-          const SizedBox(height: 20),
-          SectionLabel(l?.tr('finances_pnl_title') ?? 'Compte de résultat'),
-          const SizedBox(height: 8),
-          AppCard(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Column(children: [
+      final revenueCard = _AmountCard(
+        label: l?.tr('finances_revenue') ?? 'Revenus',
+        value: loadingRevenue ? '...' : fmt(revenue),
+        icon: Icons.trending_up_rounded,
+        bg: AppColors.greenSoft,
+        fg: AppColors.greenOk,
+      );
+      final chargesCard = _AmountCard(
+        label: l?.tr('finances_charges') ?? 'Charges',
+        value: fmt(totalCharges),
+        icon: Icons.trending_down_rounded,
+        bg: AppColors.redBg,
+        fg: AppColors.redFg,
+      );
+      final profitHero = _ProfitHero(
+        profit: loadingRevenue ? '...' : fmt(profit),
+        breakdown: loadingRevenue
+            ? null
+            : (l?.tr('finances_profit_breakdown') ??
+                    '{revenue} de revenus − {charges} de charges')
+                .replaceAll('{revenue}', fmt(revenue))
+                .replaceAll('{charges}', fmt(totalCharges)),
+        margin: (!loadingRevenue && revenue > 0)
+            ? (l?.tr('finances_net_margin') ?? 'Marge {pct} %')
+                .replaceAll('{pct}',
+                    (profit / revenue * 100).toStringAsFixed(0))
+            : null,
+      );
+      final trend = ref.watch(_financeTrendProvider(key)).valueOrNull;
+      final pnlRows = Column(children: [
               _PnlRow(
                 label: l?.tr('finances_pnl_revenue_appointments') ??
                     'Revenus des RDV terminés',
@@ -259,10 +241,121 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
                 color: profit < 0 ? AppColors.redFg : AppColors.greenDeep,
                 strong: true,
               ),
-            ]),
+            ]);
+
+      final left = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          monthSelector,
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(child: revenueCard),
+            const SizedBox(width: 10),
+            Expanded(child: chargesCard),
+          ]),
+          const SizedBox(height: 12),
+          profitHero,
+          const SizedBox(height: 12),
+          _RevenueChargesChart(data: trend),
+          const SizedBox(height: 20),
+          SectionLabel(l?.tr('finances_pnl_title') ?? 'Compte de résultat'),
+          const SizedBox(height: 8),
+          AppCard(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: pnlRows,
           ),
         ],
       );
+
+      if (wide) {
+        deskBody = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(child: revenueCard),
+                const SizedBox(width: 16),
+                Expanded(child: chargesCard),
+                const SizedBox(width: 16),
+                Expanded(flex: 2, child: profitHero),
+              ]),
+            ),
+            const SizedBox(height: 16),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                flex: 10,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  _RevenueChargesChart(data: trend, barHeight: 150),
+                  const SizedBox(height: 16),
+                  AppCard(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text(
+                        (l?.tr('finances_pnl_title') ?? 'Compte de résultat').toUpperCase(),
+                        style: AppText.label(),
+                      ),
+                      const SizedBox(height: 4),
+                      pnlRows,
+                    ]),
+                  ),
+                ]),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                flex: 12,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SectionLabel(
+                    l?.tr('finances_monthly_charges') ?? 'Charges du mois',
+                    count: charges.isEmpty ? null : charges.length,
+                  ),
+                  const SizedBox(height: 8),
+                  if (charges.isEmpty)
+                    _EmptyCharges(onAdd: () => _showAddChargeSheet(context, salonId))
+                  else
+                    DeskTable<ChargeModel>(
+                      shrinkWrap: true,
+                      columns: [
+                        DeskCol(l?.tr('promotions_field_type') ?? 'Type', flex: 4),
+                        DeskCol(l?.tr('finances_col_label') ?? 'Libellé', flex: 11),
+                        DeskCol(l?.tr('finances_category_label') ?? 'Catégorie', flex: 5),
+                        DeskCol(l?.tr('finances_amount_hint') ?? 'Montant', flex: 5, alignEnd: true),
+                      ],
+                      rows: charges,
+                      cells: (c) {
+                        final (icon, bg, fg) =
+                            _chargeTypeStyle[c.type] ?? _chargeTypeStyle['Autre']!;
+                        final fixed = c.category == 'Fixe';
+                        return [
+                          Tooltip(
+                            message: _chargeTypeLabel(l, c.type),
+                            child: IconTile(icon, bg: bg, fg: fg, size: 34, radius: 10),
+                          ),
+                          DeskCell2(c.label, _chargeTypeLabel(l, c.type)),
+                          Pill(
+                            _chargeCategoryLabel(l, c.category),
+                            bg: fixed ? AppColors.blueBg : AppColors.goldBg,
+                            fg: fixed ? AppColors.blueFg : AppColors.goldFg,
+                          ),
+                          Text(
+                            CurrencyHelper.format(c.amount, currency),
+                            maxLines: 1,
+                            style: AppText.body(13.5, w: FontWeight.w800, c: AppColors.redFg),
+                          ),
+                        ];
+                      },
+                      trailing: (c) => IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded,
+                            size: 19, color: AppColors.redFg),
+                        tooltip: l?.tr('common_delete') ?? 'Supprimer',
+                        onPressed: () => _confirmDeleteCharge(c, currency),
+                      ),
+                    ),
+                ]),
+              ),
+            ]),
+          ],
+        );
+      }
 
       final right = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -308,6 +401,43 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [left, const SizedBox(height: 22), right],
             );
+    }
+
+    if (wide) {
+      // ── Web dashboard (Claude Design « Finances ») ──
+      return Scaffold(
+        backgroundColor: AppColors.cream,
+        body: SafeArea(
+          child: DeskPage(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DeskHeader(
+                  l?.tr('finances_title') ?? 'Finances',
+                  actions: [
+                    _DeskMonthPill(
+                      label: '${months[_selectedMonth - 1]} $_selectedYear',
+                      onPrev: _prevMonth,
+                      onNext: _isCurrentMonth ? null : _nextMonth,
+                    ),
+                    PrimaryButton(
+                      l?.tr('finances_add_charge') ?? 'Ajouter une charge',
+                      icon: Icons.add_rounded,
+                      height: 44,
+                      expand: false,
+                      onTap: salonId == null
+                          ? null
+                          : () => _showAddChargeSheet(context, salonId),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                ?deskBody,
+              ],
+            ),
+          ),
+        ),
+      );
     }
 
     return Scaffold(
@@ -784,34 +914,73 @@ class _EmptyCharges extends StatelessWidget {
 
 // Stored type/category values are French keys ('Loyer', 'Fixe'…); show
 // them translated instead of raw.
+const _chargeTypeKeys = {
+  'Salaire': 'finances_charge_salary',
+  'Loyer': 'finances_charge_rent',
+  'Produits': 'finances_charge_products',
+  'Équipement': 'finances_charge_equipment',
+  'Factures': 'finances_charge_bills',
+  'Marketing': 'finances_charge_marketing',
+  'Autre': 'finances_charge_other',
+};
+const _chargeCategoryKeys = {
+  'Fixe': 'finances_category_fixed',
+  'Variable': 'finances_category_variable',
+};
+
+String _chargeTypeLabel(AppLocalizations? l, String type) =>
+    _chargeTypeKeys[type] != null ? (l?.tr(_chargeTypeKeys[type]!) ?? type) : type;
+
+String _chargeCategoryLabel(AppLocalizations? l, String category) =>
+    _chargeCategoryKeys[category] != null
+        ? (l?.tr(_chargeCategoryKeys[category]!) ?? category)
+        : category;
+
 String _chargeSubtitle(BuildContext context, ChargeModel c) {
   final l = AppLocalizations.of(context);
-  const typeKeys = {
-    'Salaire': 'finances_charge_salary',
-    'Loyer': 'finances_charge_rent',
-    'Produits': 'finances_charge_products',
-    'Équipement': 'finances_charge_equipment',
-    'Factures': 'finances_charge_bills',
-    'Marketing': 'finances_charge_marketing',
-    'Autre': 'finances_charge_other',
-  };
-  const catKeys = {
-    'Fixe': 'finances_category_fixed',
-    'Variable': 'finances_category_variable',
-  };
-  final type = typeKeys[c.type] != null
-      ? (l?.tr(typeKeys[c.type]!) ?? c.type)
-      : c.type;
-  final cat = catKeys[c.category] != null
-      ? (l?.tr(catKeys[c.category]!) ?? c.category)
-      : c.category;
-  return '$type · $cat';
+  return '${_chargeTypeLabel(l, c.type)} · ${_chargeCategoryLabel(l, c.category)}';
+}
+
+/// Web header month selector: ‹ Mois Année › in a white pill.
+class _DeskMonthPill extends StatelessWidget {
+  const _DeskMonthPill({required this.label, required this.onPrev, required this.onNext});
+  final String label;
+  final VoidCallback onPrev;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final canNext = onNext != null;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        RoundIconButton(icon: Icons.chevron_left_rounded, bg: AppColors.beige, size: 36, onTap: onPrev),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 130),
+          child: Text(label, textAlign: TextAlign.center, style: AppText.body(14, w: FontWeight.w700)),
+        ),
+        RoundIconButton(
+          icon: Icons.chevron_right_rounded,
+          bg: canNext ? AppColors.beige : AppColors.cream,
+          fg: canNext ? AppColors.greenDeep : AppColors.textDisabled,
+          size: 36,
+          onTap: onNext,
+        ),
+      ]),
+    );
+  }
 }
 
 /// "Revenus vs charges": paired bars for the last 6 months, the selected
 /// month (last pair) highlighted.
 class _RevenueChargesChart extends StatelessWidget {
-  const _RevenueChargesChart({required this.data});
+  const _RevenueChargesChart({required this.data, this.barHeight = 92});
+  final double barHeight;
   final List<(int year, int month, double revenue, double charges)>? data;
 
   @override
@@ -822,7 +991,7 @@ class _RevenueChargesChart extends StatelessWidget {
     final maxV = rows == null
         ? 0.0
         : rows.fold<double>(0, (m, r) => [m, r.$3, r.$4].reduce((a, b) => a > b ? a : b));
-    const barH = 92.0;
+    final barH = barHeight;
 
     Widget legend(Color c, String t) => Row(mainAxisSize: MainAxisSize.min, children: [
           Container(width: 8, height: 8, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),

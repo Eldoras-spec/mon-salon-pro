@@ -13,6 +13,7 @@ import 'package:intl/intl.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/ui.dart';
 import '../widgets/ds/responsive.dart';
 import '../models/salon_model.dart';
@@ -136,22 +137,8 @@ class _SalonBodyState extends State<_SalonBody> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final tablet = isTablet(context);
-    return SafeArea(
-      bottom: false,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(AppSpace.screen, tablet ? 24 : 16, AppSpace.screen, 32),
-        child: MaxWidth(
-          width: tablet ? 1100 : 760,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(l?.tr('salon_title') ?? 'Mon Salon', style: AppText.title(28)),
-              const SizedBox(height: 16),
-              _buildCover(context),
-              const SizedBox(height: 16),
-              _IdentityCard(salon: salon),
-              const SizedBox(height: 16),
-              ResponsiveGrid(
+    final wide = isWideLayout(context);
+    final grid = ResponsiveGrid(
                 tabletColumns: 2,
                 children: [
                   // ── Identité & contact ─────────────────────────────────────
@@ -187,7 +174,45 @@ class _SalonBodyState extends State<_SalonBody> {
                   // sections here were a non-synced duplicate, removed to avoid
                   // confusion.
                 ],
-              ),
+              );
+
+    if (wide) {
+      // ── Web dashboard (Claude Design « Salon ») ──
+      return SafeArea(
+        bottom: false,
+        child: DeskPage(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DeskHeader(l?.tr('salon_title') ?? 'Mon Salon'),
+              const SizedBox(height: 12),
+              _buildCover(context),
+              const SizedBox(height: 16),
+              _IdentityCard(salon: salon, wide: true),
+              const SizedBox(height: 16),
+              grid,
+            ],
+          ),
+        ),
+      );
+    }
+
+    return SafeArea(
+      bottom: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(AppSpace.screen, tablet ? 24 : 16, AppSpace.screen, 32),
+        child: MaxWidth(
+          width: tablet ? 1100 : 760,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(l?.tr('salon_title') ?? 'Mon Salon', style: AppText.title(28)),
+              const SizedBox(height: 16),
+              _buildCover(context),
+              const SizedBox(height: 16),
+              _IdentityCard(salon: salon),
+              const SizedBox(height: 16),
+              grid,
             ],
           ),
         ),
@@ -202,7 +227,9 @@ class _SalonBodyState extends State<_SalonBody> {
       duration: const Duration(milliseconds: 200),
       alignment: Alignment.topCenter,
       child: SizedBox(
-        height: _coverOpen ? (isTablet(context) ? 220 : 170) : 56,
+        height: _coverOpen
+            ? (isWideLayout(context) ? 260 : (isTablet(context) ? 220 : 170))
+            : 56,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(22),
           child: Stack(
@@ -372,8 +399,11 @@ class _SalonBodyState extends State<_SalonBody> {
 // ── Identity card (logo + name + stats) ─────────────────────────────────────
 
 class _IdentityCard extends StatelessWidget {
-  const _IdentityCard({required this.salon});
+  const _IdentityCard({required this.salon, this.wide = false});
   final SalonModel salon;
+
+  /// Web dashboard: one line (logo · name/city · pills on the end side).
+  final bool wide;
 
   @override
   Widget build(BuildContext context) {
@@ -385,20 +415,63 @@ class _IdentityCard extends StatelessWidget {
       serif: true,
     );
     final subtitle = [salon.city, salon.category].where((s) => s.trim().isNotEmpty).join(' · ');
+    final logo = salon.logoUrl != null
+        ? ClipOval(
+            child: Image.network(
+              salon.logoUrl!,
+              width: 60,
+              height: 60,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => fallback,
+            ),
+          )
+        : fallback;
+    final ratingPill = Pill(
+      (l?.tr('salon_rating_pill') ?? '{rating} · {count} avis')
+          .replaceAll('{rating}', salon.rating.toStringAsFixed(1))
+          .replaceAll('{count}', '${salon.reviewCount}'),
+      icon: Icons.star_rounded,
+      bg: AppColors.goldBg,
+      fg: const Color(0xFF6B4E12),
+      height: wide ? 30 : 24,
+    );
+    final servicesPill = Pill(
+      (l?.tr('salon_packs_services_count') ?? '{count} services')
+          .replaceAll('{count}', '${salon.services.length}'),
+      icon: Icons.content_cut_rounded,
+      height: wide ? 30 : 24,
+    );
+    if (wide) {
+      return AppCard(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        child: Row(
+          children: [
+            logo,
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(salon.name, style: AppText.title(22), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(subtitle, style: AppText.muted(13.5)),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            ratingPill,
+            const SizedBox(width: 8),
+            servicesPill,
+          ],
+        ),
+      );
+    }
     return AppCard(
       child: Row(
         children: [
-          salon.logoUrl != null
-              ? ClipOval(
-                  child: Image.network(
-                    salon.logoUrl!,
-                    width: 60,
-                    height: 60,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => fallback,
-                  ),
-                )
-              : fallback,
+          logo,
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -413,21 +486,7 @@ class _IdentityCard extends StatelessWidget {
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
-                  children: [
-                    Pill(
-                      (l?.tr('salon_rating_pill') ?? '{rating} · {count} avis')
-                          .replaceAll('{rating}', salon.rating.toStringAsFixed(1))
-                          .replaceAll('{count}', '${salon.reviewCount}'),
-                      icon: Icons.star_rounded,
-                      bg: AppColors.goldBg,
-                      fg: const Color(0xFF6B4E12),
-                    ),
-                    Pill(
-                      (l?.tr('salon_packs_services_count') ?? '{count} services')
-                          .replaceAll('{count}', '${salon.services.length}'),
-                      icon: Icons.content_cut_rounded,
-                    ),
-                  ],
+                  children: [ratingPill, servicesPill],
                 ),
               ],
             ),
@@ -1461,6 +1520,7 @@ class _GallerySectionState extends State<_GallerySection> {
   late List<String> _images;
   bool _uploading = false;
   double _uploadProgress = 0;
+  int? _hover; // hovered tile (web dashboard)
   int get _maxStorageBytes => widget.salon.isPremium
       ?  5 * 1024 * 1024 * 1024   //  5 GB premium (images + videos)
       :  3 * 1024 * 1024 * 1024;  //  3 GB standard (images only)
@@ -1679,7 +1739,9 @@ class _GallerySectionState extends State<_GallerySection> {
   Widget _tile(int i) {
     final l = AppLocalizations.of(context);
     final isVid = _isVideo(_images[i]);
-    return Stack(
+    // Web dashboard: delete button shown on hover only.
+    final wide = isWideLayout(context);
+    final stack = Stack(
       fit: StackFit.expand,
       children: [
         ClipRRect(
@@ -1711,24 +1773,33 @@ class _GallerySectionState extends State<_GallerySection> {
                   style: AppText.body(9, w: FontWeight.w800, c: Colors.white)),
             ),
           ),
-        Positioned(
-          top: 2,
-          right: 2,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _uploading ? null : () => _deleteImage(i),
-            child: Padding(
-              padding: const EdgeInsets.all(3),
-              child: Container(
-                width: 26,
-                height: 26,
-                decoration: const BoxDecoration(color: Color(0x991F241C), shape: BoxShape.circle),
-                child: const Icon(Icons.delete_outline, size: 14, color: Colors.white),
+        if (!wide || _hover == i)
+          Positioned(
+            top: 2,
+            right: 2,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _uploading ? null : () => _deleteImage(i),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: const BoxDecoration(color: Color(0x991F241C), shape: BoxShape.circle),
+                  child: const Icon(Icons.delete_outline, size: 14, color: Colors.white),
+                ),
               ),
             ),
           ),
-        ),
       ],
+    );
+    if (!wide) return stack;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hover = i),
+      onExit: (_) => setState(() {
+        if (_hover == i) _hover = null;
+      }),
+      child: stack,
     );
   }
 
@@ -1780,7 +1851,7 @@ class _GallerySectionState extends State<_GallerySection> {
             )
           else
             GridView.count(
-              crossAxisCount: isTablet(context) ? 4 : 3,
+              crossAxisCount: isWideLayout(context) ? 6 : (isTablet(context) ? 4 : 3),
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               mainAxisSpacing: 6,

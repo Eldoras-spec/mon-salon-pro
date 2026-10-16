@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:intl/intl.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/country_phone_field.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import '../widgets/whatsapp_otp_dialog.dart';
@@ -247,23 +249,17 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
           }
           final isOwner = user.userType == UserType.owner;
           final staff = _isStaffSession(ref);
-          return SafeArea(
-            bottom: false,
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                AppSpace.screen,
-                tablet ? 24 : 16,
-                AppSpace.screen,
-                40,
-              ),
-              child: MaxWidth(
-                child: Column(
+          final wide = isWideLayout(context);
+          final content = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      l?.tr('profile_title') ?? 'Profil',
-                      style: AppText.title(28),
-                    ),
+                    if (wide)
+                      DeskHeader(l?.tr('profile_title') ?? 'Profil')
+                    else
+                      Text(
+                        l?.tr('profile_title') ?? 'Profil',
+                        style: AppText.title(28),
+                      ),
                     const SizedBox(height: 18),
 
                     // ── Avatar + identity ──────────────────────────────────
@@ -342,8 +338,24 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
                       ),
                     ),
                   ],
-                ),
+                );
+          // Web dashboard (≥ 1100 px): 720 px text column + DeskHeader.
+          if (wide) {
+            return SafeArea(
+              bottom: false,
+              child: DeskPage(maxWidth: 720, child: content),
+            );
+          }
+          return SafeArea(
+            bottom: false,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                AppSpace.screen,
+                tablet ? 24 : 16,
+                AppSpace.screen,
+                40,
               ),
+              child: MaxWidth(child: content),
             ),
           );
         },
@@ -364,6 +376,28 @@ class _SettingsScreen extends ConsumerWidget {
     // Live user so the PIN label (définir / changer) follows changes.
     final live = ref.watch(userStreamProvider).valueOrNull ?? user;
     final tablet = isTablet(context);
+    // Web dashboard (≥ 1100 px): 720 px column + DeskHeader with back arrow.
+    if (isWideLayout(context)) {
+      return Scaffold(
+        backgroundColor: AppColors.cream,
+        body: SafeArea(
+          child: DeskPage(
+            maxWidth: 720,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DeskHeader(
+                  l?.tr('profile_settings') ?? 'Paramètres',
+                  onBack: () => Navigator.maybePop(context),
+                ),
+                const SizedBox(height: 16),
+                _SettingsGroups(user: live),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
@@ -1125,7 +1159,8 @@ class _SettingsGroupsState extends ConsumerState<_SettingsGroups> {
       // ── Notifications (inline toggle) ──────────────────────────────
       // Not for code-logged employees: the toggle writes users/{uid},
       // which doesn't exist for them (the write always failed).
-      if (!codeSession)
+      // Hidden on the web: no web push there.
+      if (!codeSession && !kIsWeb)
         ListRow(
           leading: const IconTile(
             Icons.notifications_none_rounded,

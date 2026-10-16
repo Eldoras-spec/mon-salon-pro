@@ -6,6 +6,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../models/conversation_model.dart';
 import '../providers/messaging_providers.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'chat_screen.dart';
@@ -55,6 +56,135 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
           currentUserId: widget.currentUserId,
           isClient: widget.isClient,
           otherPartyName: _otherName(conv),
+        ),
+      ),
+    );
+  }
+
+  /// Web dashboard (window >= 1100): header, then one white card holding
+  /// the 360 px conversation list and the open chat.
+  Widget _buildWide(
+    AsyncValue<List<ConversationModel>> convosAsync,
+    List<ConversationModel> convs,
+    bool canPop,
+    AppLocalizations? l,
+  ) {
+    ConversationModel? selected;
+    for (final c in convs) {
+      if (c.id == _selectedId) {
+        selected = c;
+        break;
+      }
+    }
+
+    final Widget list = convosAsync.when(
+      loading: () => const Center(
+        child: CircularProgressIndicator(color: AppColors.green),
+      ),
+      error: (e, _) => Center(
+        child: EmptyState(
+          icon: Icons.error_outline_rounded,
+          boxed: false,
+          title: l?.tr('common_error_retry') ??
+              'Une erreur est survenue. Réessayez.',
+        ),
+      ),
+      data: (items) {
+        if (items.isEmpty) {
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            child: EmptyState(
+              icon: Icons.chat_bubble_outline_rounded,
+              boxed: false,
+              title:
+                  l?.tr('conversations_empty_title') ?? 'Aucune conversation',
+              text: widget.isClient
+                  ? (l?.tr('conversations_empty_client') ??
+                      'Contactez un salon depuis son profil.')
+                  : (l?.tr('conversations_empty_owner') ??
+                      'Les clients peuvent vous envoyer des messages depuis votre profil.'),
+            ),
+          );
+        }
+        return ListView.separated(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          itemCount: items.length,
+          separatorBuilder: (_, _) =>
+              const Divider(height: 1, thickness: 1, color: AppColors.divider),
+          itemBuilder: (_, i) => _ConversationTile(
+            key: ValueKey(items[i].id),
+            conv: items[i],
+            isClient: widget.isClient,
+            selected: items[i].id == _selectedId,
+            accent: true,
+            onTap: () => _open(items[i], true),
+          ),
+        );
+      },
+    );
+
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: DeskPage(
+        scroll: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DeskHeader(
+              l?.tr('conversations_title') ?? 'Messages',
+              onBack: canPop ? () => Navigator.pop(context) : null,
+            ),
+            const SizedBox(height: 16),
+            Expanded(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(AppRadius.card),
+                  boxShadow: AppShadows.card,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      width: 360,
+                      decoration: const BoxDecoration(
+                        border: BorderDirectional(
+                            end: BorderSide(color: AppColors.divider)),
+                      ),
+                      child: list,
+                    ),
+                    Expanded(
+                      child: selected == null
+                          ? ColoredBox(
+                              color: AppColors.cream,
+                              child: Center(
+                                child: EmptyState(
+                                  icon: Icons.forum_outlined,
+                                  boxed: false,
+                                  title: l?.tr('conversations_select_title') ??
+                                      'Sélectionnez une conversation',
+                                  text: convs.isEmpty
+                                      ? null
+                                      : (l?.tr('conversations_select_text') ??
+                                          'Choisissez une discussion dans la liste pour l\'afficher ici.'),
+                                ),
+                              ),
+                            )
+                          : ChatScreen(
+                              key: ValueKey(selected.id),
+                              conversationId: selected.id,
+                              currentUserId: widget.currentUserId,
+                              isClient: widget.isClient,
+                              otherPartyName: _otherName(selected),
+                              showBack: false,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -124,6 +254,10 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen> {
         );
       },
     );
+
+    if (isWideLayout(context)) {
+      return _buildWide(convosAsync, convs, canPop, l);
+    }
 
     final master = ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -207,11 +341,15 @@ class _ConversationTile extends StatelessWidget {
     required this.isClient,
     required this.selected,
     required this.onTap,
+    this.accent = false,
   });
   final ConversationModel conv;
   final bool isClient;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Web dashboard: beige hover + green start border on the selected row.
+  final bool accent;
 
   @override
   Widget build(BuildContext context) {
@@ -233,7 +371,17 @@ class _ConversationTile extends StatelessWidget {
       color: selected ? AppColors.greenSoft : Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
+        hoverColor: accent ? AppColors.beige : null,
+        child: Container(
+          decoration: accent
+              ? BoxDecoration(
+                  border: BorderDirectional(
+                    start: BorderSide(
+                        color: selected ? AppColors.green : Colors.transparent,
+                        width: 3),
+                  ),
+                )
+              : null,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Row(
             children: [

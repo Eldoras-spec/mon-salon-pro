@@ -13,6 +13,7 @@ import '../services/app_localizations.dart';
 import '../services/database_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 
@@ -239,6 +240,8 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
     final l = AppLocalizations.of(context);
     final canPop = Navigator.of(context).canPop();
 
+    if (isWideLayout(context)) return _buildWide(l, canPop);
+
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
@@ -284,12 +287,65 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
     );
   }
 
+  /// Large-screen (web dashboard) layout: same tabs and content, 1280 px
+  /// page, promotions and pending reviews rendered as tables.
+  Widget _buildWide(AppLocalizations? l, bool canPop) {
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: DeskPage(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DeskHeader(
+                l?.tr('promotions_title') ?? 'Offres & Promotions',
+                onBack: canPop ? () => Navigator.pop(context) : null,
+                actions: [
+                  Tooltip(
+                    message: l?.tr('promotions_new_title') ?? 'Nouvelle promotion',
+                    child: RoundIconButton(
+                      icon: Icons.add_rounded,
+                      bg: AppColors.green,
+                      fg: Colors.white,
+                      onTap: () => _openAdd(),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Segmented(
+                    items: [
+                      l?.tr('promotions_tab_promos') ?? 'Promotions',
+                      l?.tr('promotions_tab_loyalty') ?? 'Fidélité & IA',
+                      l?.tr('promotions_tab_reviews') ?? 'Avis Google',
+                    ],
+                    selected: _tab,
+                    onSelect: (i) => setState(() => _tab = i),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              if (_tab == 0) _buildPromosTab(l),
+              if (_tab == 1) _buildLoyaltyTab(),
+              if (_tab == 2) _buildReviewsTab(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   // ── Tab 0 : Promotions ───────────────────────────────────────────────────
 
   Widget _buildPromosTab(AppLocalizations? l) {
     final salonAsync = ref.watch(ownerSalonProvider);
     final promosAsync = ref.watch(ownerPromotionsProvider);
     final tablet = isTablet(context);
+    final wide = isWideLayout(context);
 
     return promosAsync.when(
       loading: () => const Padding(
@@ -343,31 +399,42 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
           ),
         ];
 
+        final statsRow = IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: StatTile(
+                  value: '$activeCount',
+                  label: l?.tr('promotions_active') ?? 'Actives',
+                  valueColor: AppColors.greenOk,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: StatTile(
+                  value: '${promos.length}',
+                  label: l?.tr('promotions_total') ?? 'Total',
+                ),
+              ),
+            ],
+          ),
+        );
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // Stats row
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: StatTile(
-                      value: '$activeCount',
-                      label: l?.tr('promotions_active') ?? 'Actives',
-                      valueColor: AppColors.greenOk,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: StatTile(
-                      value: '${promos.length}',
-                      label: l?.tr('promotions_total') ?? 'Total',
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            if (wide)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: statsRow,
+                ),
+              )
+            else
+              statsRow,
             const SizedBox(height: 16),
 
             // Types (tappable shortcuts)
@@ -468,6 +535,7 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
                   onPromoToggle: (id, val) =>
                       _db.togglePromotionActive(id, val),
                   onPromoDelete: (id) => _confirmDelete(context, id),
+                  wide: wide,
                 ),
                 const SizedBox(height: 10),
               ],
@@ -487,6 +555,7 @@ class _OwnerPromotionsScreenState extends ConsumerState<OwnerPromotionsScreen> {
                   onPromoToggle: (id, val) =>
                       _db.togglePromotionActive(id, val),
                   onPromoDelete: (id) => _confirmDelete(context, id),
+                  wide: wide,
                 ),
             ],
           ],
@@ -1232,8 +1301,11 @@ class _PromoGroupSection extends StatelessWidget {
     required this.slug,
     required this.onPromoToggle,
     required this.onPromoDelete,
+    this.wide = false,
   });
 
+  /// Large-screen layout: promotions as a table instead of cards.
+  final bool wide;
   final IconData icon;
   final Color iconBg;
   final Color iconColor;
@@ -1281,7 +1353,15 @@ class _PromoGroupSection extends StatelessWidget {
             ),
           ),
         ),
-        if (expanded) ...[
+        if (expanded && wide) ...[
+          const SizedBox(height: 10),
+          _PromoTable(
+            promos: promos,
+            slug: slug,
+            onPromoToggle: onPromoToggle,
+            onPromoDelete: onPromoDelete,
+          ),
+        ] else if (expanded) ...[
           const SizedBox(height: 10),
           ResponsiveGrid(
             gap: 10,
@@ -1297,6 +1377,233 @@ class _PromoGroupSection extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Large-screen table of one promotion group (same data and actions as
+/// [_PromoTile]).
+class _PromoTable extends StatelessWidget {
+  const _PromoTable({
+    required this.promos,
+    required this.slug,
+    required this.onPromoToggle,
+    required this.onPromoDelete,
+  });
+  final List<PromotionModel> promos;
+  final String? slug;
+  final void Function(String id, bool value) onPromoToggle;
+  final void Function(String id) onPromoDelete;
+
+  String _typeLabel(AppLocalizations? l, String type) {
+    switch (type) {
+      case 'conditional':
+      case 'special':
+        return l?.tr('promotions_type_selector_conditional') ??
+            'Conditionnelle';
+      case 'code':
+        return l?.tr('promotions_type_selector_code') ?? 'Code promo';
+      default:
+        return l?.tr('promotions_type_selector_percent') ?? 'Réduction %';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final muted = AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted);
+    // Share + delete only for manual promos (AI promos are managed by the
+    // Smart Discounts rules).
+    final hasActions = promos.any((p) => !p.isAiGenerated);
+    return DeskTable<PromotionModel>(
+      shrinkWrap: true,
+      rows: promos,
+      columns: [
+        DeskCol(l?.tr('promotions_col_active') ?? 'Actif', flex: 8),
+        DeskCol(l?.tr('promotions_col_title') ?? 'Titre', flex: 26),
+        DeskCol(l?.tr('promotions_field_type') ?? 'Type', flex: 13),
+        DeskCol(l?.tr('promotions_col_discount') ?? 'Réduction', flex: 10),
+        DeskCol(l?.tr('promotions_col_code') ?? 'Code', flex: 12),
+        DeskCol(l?.tr('promotions_col_expiry') ?? 'Expiration', flex: 11),
+        DeskCol(l?.tr('promotions_col_uses') ?? 'Utilisations', flex: 10),
+      ],
+      trailing: hasActions
+          ? (p) => p.isAiGenerated
+                ? const SizedBox.shrink()
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: l?.tr('promotions_share') ?? 'Partager',
+                        icon: const Icon(
+                          Icons.ios_share_rounded,
+                          size: 19,
+                          color: AppColors.greenDeep,
+                        ),
+                        onPressed: () => _sharePromo(p, slug, l),
+                      ),
+                      IconButton(
+                        tooltip: l?.tr('common_delete') ?? 'Supprimer',
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 19,
+                          color: AppColors.redFg,
+                        ),
+                        onPressed: () => onPromoDelete(p.id),
+                      ),
+                    ],
+                  )
+          : null,
+      cells: (p) {
+        final isExpired = p.isExpired;
+        final tone = _promoTone(p.type);
+        final pct = p.discountPercent;
+        final hasDiscount = pct != null && pct > 0;
+        final forClient =
+            p.targetedClientId != null && p.targetedClientName != null
+            ? (l?.tr('promotions_for_client') ?? 'Pour {name}').replaceAll(
+                '{name}',
+                p.targetedClientName!,
+              )
+            : null;
+        return [
+          // Expired promos can't be re-activated (same as the card).
+          if (isExpired)
+            const SizedBox.shrink()
+          else
+            AppToggle(
+              value: p.isActive,
+              onChanged: (v) => onPromoToggle(p.id, v),
+            ),
+          Row(
+            children: [
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      p.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(
+                        13.5,
+                        w: FontWeight.w700,
+                        c: isExpired ? AppColors.textMuted : AppColors.greenDeep,
+                      ),
+                    ),
+                    if (forClient != null)
+                      Text(
+                        forClient,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body(
+                          12,
+                          w: FontWeight.w600,
+                          c: AppColors.green,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (p.isAiGenerated) ...[
+                const SizedBox(width: 6),
+                Pill(
+                  l?.tr('promotions_badge_ai') ?? '⚡',
+                  bg: AppColors.greenDark,
+                  fg: AppColors.greenMint,
+                  height: 22,
+                ),
+              ],
+            ],
+          ),
+          Row(
+            children: [
+              IconTile(
+                tone.icon,
+                bg: isExpired ? AppColors.beige : tone.bg,
+                fg: isExpired ? AppColors.textDisabled : tone.fg,
+                size: 28,
+                radius: 9,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  _typeLabel(l, p.type),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.body(13, w: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+          hasDiscount
+              ? Pill(
+                  '-${pct.toStringAsFixed(0)}%',
+                  bg: isExpired ? AppColors.beige : AppColors.greenSoft,
+                  fg: isExpired ? AppColors.textMuted : AppColors.greenOk,
+                )
+              : Text('—', style: muted),
+          p.promoCode != null && p.promoCode!.isNotEmpty
+              ? Container(
+                  height: 24,
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.cream,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Text(
+                    p.promoCode!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.body(
+                      11.5,
+                      w: FontWeight.w800,
+                    ).copyWith(letterSpacing: 1.2),
+                  ),
+                )
+              : Text('—', style: muted),
+          // Rule-based AI promos have no per-instance expiry.
+          if (isExpired)
+            Pill(
+              l?.tr('promotions_badge_expired') ?? 'Expirée',
+              bg: AppColors.beige,
+              fg: AppColors.textMuted,
+            )
+          else if (p.expiresAt != null && !p.isAiRuleBased)
+            Text(
+              '${p.expiresAt!.day}/${p.expiresAt!.month}/${p.expiresAt!.year}',
+              style: AppText.body(13, w: FontWeight.w600),
+            )
+          else
+            Text('—', style: muted),
+          // Redemption counter: only meaningful for rule-based AI promos.
+          if (p.isAiRuleBased)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.people_outline_rounded,
+                  size: 15,
+                  color: AppColors.green,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '${p.redemptionCount}',
+                  style: AppText.body(
+                    13,
+                    w: FontWeight.w700,
+                    c: AppColors.green,
+                  ),
+                ),
+              ],
+            )
+          else
+            const SizedBox.shrink(),
+        ];
+      },
     );
   }
 }
@@ -2016,6 +2323,113 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
     }
   }
 
+  /// Large-screen table of the pending review rewards (same actions as
+  /// [_ReviewRewardTile]).
+  Widget _reviewsTable(
+    AppLocalizations? l,
+    List<ReviewRewardModel> rewards,
+    String mapsUrl,
+  ) {
+    return DeskTable<ReviewRewardModel>(
+      shrinkWrap: true,
+      rows: rewards,
+      columns: [
+        DeskCol(l?.tr('promotions_col_date') ?? 'Date', flex: 10),
+        DeskCol(l?.tr('appt_col_client') ?? 'Client', flex: 20),
+        DeskCol(
+          l?.tr('promotions_col_reward') ?? 'Réduction à offrir',
+          flex: 14,
+        ),
+        const DeskCol('', flex: 16),
+        const DeskCol('', flex: 20, alignEnd: true),
+      ],
+      cells: (r) => [
+        Text(
+          '${r.createdAt.day}/${r.createdAt.month}/${r.createdAt.year}',
+          style: AppText.body(13, w: FontWeight.w600),
+        ),
+        Row(
+          children: [
+            Avatar(r.clientName, size: 34),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                r.clientName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppText.body(13.5, w: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+        Pill(
+          '-${r.discountPercent}%',
+          bg: AppColors.greenSoft,
+          fg: AppColors.greenOk,
+        ),
+        if (mapsUrl.isNotEmpty)
+          InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () async {
+              final url = Uri.parse(mapsUrl);
+              if (await canLaunchUrl(url)) {
+                await launchUrl(url, mode: LaunchMode.externalApplication);
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.open_in_new_rounded,
+                    size: 15,
+                    color: AppColors.green,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      l?.tr('promotions_review_view_google') ??
+                          'Voir les avis Google',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(
+                        13,
+                        w: FontWeight.w700,
+                        c: AppColors.green,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          const SizedBox.shrink(),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.end,
+          children: [
+            DangerButton(
+              l?.tr('promotions_review_reject') ?? 'Refuser',
+              height: 36,
+              expand: false,
+              onTap: () => _rejectReward(r),
+            ),
+            PrimaryButton(
+              l?.tr('promotions_review_validate') ?? 'Valider',
+              icon: Icons.check_rounded,
+              height: 36,
+              expand: false,
+              onTap: () => _validateReward(r),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -2167,6 +2581,9 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
                     count: rewards.length,
                   ),
                   const SizedBox(height: 6),
+                  if (isWideLayout(context))
+                    _reviewsTable(l, rewards, mapsUrl)
+                  else
                   ResponsiveGrid(
                     gap: 10,
                     children: [

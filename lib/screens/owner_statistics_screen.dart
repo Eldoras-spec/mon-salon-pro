@@ -8,6 +8,7 @@ import '../models/appointment_model.dart';
 import '../models/order_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/ui.dart';
 import '../widgets/ds/responsive.dart';
 import '../utils/currency_helper.dart';
@@ -29,7 +30,26 @@ class OwnerStatisticsScreen extends ConsumerWidget {
     final range = resolveStatisticsRange(period, salon?.timezone);
     final canPop = Navigator.of(context).canPop();
 
-    final header = Column(
+    final header = isWideLayout(context)
+        // Web dashboard: DeskHeader with the period as subtitle, chips
+        // right under it (wrapping, no horizontal scroll).
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DeskHeader(
+                l?.tr('statistics_title') ?? 'Statistiques',
+                subtitle: _rangeLabel(context, period, range),
+                onBack: canPop ? () => Navigator.pop(context) : null,
+              ),
+              const SizedBox(height: 8),
+              _StatisticsPeriodChips(
+                selected: period,
+                onSelect: (p) => ref.read(statisticsPeriodProvider.notifier).state = p,
+              ),
+              const SizedBox(height: 8),
+            ],
+          )
+        : Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ScreenTitle(
@@ -107,13 +127,17 @@ class _Frame extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [header, child],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [header, child],
+    );
+    if (isWideLayout(context)) return DeskPage(child: content);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      child: content,
+    );
+  }
 }
 
 /// One line of the revenue breakdown (service or team member).
@@ -167,9 +191,31 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
 
   /// Full list (max 20 rows, as before) in a bottom sheet on phone, a
   /// centered dialog on tablet.
+  /// Web dashboard: the dialog shows a [DeskTable] ([columns] + one cell
+  /// list per line in [cells]) instead of the list rows.
   void _showListSheet(BuildContext context,
-      {required String title, required List<Widget> rows}) {
+      {required String title,
+      required List<Widget> rows,
+      List<DeskCol>? columns,
+      List<List<Widget>>? cells}) {
     final shown = rows.take(20).toList();
+    if (columns != null && cells != null && isWideLayout(context)) {
+      showAdaptiveSheet<void>(
+        context,
+        title: title,
+        builder: (_) => Padding(
+          // Room for the table card shadow.
+          padding: const EdgeInsets.all(4),
+          child: DeskTable<List<Widget>>(
+            shrinkWrap: true,
+            columns: columns,
+            rows: cells.take(20).toList(),
+            cells: (r) => r,
+          ),
+        ),
+      );
+      return;
+    }
     showAdaptiveSheet<void>(
       context,
       title: title,
@@ -407,6 +453,70 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
       ],
     );
 
+    // ── « Voir tout » tables (web dashboard dialogs) ──
+    Widget tCell(String s, {bool strong = false}) => Text(s,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppText.body(13.5,
+            w: strong ? FontWeight.w800 : FontWeight.w600));
+    final caLabel = l?.tr('clients_stat_revenue') ?? 'CA';
+    final clientCols = [
+      DeskCol(l?.tr('statistics_col_rank') ?? 'Rang', flex: 2),
+      DeskCol(l?.tr('agenda_client') ?? 'Client', flex: 10),
+      DeskCol(l?.tr('clients_visits_count_short') ?? 'Visites', flex: 3, alignEnd: true),
+      DeskCol(caLabel, flex: 4, alignEnd: true),
+    ];
+    List<Widget> clientCells(int rank, String cid, int visits, double revenue) {
+      final name = clientNames[cid] ?? '—';
+      return [
+        tCell('$rank', strong: true),
+        Row(children: [
+          Avatar(name, size: 32),
+          const SizedBox(width: 10),
+          Expanded(child: tCell(name, strong: true)),
+        ]),
+        tCell('$visits'),
+        tCell(_money(revenue), strong: true),
+      ];
+    }
+
+    final splitCols = [
+      DeskCol(l?.tr('salon_info_name') ?? 'Nom', flex: 10),
+      DeskCol(l?.tr('nav_appointments') ?? 'RDV', flex: 3, alignEnd: true),
+      const DeskCol('%', flex: 3, alignEnd: true),
+      DeskCol(caLabel, flex: 4, alignEnd: true),
+    ];
+    List<Widget> splitCells(int i, _SplitEntry e) => [
+          Row(children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(color: _splitColor(i), shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: tCell(e.name, strong: true)),
+          ]),
+          tCell('${e.count}'),
+          tCell('${totalRevenue > 0 ? (e.revenue / totalRevenue * 100).round() : 0}%'),
+          tCell(_money(e.revenue), strong: true),
+        ];
+
+    final productCols = [
+      DeskCol(l?.tr('inventory_category_product') ?? 'Produit', flex: 10),
+      DeskCol(l?.tr('inventory_quantity') ?? 'Quantité', flex: 4, alignEnd: true),
+      DeskCol(caLabel, flex: 4, alignEnd: true),
+    ];
+    List<Widget> productCells(MapEntry<String, int> e) => [
+          Row(children: [
+            const IconTile(Icons.inventory_2_outlined,
+                bg: AppColors.goldBg, fg: AppColors.goldFg, size: 32),
+            const SizedBox(width: 10),
+            Expanded(child: tCell(e.key, strong: true)),
+          ]),
+          tCell('${e.value}'),
+          tCell(_money(productRevenue[e.key] ?? 0), strong: true),
+        ];
+
     // ── Cards ──
     final activityCard = AppCard(
       padding: const EdgeInsets.all(18),
@@ -454,6 +564,10 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
                             total: totalRevenue,
                             currency: widget.currency,
                           ),
+                      ],
+                      columns: splitCols,
+                      cells: [
+                        for (final (i, e) in splitList.indexed) splitCells(i, e),
                       ],
                     ),
                   )
@@ -519,6 +633,12 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
                           clientRow(i + 1, e.key, clientVisits[e.key] ?? 0,
                               e.value),
                       ],
+                      columns: clientCols,
+                      cells: [
+                        for (final (i, e) in topClients.indexed)
+                          clientCells(i + 1, e.key, clientVisits[e.key] ?? 0,
+                              e.value),
+                      ],
                     ),
                   )
                 : null,
@@ -564,6 +684,12 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
                               rows: [
                                 for (final (i, e) in recurringClients.indexed)
                                   clientRow(i + 1, e.key, e.value,
+                                      clientRevenue[e.key] ?? 0),
+                              ],
+                              columns: clientCols,
+                              cells: [
+                                for (final (i, e) in recurringClients.indexed)
+                                  clientCells(i + 1, e.key, e.value,
                                       clientRevenue[e.key] ?? 0),
                               ],
                             ),
@@ -638,6 +764,8 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
                             revenue: _money(productRevenue[e.key] ?? 0),
                           ),
                       ],
+                      columns: productCols,
+                      cells: [for (final e in topProducts) productCells(e)],
                     ),
                   ),
               ],
@@ -660,6 +788,31 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
       clienteleCard,
       shopCard,
     ];
+
+    if (isWideLayout(context)) {
+      // ── Web dashboard (Claude Design « Statistiques ») ──
+      return DeskPage(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            widget.header,
+            const SizedBox(height: 8),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(flex: 2, child: hero),
+                  const SizedBox(width: 16),
+                  Expanded(flex: 3, child: tiles),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            ResponsiveGrid(tabletColumns: 2, children: cards),
+          ],
+        ),
+      );
+    }
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),

@@ -1885,5 +1885,21 @@
   "appt_col_status": "Estado",
   "agenda_prev_week": "Semana anterior",
   "agenda_next_week": "Semana siguiente",
-  "common_search": "Buscar…"
+  "common_search": "Buscar…",
+  "clients_col_rank": "Posición",
+  "clients_select_prompt": "Selecciona un cliente",
+  "finances_col_label": "Concepto",
+  "statistics_col_rank": "Puesto",
+  "promotions_col_active": "Activa",
+  "promotions_col_title": "Título",
+  "promotions_col_discount": "Descuento",
+  "promotions_col_code": "Código",
+  "promotions_col_expiry": "Vencimiento",
+  "promotions_col_uses": "Usos",
+  "promotions_col_date": "Fecha",
+  "promotions_col_reward": "Descuento a ofrecer",
+  "boutique_col_date": "Fecha",
+  "boutique_col_items": "Artículos",
+  "boutique_col_payment": "Pago",
+  "inventory_col_name": "Nombre"
 }

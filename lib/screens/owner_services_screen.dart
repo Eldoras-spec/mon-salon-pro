@@ -10,6 +10,7 @@ import '../services/app_localizations.dart';
 import '../utils/number_format.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import '../services/database_service.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import '../widgets/member_avatar.dart';
@@ -140,6 +141,8 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
     final tab = _tabController.index;
     final canPop = Navigator.of(context).canPop();
 
+    if (isWideLayout(context)) return _desktop(l, salon, tab, canPop);
+
     return Scaffold(
       backgroundColor: AppColors.cream,
       body: SafeArea(
@@ -218,6 +221,285 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
         padding: const EdgeInsets.fromLTRB(AppSpace.screen, 12, AppSpace.screen, 32),
         children: [MaxWidth(width: 520, child: EmptyState(icon: icon, title: title))],
       );
+
+  // ── Large-screen layout (web dashboard, window ≥ 1100 px) ─────
+  //
+  // Same data / actions as the phone & tablet layout; only the
+  // presentation changes: no swipeable TabBarView (the Segmented drives
+  // the tab), services in a table, packs and priorities in 3-col grids.
+
+  Widget _desktop(AppLocalizations? l, SalonModel? salon, int tab, bool canPop) {
+    Widget content;
+    if (salon == null) {
+      content = const Padding(
+        padding: EdgeInsets.only(top: 60),
+        child: Center(child: CircularProgressIndicator(color: AppColors.green)),
+      );
+    } else if (tab == 0) {
+      content = _deskServices(l, salon);
+    } else if (tab == 1) {
+      content = _deskPacks(l, salon);
+    } else {
+      content = _deskPriority(l, salon);
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: DeskPage(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DeskHeader(
+                l?.tr('services_title') ?? 'Services & Packs',
+                onBack: canPop ? () => Navigator.pop(context) : null,
+                actions: [
+                  if (_loading)
+                    const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.green),
+                    ),
+                  if (tab < 2)
+                    Tooltip(
+                      message: tab == 0
+                          ? (l?.tr('salon_service_form_new') ?? 'Nouveau service')
+                          : (l?.tr('pack_new') ?? 'Nouveau pack'),
+                      child: RoundIconButton(
+                        icon: Icons.add_rounded,
+                        bg: AppColors.green,
+                        fg: Colors.white,
+                        onTap: () {
+                          if (_tabController.index == 0) {
+                            _showServiceDialog(null, salon);
+                          } else {
+                            _showPackDialog(null, salon);
+                          }
+                        },
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: SizedBox(
+                  width: 520,
+                  child: Segmented(
+                    items: [
+                      '${l?.tr('services_tab') ?? 'Services'} (${_services.length})',
+                      '${l?.tr('packs_tab') ?? 'Packs'} (${_packs.length})',
+                      l?.tr('services_priority_tab') ?? 'Priorité',
+                    ],
+                    selected: tab,
+                    onSelect: (i) => _tabController.index = i,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              content,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _deskEmpty(IconData icon, String title) => Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Center(child: SizedBox(width: 520, child: EmptyState(icon: icon, title: title))),
+      );
+
+  Widget _deskServices(AppLocalizations? l, SalonModel salon) {
+    if (_services.isEmpty) {
+      return _deskEmpty(Icons.content_cut, l?.tr('services_empty') ?? 'Aucun service');
+    }
+
+    final categories = _services
+        .where((s) => s['visibleTo'] == null)
+        .map((s) => s['category'] as String? ?? '')
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList();
+    final hasPersonalized = _services.any((s) => s['visibleTo'] != null);
+    final filtered = _services.where((s) {
+      final isPersonalized = s['visibleTo'] != null;
+      if (_showPersonalized) return isPersonalized;
+      if (isPersonalized) return false;
+      if (_categoryFilter != null && s['category'] != _categoryFilter) return false;
+      return true;
+    }).toList();
+
+    final team = ref.watch(ownerTeamProvider).valueOrNull ?? const <TeamMemberModel>[];
+    final teamByName = {for (final m in team) m.name: m};
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Category chips wrap on large screens (no horizontal swipe).
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          AppChip(
+            l?.tr('common_all') ?? 'Tous',
+            active: _categoryFilter == null && !_showPersonalized,
+            onTap: () => setState(() {
+              _categoryFilter = null;
+              _showPersonalized = false;
+            }),
+          ),
+          for (final c in categories)
+            AppChip(
+              c,
+              active: _categoryFilter == c,
+              onTap: () => setState(() {
+                _categoryFilter = c;
+                _showPersonalized = false;
+              }),
+            ),
+          if (hasPersonalized)
+            AppChip(
+              l?.tr('services_personalized') ?? 'Personnalisé',
+              active: _showPersonalized,
+              onTap: () => setState(() {
+                _showPersonalized = true;
+                _categoryFilter = null;
+              }),
+            ),
+        ]),
+        const SizedBox(height: 16),
+        if (filtered.isEmpty)
+          _deskEmpty(Icons.content_cut, l?.tr('services_empty') ?? 'Aucun service')
+        else
+          DeskTable<Map<String, dynamic>>(
+            shrinkWrap: true,
+            columns: [
+              DeskCol(_stripStar(l?.tr('salon_service_form_name') ?? 'Nom du service'), flex: 16),
+              DeskCol(_stripStar(l?.tr('salon_service_form_category') ?? 'Catégorie'), flex: 10),
+              DeskCol(_stripStar(l?.tr('salon_service_form_duration') ?? 'Durée'), flex: 7),
+              DeskCol(_stripStar(l?.tr('salon_service_form_price') ?? 'Prix'), flex: 7),
+              DeskCol(_stripStar(l?.tr('salon_service_form_assigned') ?? 'Réalisé par'), flex: 15),
+            ],
+            rows: filtered,
+            onTap: (svc) => _showServiceDialog(_services.indexOf(svc), salon),
+            cells: (svc) => _deskServiceCells(svc, l, salon, teamByName),
+            trailing: (svc) => Row(mainAxisSize: MainAxisSize.min, children: [
+              Tooltip(
+                message: l?.tr('common_edit') ?? 'Modifier',
+                child: RoundIconButton(
+                  icon: Icons.edit_outlined,
+                  bg: AppColors.beige,
+                  size: 36,
+                  onTap: () => _showServiceDialog(_services.indexOf(svc), salon),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: l?.tr('common_delete') ?? 'Supprimer',
+                child: RoundIconButton(
+                  icon: Icons.delete_outline,
+                  bg: AppColors.redBg,
+                  fg: AppColors.redFg,
+                  size: 36,
+                  onTap: () => _deleteService(_services.indexOf(svc), l, salon),
+                ),
+              ),
+            ]),
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _deskServiceCells(
+    Map<String, dynamic> svc,
+    AppLocalizations? l,
+    SalonModel salon,
+    Map<String, TeamMemberModel> teamByName,
+  ) {
+    final name = '${svc['name'] ?? 'Service'}';
+    final category = '${svc['category'] ?? ''}';
+    final duration = svc['duration'] ?? 30;
+    final price = (svc['price'] as num?)?.toDouble() ?? 0;
+    final isComplex = svc['isComplex'] == true;
+    final assignedMembers = List<String>.from(svc['assignedMembers'] ?? []);
+    final shown = assignedMembers.take(4).toList();
+
+    return [
+      Row(children: [
+        Flexible(
+          child: Text(name,
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body(13.5, w: FontWeight.w700)),
+        ),
+        if (isComplex) ...[
+          const SizedBox(width: 6),
+          Pill(l?.tr('services_options_badge') ?? 'Options', bg: AppColors.blueBg, fg: AppColors.blueFg, height: 22),
+        ],
+      ]),
+      Text(category.isEmpty ? '—' : category,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted)),
+      Text('$duration min', style: AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted)),
+      Text(CurrencyHelper.format(price, salon.currency), style: AppText.body(13.5, w: FontWeight.w800)),
+      if (shown.isEmpty)
+        Text('—', style: AppText.muted(12.5))
+      else
+        Row(children: [
+          SizedBox(
+            width: 28.0 + 18.0 * (shown.length - 1),
+            height: 28,
+            child: Stack(children: [
+              for (var i = 0; i < shown.length; i++)
+                PositionedDirectional(
+                  start: 18.0 * i,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.white),
+                    child: MemberAvatar(
+                      name: shown[i],
+                      photoUrl: teamByName[shown[i]]?.photoUrl,
+                      radius: 12,
+                      fontSize: 9.5,
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              assignedMembers.join(', '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.muted(12.5),
+            ),
+          ),
+        ]),
+    ];
+  }
+
+  Widget _deskGrid(List<Widget> children) => ResponsiveGrid(tabletColumns: 3, gap: 16, children: children);
+
+  Widget _deskPacks(AppLocalizations? l, SalonModel salon) {
+    if (_packs.isEmpty) {
+      return _deskEmpty(Icons.layers_outlined, l?.tr('packs_empty') ?? 'Aucun pack');
+    }
+    return _deskGrid([for (var i = 0; i < _packs.length; i++) _packCard(i, l, salon)]);
+  }
+
+  Widget _deskPriority(AppLocalizations? l, SalonModel salon) {
+    if (_services.isEmpty) {
+      return _deskEmpty(Icons.content_cut, l?.tr('services_empty') ?? 'Aucun service');
+    }
+    final cards = _priorityCards(salon);
+    if (cards.isEmpty) {
+      return _deskEmpty(Icons.groups_outlined, l?.tr('team_no_services') ?? 'Aucun service avec membres assignés');
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(
+        l?.tr('team_priority_hint') ?? 'Classez les employés par ordre de priorité pour l\'auto-assignation.',
+        style: AppText.muted(13),
+      ),
+      const SizedBox(height: 12),
+      _deskGrid(cards),
+    ]);
+  }
 
   // ── Services tab ──────────────────────────────────────────────
 
@@ -625,12 +907,38 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
   // ── Priority tab ───────────────────────────────────────────────
 
   Widget _buildPriorityTab(AppLocalizations? l, SalonModel salon) {
-    final teamMembers = ref.watch(ownerTeamProvider).valueOrNull ?? [];
-
     if (_services.isEmpty) {
       return _empty(Icons.content_cut, l?.tr('services_empty') ?? 'Aucun service');
     }
 
+    final serviceWidgets = _priorityCards(salon);
+
+    if (serviceWidgets.isEmpty) {
+      return _empty(Icons.groups_outlined, l?.tr('team_no_services') ?? 'Aucun service avec membres assignés');
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        padding: const EdgeInsets.fromLTRB(AppSpace.screen, 12, AppSpace.screen, 32),
+        children: [
+          Text(
+            l?.tr('team_priority_hint') ?? 'Classez les employés par ordre de priorité pour l\'auto-assignation.',
+            style: AppText.muted(13),
+          ),
+          const SizedBox(height: 12),
+          ResponsiveGrid(
+            tabletColumns: _tabletCols(constraints.maxWidth, max: 2),
+            gap: 12,
+            children: serviceWidgets,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One priority card per service that has active assigned members.
+  List<Widget> _priorityCards(SalonModel salon) {
+    final teamMembers = ref.watch(ownerTeamProvider).valueOrNull ?? [];
     final serviceWidgets = <Widget>[];
     for (final svc in _services) {
       final svcName = (svc['name'] ?? svc['title'] ?? '') as String;
@@ -725,28 +1033,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
         ),
       ));
     }
-
-    if (serviceWidgets.isEmpty) {
-      return _empty(Icons.groups_outlined, l?.tr('team_no_services') ?? 'Aucun service avec membres assignés');
-    }
-
-    return LayoutBuilder(
-      builder: (context, constraints) => ListView(
-        padding: const EdgeInsets.fromLTRB(AppSpace.screen, 12, AppSpace.screen, 32),
-        children: [
-          Text(
-            l?.tr('team_priority_hint') ?? 'Classez les employés par ordre de priorité pour l\'auto-assignation.',
-            style: AppText.muted(13),
-          ),
-          const SizedBox(height: 12),
-          ResponsiveGrid(
-            tabletColumns: _tabletCols(constraints.maxWidth, max: 2),
-            gap: 12,
-            children: serviceWidgets,
-          ),
-        ],
-      ),
-    );
+    return serviceWidgets;
   }
 
   Widget _arrowButton(IconData icon, VoidCallback? onTap) {

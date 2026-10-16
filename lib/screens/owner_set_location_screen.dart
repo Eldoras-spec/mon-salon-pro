@@ -14,6 +14,7 @@ import '../services/app_localizations.dart';
 import '../services/ip_country_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'owner_onboarding_step1_screen.dart' show OnboardingPrimaryButton;
@@ -207,25 +208,13 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final hasCoords = _latitude != null && _longitude != null;
-    return Scaffold(
-      backgroundColor: AppColors.cream,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-                child: MaxWidth(
-                  width: 600,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ScreenTitle(
-                        l?.tr('set_location_title') ?? 'Localisation du salon',
-                        onBack: () => Navigator.pop(context),
-                      ),
-                      const SizedBox(height: 18),
-
+    final saveButton = OnboardingPrimaryButton(
+      l?.tr('common_save') ?? 'Enregistrer',
+      icon: Icons.check_rounded,
+      loading: _saving,
+      onTap: _save,
+    );
+    final form = <Widget>[
                       // GPS recommendation banner.
                       InfoBox(
                         icon: Icons.tips_and_updates_outlined,
@@ -320,6 +309,52 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
                           ],
                         ),
                       ),
+    ];
+
+    if (isWideLayout(context)) {
+      // ── Web dashboard: same content framed in a 600 px page ──
+      return Scaffold(
+        backgroundColor: AppColors.cream,
+        body: SafeArea(
+          child: DeskPage(
+            maxWidth: 600,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DeskHeader(
+                  l?.tr('set_location_title') ?? 'Localisation du salon',
+                  onBack: () => Navigator.pop(context),
+                ),
+                const SizedBox(height: 16),
+                ...form,
+                const SizedBox(height: 20),
+                saveButton,
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.cream,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                child: MaxWidth(
+                  width: 600,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ScreenTitle(
+                        l?.tr('set_location_title') ?? 'Localisation du salon',
+                        onBack: () => Navigator.pop(context),
+                      ),
+                      const SizedBox(height: 18),
+                      ...form,
                     ],
                   ),
                 ),
@@ -333,12 +368,7 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
               ),
               child: MaxWidth(
                 width: 600,
-                child: OnboardingPrimaryButton(
-                  l?.tr('common_save') ?? 'Enregistrer',
-                  icon: Icons.check_rounded,
-                  loading: _saving,
-                  onTap: _save,
-                ),
+                child: saveButton,
               ),
             ),
           ],

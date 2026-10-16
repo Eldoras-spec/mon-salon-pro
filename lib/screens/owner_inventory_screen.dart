@@ -8,6 +8,7 @@ import '../services/app_localizations.dart';
 import '../services/database_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'owner_boutique_screen.dart';
@@ -135,14 +136,16 @@ class OwnerInventoryTab extends ConsumerWidget {
     final l = AppLocalizations.of(context);
     final inventoryAsync = ref.watch(ownerInventoryProvider);
     final tablet = isTablet(context);
-    final hp = tablet ? 28.0 : 20.0;
+    // Large screen: the DeskPage frame of the parent screen already pads.
+    final wide = isWideLayout(context);
+    final hp = wide ? 0.0 : (tablet ? 28.0 : 20.0);
 
     void openAdd() => OwnerInventoryTab.openAdd(context, ref);
 
     return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(hp, 8, hp, 32),
+      padding: EdgeInsets.fromLTRB(hp, wide ? 0 : 8, hp, 32),
       child: MaxWidth(
-        width: 1100,
+        width: wide ? 1280 : 1100,
         child: inventoryAsync.when(
           loading: () => const Padding(
             padding: EdgeInsets.symmetric(vertical: 60),
@@ -181,6 +184,14 @@ class OwnerInventoryTab extends ConsumerWidget {
                         count: items.length,
                       ),
                       const SizedBox(height: 8),
+                      if (wide)
+                        _InventoryTable(
+                          items: items,
+                          onEdit: (item) =>
+                              _showEditQuantitySheet(context, item),
+                          onDelete: (item) => _confirmDelete(context, item.id),
+                        )
+                      else
                       DividedList(
                         children: [
                           for (final item in items)
@@ -195,11 +206,7 @@ class OwnerInventoryTab extends ConsumerWidget {
                     ],
                   );
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Summary cards
-                IntrinsicHeight(
+            final summary = IntrinsicHeight(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -225,7 +232,22 @@ class OwnerInventoryTab extends ConsumerWidget {
                       ),
                     ],
                   ),
-                ),
+                );
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Summary cards
+                if (wide)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 620),
+                      child: summary,
+                    ),
+                  )
+                else
+                  summary,
                 const SizedBox(height: 22),
                 inventorySection,
               ],
@@ -608,6 +630,102 @@ class _InventoryTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Large-screen table of the consumables (same data and actions as
+/// [_InventoryTile]).
+class _InventoryTable extends StatelessWidget {
+  const _InventoryTable({
+    required this.items,
+    required this.onEdit,
+    required this.onDelete,
+  });
+  final List<InventoryModel> items;
+  final ValueChanged<InventoryModel> onEdit;
+  final ValueChanged<InventoryModel> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return DeskTable<InventoryModel>(
+      shrinkWrap: true,
+      rows: items,
+      onTap: onEdit,
+      columns: [
+        DeskCol(l?.tr('inventory_col_name') ?? 'Nom', flex: 32),
+        DeskCol(l?.tr('inventory_category') ?? 'Catégorie', flex: 16),
+        DeskCol(l?.tr('inventory_quantity') ?? 'Quantité', flex: 14),
+        const DeskCol('', flex: 14),
+      ],
+      trailing: (item) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: l?.tr('inventory_edit_stock') ?? 'Modifier le stock',
+            icon: const Icon(
+              Icons.edit_outlined,
+              size: 19,
+              color: AppColors.textMuted,
+            ),
+            onPressed: () => onEdit(item),
+          ),
+          IconButton(
+            tooltip: l?.tr('common_delete') ?? 'Supprimer',
+            icon: const Icon(
+              Icons.delete_outline,
+              size: 19,
+              color: AppColors.redFg,
+            ),
+            onPressed: () => onDelete(item),
+          ),
+        ],
+      ),
+      cells: (item) {
+        final isLow = item.isLow;
+        return [
+          Row(
+            children: [
+              IconTile(
+                Icons.inventory_2_outlined,
+                bg: isLow ? AppColors.orangeBg : AppColors.greenSoft,
+                fg: isLow ? AppColors.orangeFg : AppColors.green,
+                size: 34,
+                radius: 11,
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.body(13.5, w: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          Pill(_categoryLabel(l, item.category), height: 22),
+          Text(
+            '${item.quantity} ${_unitLabel(l, item.unit)}',
+            style: AppText.body(
+              13.5,
+              w: FontWeight.w700,
+              c: isLow ? AppColors.orangeFg : AppColors.greenDeep,
+            ),
+          ),
+          if (isLow)
+            Pill(
+              l?.tr('inventory_low_stock_tab') ?? 'Stock faible',
+              icon: Icons.warning_amber_rounded,
+              bg: AppColors.orangeBg,
+              fg: AppColors.orangeFg,
+              height: 22,
+            )
+          else
+            const SizedBox.shrink(),
+        ];
+      },
     );
   }
 }
