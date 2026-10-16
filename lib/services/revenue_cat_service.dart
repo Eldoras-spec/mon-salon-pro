@@ -17,6 +17,16 @@ class RevenueCatService {
   // Public SDK keys — safe to ship in the app binary.
   static const String _iosApiKey = 'appl_fwZVnJtEfBKIBQADmepumjRAGkl';
   static const String _androidApiKey = 'goog_DKRzvSIIlnmXYGHJOAqlirAZwvz';
+  // Web dashboard — RevenueCat Web Billing (Stripe). The sandbox key is
+  // used on a local build (127.0.0.1 / localhost) so test cards never hit
+  // the live account.
+  static const String _webApiKey = 'rcb_FsdxxRiXamxZCjrFMupqNxaSsrBw';
+  static const String _webSandboxApiKey = 'rcb_sb_vBceWYMNCDdIphUGBfGInChzz';
+
+  static bool get _isLocalWeb {
+    final host = Uri.base.host;
+    return host == 'localhost' || host == '127.0.0.1';
+  }
 
   /// RevenueCat entitlement identifiers — must match those defined in the
   /// RevenueCat dashboard (Product catalog → Entitlements).
@@ -32,8 +42,12 @@ class RevenueCatService {
 
   static bool _initialized = false;
 
+  /// True once the SDK is configured (web: after the owner signed in).
+  static bool get isConfigured => _initialized;
+
   /// Configure the SDK with the platform-specific API key. Safe to call
-  /// multiple times — subsequent calls are no-ops.
+  /// multiple times — subsequent calls are no-ops. On the web the SDK needs
+  /// the app user id at configure time, so it's configured in [loginUser].
   static Future<void> initialize() async {
     if (_initialized || kIsWeb) return;
 
@@ -56,6 +70,18 @@ class RevenueCatService {
   /// webhook events sent to the Cloud Function will carry this UID as
   /// `app_user_id`, letting the CF look up `salons/{uid}` directly.
   static Future<void> loginUser(String firebaseUid) async {
+    if (kIsWeb && !_initialized) {
+      try {
+        await Purchases.configure(
+          PurchasesConfiguration(_isLocalWeb ? _webSandboxApiKey : _webApiKey)
+            ..appUserID = firebaseUid,
+        );
+        _initialized = true;
+      } catch (e) {
+        debugPrint('RevenueCatService web configure failed: $e');
+      }
+      return;
+    }
     if (!_initialized) return;
     try {
       await Purchases.logIn(firebaseUid);

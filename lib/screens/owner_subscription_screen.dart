@@ -17,6 +17,7 @@ import '../widgets/bot_quota_card.dart';
 import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
+import 'owner_subscription_web.dart';
 import 'owner_upgrade_screen.dart';
 
 /// "Mon abonnement" — central place for the owner to see current plan,
@@ -131,7 +132,9 @@ class _Body extends StatelessWidget {
         vertical: tablet,
         onTap: salon.isEssentiel
             ? null
-            : () => _goToUpgrade(context, PlanConfig.planEssentiel),
+            : () => kIsWeb
+                ? webChangePlan(context, salon, PlanConfig.planEssentiel)
+                : _goToUpgrade(context, PlanConfig.planEssentiel),
       ),
       _PlanTile(
         name: l?.tr('plan.business') ?? 'Business',
@@ -145,7 +148,9 @@ class _Body extends StatelessWidget {
         vertical: tablet,
         onTap: salon.isBusiness
             ? null
-            : () => _goToUpgrade(context, PlanConfig.planBusiness),
+            : () => kIsWeb
+                ? webChangePlan(context, salon, PlanConfig.planBusiness)
+                : _goToUpgrade(context, PlanConfig.planBusiness),
       ),
     ];
 
@@ -160,6 +165,8 @@ class _Body extends StatelessWidget {
               _TrialCard(trialEndsAt: salon.trialEndsAt!),
               const SizedBox(height: 12),
             ],
+            // Web dashboard: billing portal of a plan bought on the web.
+            if (kIsWeb && !salon.isFree) const WebManageRow(),
             _FeaturesCard(salon: salon),
             const SizedBox(height: 16),
             // ── Upgrade / Downgrade actions ────────────────────────
@@ -182,8 +189,9 @@ class _Body extends StatelessWidget {
               for (final t in tiles)
                 Padding(padding: const EdgeInsets.only(bottom: 10), child: t),
             if (tablet) const SizedBox(height: 12),
-            // Was only reachable from the upgrade checkout.
-            AppCard(
+            // Was only reachable from the upgrade checkout. Store purchases
+            // only — a web subscription is tied to the account itself.
+            if (!kIsWeb) AppCard(
               padding: EdgeInsets.zero,
               child: ListRow(
                 leading: const IconTile(Icons.restore_rounded,
@@ -237,6 +245,10 @@ class _Body extends StatelessWidget {
 
   Future<void> _confirmCancelToFree(BuildContext context) async {
     final l = AppLocalizations.of(context);
+    // Web dashboard: a plan bought on the web is cancelled in its billing
+    // portal; a store plan keeps the store instructions below.
+    if (kIsWeb && await webCancelToFree(context)) return;
+    if (!context.mounted) return;
 
     // Detect the store where the subscription actually lives (via RevenueCat),
     // so cross-platform owners are pointed to the RIGHT store. A sub bought on

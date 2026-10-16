@@ -111,6 +111,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return (Icons.shopping_bag_outlined, AppColors.goldBg, AppColors.goldFg);
       case 'payment':
         return (Icons.credit_card, AppColors.greenLight, AppColors.greenOk);
+      // Stripe Connect alerts (document due, bank rejected, suspended).
+      case 'card_payments':
+        return (Icons.credit_card, AppColors.amberBg, AppColors.amberFg);
       case 'promotion':
       case 'new_promotion':
       case 'birthday':

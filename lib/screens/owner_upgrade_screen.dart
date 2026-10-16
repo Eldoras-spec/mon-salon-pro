@@ -134,6 +134,14 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
       if (info != null) {
         final otherStore =
             !kIsWeb && Platform.isIOS ? Store.playStore : Store.appStore;
+        final onWeb = info.entitlements.active.values
+            .any((e) => e.store == Store.rcBilling || e.store == Store.stripe);
+        if (onWeb && !kIsWeb) {
+          if (!mounted) return;
+          setState(() => _purchasing = false);
+          await _showManageOnWebDialog(l);
+          return;
+        }
         final onOtherStore = info.entitlements.active.values
             .any((e) => e.store == otherStore);
         if (onOtherStore) {
@@ -225,6 +233,29 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
         backgroundColor: Colors.red.shade600,
       ));
     }
+  }
+
+  /// Same guard for a subscription bought on the web dashboard (Stripe):
+  /// it's changed or cancelled from « Mon abonnement » on the dashboard.
+  Future<void> _showManageOnWebDialog(AppLocalizations? l) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l?.tr('upgrade.manage_title_web') ??
+            'Abonnement géré sur le web'),
+        content: Text(l?.tr('upgrade.manage_on_web') ??
+            'Votre abonnement a été souscrit sur le dashboard web '
+                '(monsalon.web.app/dashboard). Changez de formule ou '
+                'résiliez-le depuis « Mon abonnement » sur le dashboard.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l?.tr('upgrade.manage_ok') ?? 'Compris'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Blocks a purchase when the owner already has an active subscription
