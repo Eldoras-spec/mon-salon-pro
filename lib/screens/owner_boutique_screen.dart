@@ -1087,12 +1087,16 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                 // Category dropdown
                 FieldLabel(l?.tr('inventory_category') ?? 'Catégorie'),
                 DropdownButtonFormField<String>(
-                  value: _categories.contains(_categoryCtrl.text)
-                      ? _categoryCtrl.text
-                      : _categories.first,
+                  value: _categoryCtrl.text.trim().isEmpty
+                      ? _categories.first
+                      : _categoryCtrl.text,
                   style: AppText.body(14.5, w: FontWeight.w600),
                   borderRadius: BorderRadius.circular(16),
-                  items: _categories
+                  // A custom category (imported / renamed) stays selectable.
+                  items: [
+                    ..._categories,
+                    if (_categoryCtrl.text.trim().isNotEmpty && !_categories.contains(_categoryCtrl.text)) _categoryCtrl.text,
+                  ]
                       .map(
                         (c) => DropdownMenuItem(
                           value: c,

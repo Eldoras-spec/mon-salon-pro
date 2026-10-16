@@ -126,10 +126,10 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     );
     _descCtrl = TextEditingController(text: e?['description'] as String? ?? '');
     final cats = AppConstants.categoryNamesFor(widget.salonType);
-    _category = e?['category'] as String? ?? cats.first;
-    if (!cats.contains(_category)) {
-      _category = cats.first;
-    }
+    // A category outside the fixed list (renamed / imported) is kept and
+    // offered in the dropdown — never silently swapped on save.
+    final stored = (e?['category'] as String?)?.trim();
+    _category = (stored == null || stored.isEmpty) ? cats.first : stored;
     _duration = e?['duration'] as int? ?? 30;
     _selectedMembers = Set<String>.from(widget.assignedMembers);
     _isComplex = e?['isComplex'] == true;
@@ -294,7 +294,10 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                             icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppColors.textMuted),
                             style: AppText.body(14.5, w: FontWeight.w600),
                             borderRadius: BorderRadius.circular(AppRadius.field),
-                            items: AppConstants.categoryNamesFor(widget.salonType)
+                            items: [
+                              ...AppConstants.categoryNamesFor(widget.salonType),
+                              if (!AppConstants.categoryNamesFor(widget.salonType).contains(_category)) _category,
+                            ]
                                 .map((e) => DropdownMenuItem(value: e, child: Text(e)))
                                 .toList(),
                             onChanged: (val) {
@@ -1163,7 +1166,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
   String _badgeLabel(AppLocalizations? l, Map<String, dynamic> c, _ChoiceKind k) => switch (k) {
         _ChoiceKind.simple => _tr(l, 'svc_opt_bSimple', 'Simple'),
         _ChoiceKind.whatsapp => _tr(l, 'svc_opt_bWa', 'WhatsApp'),
-        _ChoiceKind.gallery => _tr(l, 'svc_opt_bGal', 'Galerie · {n} designs', {'n': (c['galleryItems'] as List?)?.length ?? 0}),
+        _ChoiceKind.gallery => ((c['galleryItems'] as List?)?.length ?? 0) == 1
+            ? _tr(l, 'svc_opt_bGal_one', 'Galerie · 1 design', const {})
+            : _tr(l, 'svc_opt_bGal', 'Galerie · {n} designs', {'n': (c['galleryItems'] as List?)?.length ?? 0}),
         _ChoiceKind.sub => _tr(l, 'svc_opt_bSub', 'Sous-options · {n}', {'n': _subsOf(c).length}),
       };
 
@@ -1352,7 +1357,9 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     final kind = _kindOf(c);
     final items = (c['galleryItems'] as List?) ?? const [];
     final extra = switch (kind) {
-      _ChoiceKind.gallery => _tr(l, 'svc_opt_designs', '{n} designs', {'n': items.length}),
+      _ChoiceKind.gallery => items.length == 1
+          ? _tr(l, 'svc_opt_designs_one', '1 design', const {})
+          : _tr(l, 'svc_opt_designs', '{n} designs', {'n': items.length}),
       _ChoiceKind.whatsapp => '',
       _ => _extraText(c['priceModifier'], c['durationModifier']),
     };

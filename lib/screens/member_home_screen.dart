@@ -118,23 +118,28 @@ class _MemberHomeScreenState extends ConsumerState<MemberHomeScreen>
             ),
           ),
           const SizedBox(width: 14),
-          Flexible(
-            child: Text(
-              member.name,
-              style: AppText.body(16, w: FontWeight.w800),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+          // Name + role take all the free space so the actions sit at the end.
+          Expanded(
+            child: Row(children: [
+              Flexible(
+                child: Text(
+                  member.name,
+                  style: AppText.body(16, w: FontWeight.w800),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Pill(
+                isGerant
+                    ? (l?.tr('selector_manager') ?? 'Gérant(e)')
+                    : (l?.tr('selector_employee') ?? 'Employé(e)'),
+                bg: isGerant ? AppColors.orangeBg : AppColors.greenLight,
+                fg: isGerant ? AppColors.orangeFg : AppColors.greenOk,
+              ),
+              const SizedBox(width: 12),
+            ]),
           ),
-          const SizedBox(width: 12),
-          Pill(
-            isGerant
-                ? (l?.tr('selector_manager') ?? 'Gérant(e)')
-                : (l?.tr('selector_employee') ?? 'Employé(e)'),
-            bg: isGerant ? AppColors.orangeBg : AppColors.greenLight,
-            fg: isGerant ? AppColors.orangeFg : AppColors.greenOk,
-          ),
-          const Spacer(),
           if (canSwitchProfile) ...[
             OutlinedButton.icon(
               onPressed: _switchProfile,
