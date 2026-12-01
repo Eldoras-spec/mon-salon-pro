@@ -8,6 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		01D7129C38F6F78779343B84 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0DF5FDE25BB52C89C778F999 /* Pods_Runner.framework */; };
+		040674952FABEEAF00BB6E8C /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 040674942FABEEAF00BB6E8C /* GoogleService-Info.plist */; };
+		04FE75842FAE2CCE00BB35B6 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 04FE757C2FAE2CCE00BB35B6 /* InfoPlist.strings */; };
+		04FE75852FAE2CCE00BB35B6 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 04FE75822FAE2CCE00BB35B6 /* InfoPlist.strings */; };
+		04FE75862FAE2CCE00BB35B6 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 04FE757F2FAE2CCE00BB35B6 /* InfoPlist.strings */; };
+		04FE75872FAE2CCE00BB35B6 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 04FE75792FAE2CCE00BB35B6 /* InfoPlist.strings */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
@@ -43,7 +48,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		040674942FABEEAF00BB6E8C /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		047E414A2F86758400F87E66 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		04FE75782FAE2CCE00BB35B6 /* ar */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ar; path = InfoPlist.strings; sourceTree = "<group>"; };
+		04FE757B2FAE2CCE00BB35B6 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = InfoPlist.strings; sourceTree = "<group>"; };
+		04FE757E2FAE2CCE00BB35B6 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = InfoPlist.strings; sourceTree = "<group>"; };
+		04FE75812FAE2CCE00BB35B6 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = InfoPlist.strings; sourceTree = "<group>"; };
 		05123C4E08F73C5A17921D80 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		0DF5FDE25BB52C89C778F999 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
@@ -91,6 +101,38 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		04FE757A2FAE2CCE00BB35B6 /* ar.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				04FE75792FAE2CCE00BB35B6 /* InfoPlist.strings */,
+			);
+			path = ar.lproj;
+			sourceTree = "<group>";
+		};
+		04FE757D2FAE2CCE00BB35B6 /* en.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				04FE757C2FAE2CCE00BB35B6 /* InfoPlist.strings */,
+			);
+			path = en.lproj;
+			sourceTree = "<group>";
+		};
+		04FE75802FAE2CCE00BB35B6 /* es.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				04FE757F2FAE2CCE00BB35B6 /* InfoPlist.strings */,
+			);
+			path = es.lproj;
+			sourceTree = "<group>";
+		};
+		04FE75832FAE2CCE00BB35B6 /* fr.lproj */ = {
+			isa = PBXGroup;
+			children = (
+				04FE75822FAE2CCE00BB35B6 /* InfoPlist.strings */,
+			);
+			path = fr.lproj;
+			sourceTree = "<group>";
+		};
 		331C8082294A63A400263BE5 /* RunnerTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -157,6 +199,11 @@
 		97C146F01CF9000F007C117D /* Runner */ = {
 			isa = PBXGroup;
 			children = (
+				04FE757A2FAE2CCE00BB35B6 /* ar.lproj */,
+				04FE757D2FAE2CCE00BB35B6 /* en.lproj */,
+				04FE75802FAE2CCE00BB35B6 /* es.lproj */,
+				04FE75832FAE2CCE00BB35B6 /* fr.lproj */,
+				040674942FABEEAF00BB6E8C /* GoogleService-Info.plist */,
 				047E414A2F86758400F87E66 /* Runner.entitlements */,
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
@@ -244,6 +291,9 @@
 			knownRegions = (
 				en,
 				Base,
+				ar,
+				es,
+				fr,
 			);
 			mainGroup = 97C146E51CF9000F007C117D;
 			packageReferences = (
@@ -271,8 +321,13 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				04FE75842FAE2CCE00BB35B6 /* InfoPlist.strings in Resources */,
+				04FE75852FAE2CCE00BB35B6 /* InfoPlist.strings in Resources */,
+				04FE75862FAE2CCE00BB35B6 /* InfoPlist.strings in Resources */,
+				04FE75872FAE2CCE00BB35B6 /* InfoPlist.strings in Resources */,
 				97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */,
 				3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */,
+				040674952FABEEAF00BB6E8C /* GoogleService-Info.plist in Resources */,
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
 			);
@@ -404,6 +459,38 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
+		04FE75792FAE2CCE00BB35B6 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				04FE75782FAE2CCE00BB35B6 /* ar */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		04FE757C2FAE2CCE00BB35B6 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				04FE757B2FAE2CCE00BB35B6 /* en */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		04FE757F2FAE2CCE00BB35B6 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				04FE757E2FAE2CCE00BB35B6 /* es */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		04FE75822FAE2CCE00BB35B6 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				04FE75812FAE2CCE00BB35B6 /* fr */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
 		97C146FA1CF9000F007C117D /* Main.storyboard */ = {
 			isa = PBXVariantGroup;
 			children = (
@@ -499,7 +586,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 			};
 			name = Profile;
@@ -690,7 +777,7 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 			};
 			name = Debug;
@@ -719,7 +806,7 @@
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
 			};
 			name = Release;
