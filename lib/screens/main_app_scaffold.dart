@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../models/salon_model.dart';
 import '../models/user_model.dart';
 import '../providers/auth_providers.dart';
 import '../providers/owner_providers.dart';
@@ -13,6 +14,10 @@ import '../providers/team_providers.dart';
 import '../utils/page_transitions.dart';
 import '../widgets/ds/app_sidebar.dart';
 import '../widgets/ds/ui.dart';
+import '../widgets/free_limit.dart';
+import '../services/plan_intent.dart';
+import '../services/revenue_cat_service.dart';
+import 'owner_subscription_web.dart' show webChangePlan;
 import '../utils/tablet_helper.dart';
 import '../widgets/member_avatar.dart';
 import 'client_profile_screen.dart';
@@ -26,11 +31,13 @@ import 'owner_promotions_screen.dart';
 import 'owner_boutique_screen.dart';
 import 'owner_salon_screen.dart';
 import 'owner_agenda_screen.dart';
+import 'owner_vitrine_qr_screen.dart';
 import 'owner_clients_screen.dart';
 import 'owner_statistics_screen.dart';
 import 'owner_stripe_connect_screen.dart';
 import 'owner_subscription_screen.dart';
 import 'owner_team_screen.dart';
+import 'subscriptions/subscriptions_page.dart';
 import 'owner_services_screen.dart';
 
 class MainAppScaffold extends ConsumerStatefulWidget {
@@ -65,12 +72,62 @@ class _NavEntry {
 class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   int _currentIndex = 0;
 
+  // Offre gratuite : l'écran d'abonnement s'ouvre une fois par lancement
+  // quand le salon a épuisé ses 100 RDV gratuits (propriétaire seulement).
+  static bool _freeLimitPaywallShown = false;
+
+  bool get _isOwnerProfile {
+    final m = ref.read(activeTeamMemberProvider);
+    return m == null || (m.role != 'gerant' && m.role != 'member');
+  }
+
+  void _maybeShowFreeLimitPaywall(SalonModel? salon) {
+    if (_freeLimitPaywallShown || salon == null || !salon.isFreeLimitBlocked)
+      return;
+    if (!_isOwnerProfile) return;
+    _freeLimitPaywallShown = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => const FreeLimitPaywallScreen(),
+        ),
+      );
+    });
+  }
+
+  /// Tableau de bord web : marque la session propriétaire pour le site, et
+  /// ouvre le paiement de la formule choisie sur la page Tarifs (?plan=).
+  bool _planIntentChecked = false;
+  void _maybeOpenPlanIntent(SalonModel? salon) {
+    if (_planIntentChecked || salon == null || !_isOwnerProfile) return;
+    _planIntentChecked = true;
+    PlanIntent.setOwnerSession(true);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final plan = await PlanIntent.consume();
+      if (plan == null || !mounted) return;
+      // Juste après une connexion, le paiement web (RevenueCat) se configure
+      // en parallèle : on l'attend (10 s max) avant d'ouvrir la formule.
+      for (var i = 0; i < 40 && !RevenueCatService.isConfigured; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      if (!RevenueCatService.isConfigured) {
+        await RevenueCatService.loginUser(widget.userModel.id);
+      }
+      if (!mounted) return;
+      await webChangePlan(context, salon, plan);
+    });
+  }
+
   bool _isTablet(BuildContext context) => isTablet(context);
 
   @override
   Widget build(BuildContext context) {
     final activeMember = ref.watch(activeTeamMemberProvider);
     final isGerant = activeMember?.role == 'gerant';
+    _maybeShowFreeLimitPaywall(ref.watch(ownerSalonProvider).valueOrNull);
+    _maybeOpenPlanIntent(ref.read(ownerSalonProvider).valueOrNull);
 
     if (_isTablet(context)) {
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -93,7 +150,8 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   List<_NavEntry> _secondaryEntries(bool isGerant) {
     final l = AppLocalizations.of(context);
     final isCodeSession = ref.read(employeeSessionProvider).valueOrNull != null;
-    final currency = ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD';
+    final currency =
+        ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD';
     final uid = widget.userModel.id;
     return [
       _NavEntry(
@@ -102,6 +160,15 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
         l?.tr('menu_agenda') ?? 'Agenda',
         () => OwnerAgendaScreen(salonId: uid, currency: currency),
         sub: l?.tr('menu_team_planning') ?? 'Planning de l\'équipe',
+        bg: AppColors.greenLight,
+        fg: AppColors.greenOk,
+      ),
+      _NavEntry(
+        'vitrine',
+        Icons.qr_code_2_rounded,
+        l?.tr('menu_vitrine_qr') ?? 'QR code vitrine',
+        () => const OwnerVitrineQrPage(),
+        sub: l?.tr('menu_vitrine_qr_desc') ?? 'Les passants réservent en scannant',
         bg: AppColors.greenLight,
         fg: AppColors.greenOk,
       ),
@@ -151,6 +218,20 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
             'Réductions, codes promo et offres spéciales',
         bg: AppColors.orangeBg,
         fg: AppColors.orangeFg,
+      ),
+      // Abonnements clientes (formules mensuelles) : propriétaire et gérant
+      // (décision du 2026-11-26). L'activation de Stripe Connect reste au
+      // propriétaire.
+      _NavEntry(
+        'memberships',
+        Icons.autorenew_rounded,
+        l?.tr('menu_memberships') ?? 'Abonnements',
+        () => SubscriptionsPage(salonId: uid),
+        sub:
+            l?.tr('menu_memberships_desc') ??
+            'Formules mensuelles pour vos clientes',
+        bg: AppColors.greenLight,
+        fg: AppColors.greenOk,
       ),
       if (!isCodeSession)
         _NavEntry(
@@ -244,6 +325,7 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
         () => const OwnerAppointmentsScreen(),
       ),
       s('agenda', l?.tr('menu_agenda') ?? 'Agenda'),
+      s('vitrine', l?.tr('menu_vitrine_qr') ?? 'QR code vitrine'),
       if (!isGerant)
         _NavEntry(
           'salon',
@@ -255,6 +337,7 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
       s('messages', l?.tr('menu_messages') ?? 'Messages'),
       s('finances', l?.tr('menu_finances') ?? 'Finances'),
       s('promos', l?.tr('menu_promotions') ?? 'Promotions'),
+      s('memberships', l?.tr('menu_memberships') ?? 'Abonnements'),
       s('products', l?.tr('inventory_title') ?? 'Stock & Produits'),
       s('team', l?.tr('menu_team') ?? 'Équipe'),
       if (isGerant)
@@ -280,12 +363,14 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   void _openNewAppointment(NavigatorState navigator) {
     final salon = ref.read(ownerSalonProvider).valueOrNull;
     if (salon == null) return;
+    if (!guardFreeLimit(navigator.context, salon)) return;
     final team = ref.read(ownerTeamProvider).valueOrNull ?? [];
     showOwnerAddAppointmentSheet(
       navigator.context,
       salon: salon,
       teamMembers: team,
-      onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
+      // Listes de RDV en temps réel : rien à relancer.
+      onCreated: () {},
     );
   }
 
@@ -314,11 +399,18 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
   static const Map<String, (IconData, IconData)> _sidebarIcons = {
     'home': (Icons.home_outlined, Icons.home_rounded),
     'rdv': (Icons.event_note_outlined, Icons.event_note_rounded),
-    'agenda': (Icons.calendar_view_week_outlined, Icons.calendar_view_week_rounded),
+    'agenda': (
+      Icons.calendar_view_week_outlined,
+      Icons.calendar_view_week_rounded,
+    ),
+    'vitrine': (Icons.qr_code_2_rounded, Icons.qr_code_2_rounded),
     'salon': (Icons.storefront_outlined, Icons.storefront_rounded),
     'services': (Icons.content_cut_rounded, Icons.content_cut_rounded),
     'messages': (Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded),
-    'finances': (Icons.account_balance_wallet_outlined, Icons.account_balance_wallet_rounded),
+    'finances': (
+      Icons.account_balance_wallet_outlined,
+      Icons.account_balance_wallet_rounded,
+    ),
     'promos': (Icons.sell_outlined, Icons.sell_rounded),
     'products': (Icons.inventory_2_outlined, Icons.inventory_2_rounded),
     'team': (Icons.groups_outlined, Icons.groups_rounded),
@@ -326,16 +418,19 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     'clients': (Icons.favorite_outline_rounded, Icons.favorite_rounded),
     'stats': (Icons.insights_outlined, Icons.insights_rounded),
     'cards': (Icons.credit_card_outlined, Icons.credit_card_rounded),
-    'subscription': (Icons.workspace_premium_outlined, Icons.workspace_premium_rounded),
+    'subscription': (
+      Icons.workspace_premium_outlined,
+      Icons.workspace_premium_rounded,
+    ),
     'profile': (Icons.account_circle_outlined, Icons.account_circle_rounded),
   };
 
   /// Sidebar section of a destination: 0 daily, 1 management, 2 account.
   static int _sectionOf(String key) => switch (key) {
-        'home' || 'rdv' || 'agenda' => 0,
-        'cards' || 'subscription' || 'profile' => 2,
-        _ => 1,
-      };
+    'home' || 'rdv' || 'agenda' => 0,
+    'cards' || 'subscription' || 'profile' => 2,
+    _ => 1,
+  };
 
   void _selectDestination(String key) {
     if (key == _activeKey) {
@@ -360,8 +455,10 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
         : activeMember.role == 'gerant'
         ? (l?.tr('team_role_manager') ?? 'Gérant(e)')
         : (l?.tr('team_role_member') ?? 'Employé(e)');
-    final unread = (ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0) > 0;
-    final unreadMessages = ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0;
+    final unread =
+        (ref.watch(unreadNotificationsCountProvider).valueOrNull ?? 0) > 0;
+    final unreadMessages =
+        ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0;
     final switchProfile = _switchProfileAction();
     final collapsed = MediaQuery.sizeOf(context).width < 1100;
     final bellLabel = l?.tr('notifications_title') ?? 'Notifications';
@@ -392,48 +489,68 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
     ];
 
     final avatar = MemberAvatar(name: name, photoUrl: photo, radius: 19);
-    final footer = Row(children: [
-      Expanded(
-        child: Tooltip(
-          message: l?.tr('sidebar_switch_profile') ?? 'Changer de profil',
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            hoverColor: AppColors.beige,
-            onTap: switchProfile,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(children: [
-                avatar,
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.body(13.5, w: FontWeight.w700)),
-                      Text(roleLabel, style: AppText.muted(12)),
-                    ],
-                  ),
+    final footer = Row(
+      children: [
+        Expanded(
+          child: Tooltip(
+            message: l?.tr('sidebar_switch_profile') ?? 'Changer de profil',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              hoverColor: AppColors.beige,
+              onTap: switchProfile,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Row(
+                  children: [
+                    avatar,
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.body(13.5, w: FontWeight.w700),
+                          ),
+                          Text(roleLabel, style: AppText.muted(12)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ]),
+              ),
             ),
           ),
         ),
-      ),
-      const SizedBox(width: 8),
-      SidebarBell(unread: unread, tooltip: bellLabel, onTap: openNotifications),
-    ]);
-    final collapsedFooter = Column(children: [
-      SidebarBell(unread: unread, tooltip: bellLabel, onTap: openNotifications),
-      const SizedBox(height: 8),
-      Tooltip(
-        message: '$name · $roleLabel',
-        child: InkWell(customBorder: const CircleBorder(), onTap: switchProfile, child: avatar),
-      ),
-    ]);
+        const SizedBox(width: 8),
+        SidebarBell(
+          unread: unread,
+          tooltip: bellLabel,
+          onTap: openNotifications,
+        ),
+      ],
+    );
+    final collapsedFooter = Column(
+      children: [
+        SidebarBell(
+          unread: unread,
+          tooltip: bellLabel,
+          onTap: openNotifications,
+        ),
+        const SizedBox(height: 8),
+        Tooltip(
+          message: '$name · $roleLabel',
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: switchProfile,
+            child: avatar,
+          ),
+        ),
+      ],
+    );
 
     return Scaffold(
       key: _shellKey,
@@ -442,7 +559,9 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
         width: 420,
         backgroundColor: AppColors.cream,
         shape: const RoundedRectangleBorder(),
-        child: NotificationsScreen(onClose: () => _shellKey.currentState?.closeEndDrawer()),
+        child: NotificationsScreen(
+          onClose: () => _shellKey.currentState?.closeEndDrawer(),
+        ),
       ),
       body: Row(
         children: [
@@ -457,22 +576,31 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
             collapsed: collapsed,
           ),
           Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final e in items)
-                  if (_visited.contains(e.key))
-                    Offstage(
-                      offstage: e.key != _activeKey,
-                      child: TickerMode(
-                        enabled: e.key == _activeKey,
-                        child: Navigator(
-                          key: _navKeys.putIfAbsent(e.key, () => GlobalKey<NavigatorState>()),
-                          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => e.screen()),
+            child: FreeLimitBlockedFrame(
+              salon: ref.watch(ownerSalonProvider).valueOrNull,
+              owner: _isOwnerProfile,
+              padding: const EdgeInsets.fromLTRB(28, 16, 28, 0),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (final e in items)
+                    if (_visited.contains(e.key))
+                      Offstage(
+                        offstage: e.key != _activeKey,
+                        child: TickerMode(
+                          enabled: e.key == _activeKey,
+                          child: Navigator(
+                            key: _navKeys.putIfAbsent(
+                              e.key,
+                              () => GlobalKey<NavigatorState>(),
+                            ),
+                            onGenerateRoute: (_) =>
+                                MaterialPageRoute(builder: (_) => e.screen()),
+                          ),
                         ),
                       ),
-                    ),
-              ],
+                ],
+              ),
             ),
           ),
         ],
@@ -504,7 +632,11 @@ class _MainAppScaffoldState extends ConsumerState<MainAppScaffold> {
 
     return Scaffold(
       backgroundColor: AppColors.cream,
-      body: screens[mobileIndex],
+      body: FreeLimitBlockedFrame(
+        salon: ref.watch(ownerSalonProvider).valueOrNull,
+        owner: _isOwnerProfile,
+        child: screens[mobileIndex],
+      ),
       bottomNavigationBar: _buildBottomNav(isGerant),
       floatingActionButton: _buildOwnerFAB(),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,

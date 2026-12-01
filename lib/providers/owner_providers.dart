@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/salon_model.dart';
@@ -32,6 +33,27 @@ final ownerSalonProvider = StreamProvider.autoDispose<SalonModel?>((ref) {
   return _db.getOwnerSalon(salonId);
 });
 
+/// Id du salon chargé (null tant que le doc n'est pas là). `select` : ne
+/// notifie que si l'id change, pas à chaque écriture sur le doc salon
+/// (compteurs, note, champs IA…) → les listeners dérivés restent ouverts.
+final ownerSalonIdProvider = Provider.autoDispose<String?>(
+    (ref) => ref.watch(ownerSalonProvider.select((a) => a.valueOrNull?.id)));
+
+/// Doc salon brut, pour les champs hors SalonModel (stripeConnect,
+/// botMessageQuota…). Un listener partagé par salonId au lieu d'un
+/// `.snapshots()` recréé à chaque build. null = pas encore chargé / absent.
+final salonDocDataProvider = StreamProvider.autoDispose
+    .family<Map<String, dynamic>?, String>((ref, salonId) => FirebaseFirestore
+        .instance
+        .collection('salons')
+        .doc(salonId)
+        .snapshots()
+        .map((s) => s.data()));
+
+/// Fuseau du salon, même principe que [ownerSalonIdProvider].
+final ownerSalonTimezoneProvider = Provider.autoDispose<String?>((ref) =>
+    ref.watch(ownerSalonProvider.select((a) => a.valueOrNull?.timezone)));
+
 /// Live stream of all appointments booked at the owner's salon.
 /// Returns an empty list until the salon document is loaded.
 ///
@@ -39,12 +61,11 @@ final ownerSalonProvider = StreamProvider.autoDispose<SalonModel?>((ref) {
 /// without ordering, so for big salons it returns an arbitrary 100
 /// appointments. Prefer the bounded providers below for new code:
 ///   - [ownerHomeAppointmentsProvider] — last 7d + next 7d (home dashboard)
-///   - [ownerNoShowWindowAppointmentsProvider] — last 6 months (no-show risk)
 ///   - [ownerAppointmentsRangeProvider] — period-selector driven (RDV list)
 final ownerAppointmentsProvider = StreamProvider.autoDispose<List<AppointmentModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
-  return _db.getSalonAppointments(salon.id);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
+  return _db.getSalonAppointments(salonId);
 });
 
 /// Live stream of appointments around "now" (last 7 days + next 7 days).
@@ -53,34 +74,15 @@ final ownerAppointmentsProvider = StreamProvider.autoDispose<List<AppointmentMod
 /// so reads scale with current activity, not lifetime salon history.
 final ownerHomeAppointmentsProvider =
     StreamProvider.autoDispose<List<AppointmentModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
   // Wall-clock-UTC bounds in the salon TZ (appointments are stored that
   // way); DateTime(...) local shifted the window by the device offset.
-  final now = TimezoneHelper.salonWallClockNow(salon.timezone);
+  final now = TimezoneHelper.salonWallClockNow(
+      ref.watch(ownerSalonTimezoneProvider));
   final start = DateTime.utc(now.year, now.month, now.day - 7);
   final end = DateTime.utc(now.year, now.month, now.day + 8);
-  return _db.streamSalonAppointmentsForRange(salon.id, start, end);
-});
-
-/// Live stream of the last 6 months + next 7 days of appointments.
-/// Used by:
-///   - `noShowRiskClientsProvider` (today's upcoming + per-salon history)
-///   - `agendaRiskClientsProvider` (next 7 days upcoming + history for the
-///     agenda risk badges)
-///
-/// Cancellation patterns are visible inside 6 months for most clients,
-/// so this trades a bit of accuracy on long-time clients for bounded
-/// reads (no full-history scan). The +7d forward window costs ~3% extra
-/// reads vs today-only and is negligible.
-final ownerNoShowWindowAppointmentsProvider =
-    StreamProvider.autoDispose<List<AppointmentModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
-  final now = TimezoneHelper.salonWallClockNow(salon.timezone);
-  final start = DateTime.utc(now.year, now.month - 6, now.day);
-  final end = DateTime.utc(now.year, now.month, now.day + 8);
-  return _db.streamSalonAppointmentsForRange(salon.id, start, end);
+  return _db.streamSalonAppointmentsForRange(salonId, start, end);
 });
 
 /// Live stream of appointments for the current calendar month (salon TZ).
@@ -94,12 +96,13 @@ final ownerNoShowWindowAppointmentsProvider =
 /// UTC) match these bounds without TZ conversion.
 final ownerCurrentMonthAppointmentsProvider =
     StreamProvider.autoDispose<List<AppointmentModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
-  final now = TimezoneHelper.salonWallClockNow(salon.timezone);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
+  final now = TimezoneHelper.salonWallClockNow(
+      ref.watch(ownerSalonTimezoneProvider));
   final start = DateTime.utc(now.year, now.month, 1);
   final end = DateTime.utc(now.year, now.month + 1, 1);
-  return _db.streamSalonAppointmentsForRange(salon.id, start, end);
+  return _db.streamSalonAppointmentsForRange(salonId, start, end);
 });
 
 /// Live stream of inventory items for the owner's salon.
@@ -108,38 +111,38 @@ final ownerCurrentMonthAppointmentsProvider =
 /// so we short-circuit before opening a doomed Firestore listener.
 final ownerInventoryProvider = StreamProvider.autoDispose<List<InventoryModel>>((ref) {
   if (ref.watch(employeeSessionProvider).valueOrNull != null) return Stream.value([]);
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
-  return _db.getInventory(salon.id);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
+  return _db.getInventory(salonId);
 });
 
 /// Live stream of all promotions for the owner's salon.
 final ownerPromotionsProvider = StreamProvider.autoDispose<List<PromotionModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
-  return _db.getPromotions(salon.id);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
+  return _db.getPromotions(salonId);
 });
 
 /// Live stream of all team members for the owner's salon.
 final ownerTeamProvider = StreamProvider.autoDispose<List<TeamMemberModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
-  return _db.getTeamMembers(salon.id);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
+  return _db.getTeamMembers(salonId);
 });
 
 /// Live stream of Before/After items for the owner's salon.
 final ownerBeforeAfterProvider =
     StreamProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
-  return _db.getBeforeAfterStream(salon.id);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
+  return _db.getBeforeAfterStream(salonId);
 });
 
 /// Live stream of all products for the owner's salon.
 final ownerProductsProvider = StreamProvider.autoDispose<List<ProductModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
-  return _db.getProducts(salon.id);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
+  return _db.getProducts(salonId);
 });
 
 /// Filter cutoff for the owner's orders stream. `null` = no cutoff (all
@@ -156,10 +159,10 @@ final ownerOrdersCutoffProvider = StateProvider<DateTime?>((ref) {
 /// Owner-only: the `orders where salonId` rule denies employees.
 final ownerOrdersProvider = StreamProvider.autoDispose<List<OrderModel>>((ref) {
   if (ref.watch(employeeSessionProvider).valueOrNull != null) return Stream.value([]);
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
   final since = ref.watch(ownerOrdersCutoffProvider);
-  return _db.getSalonOrders(salon.id, since: since);
+  return _db.getSalonOrders(salonId, since: since);
 });
 
 /// Owner salon's revenue for the CURRENT calendar month.
@@ -171,24 +174,26 @@ final ownerOrdersProvider = StreamProvider.autoDispose<List<OrderModel>>((ref) {
 /// (createAppointment / updateAppointmentStatus) and explicit refresh.
 final ownerCurrentMonthRevenueProvider =
     FutureProvider.autoDispose<double>((ref) async {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return 0.0;
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return 0.0;
   // Re-aggregate whenever a nearby appointment changes (e.g. the CF
   // auto-completing past RDV) — 1 read per change instead of a stale total.
   ref.watch(ownerHomeAppointmentsProvider);
-  final now = TimezoneHelper.salonWallClockNow(salon.timezone);
-  return _db.getMonthlyRevenue(salon.id, now.year, now.month);
+  final now = TimezoneHelper.salonWallClockNow(
+      ref.watch(ownerSalonTimezoneProvider));
+  return _db.getMonthlyRevenue(salonId, now.year, now.month);
 });
 
 /// Number of completed appointments during the current calendar month.
 /// Same aggregation pattern as [ownerCurrentMonthRevenueProvider].
 final ownerCurrentMonthCompletedCountProvider =
     FutureProvider.autoDispose<int>((ref) async {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return 0;
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return 0;
   ref.watch(ownerHomeAppointmentsProvider);
-  final now = TimezoneHelper.salonWallClockNow(salon.timezone);
-  return _db.getMonthlyCompletedCount(salon.id, now.year, now.month);
+  final now = TimezoneHelper.salonWallClockNow(
+      ref.watch(ownerSalonTimezoneProvider));
+  return _db.getMonthlyCompletedCount(salonId, now.year, now.month);
 });
 
 /// Rolling window for the appointments list view.
@@ -206,11 +211,12 @@ final appointmentsPeriodProvider =
 /// no hard limit, server-side filtered by dateTime.
 final ownerAppointmentsRangeProvider =
     StreamProvider.autoDispose<List<AppointmentModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
   final period = ref.watch(appointmentsPeriodProvider);
 
-  final now = TimezoneHelper.salonWallClockNow(salon.timezone);
+  final now = TimezoneHelper.salonWallClockNow(
+      ref.watch(ownerSalonTimezoneProvider));
   final start = switch (period) {
     AppointmentsPeriod.lastWeek =>
       DateTime.utc(now.year, now.month, now.day - 7),
@@ -221,7 +227,7 @@ final ownerAppointmentsRangeProvider =
   // End = far future so upcoming bookings stay visible regardless of period.
   final end = DateTime.utc(now.year + 5);
 
-  return _db.streamSalonAppointmentsForRange(salon.id, start, end);
+  return _db.streamSalonAppointmentsForRange(salonId, start, end);
 });
 
 /// Period selector for the statistics screen.
@@ -284,11 +290,12 @@ final statisticsPeriodProvider =
 /// Server-side filtered by [statisticsPeriodProvider] — no limit.
 final ownerStatisticsAppointmentsProvider =
     StreamProvider.autoDispose<List<AppointmentModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
   final period = ref.watch(statisticsPeriodProvider);
-  final r = resolveStatisticsRange(period, salon.timezone);
-  return _db.streamSalonAppointmentsForRange(salon.id, r.start, r.end);
+  final r = resolveStatisticsRange(
+      period, ref.watch(ownerSalonTimezoneProvider));
+  return _db.streamSalonAppointmentsForRange(salonId, r.start, r.end);
 });
 
 /// Period selector for the "Clients" screen — controls how far back the
@@ -299,12 +306,36 @@ enum ClientsPeriod { last6Months, lastYear, all }
 final clientsPeriodProvider =
     StateProvider<ClientsPeriod>((_) => ClientsPeriod.last6Months);
 
+/// Taille de page de l'écran Clients (« Charger plus » ajoute 100).
+/// Revient à 100 quand la période change.
+const clientsPageSize = 100;
+final clientsPageLimitProvider = StateProvider.autoDispose<int>((ref) {
+  ref.watch(clientsPeriodProvider);
+  return clientsPageSize;
+});
+
+/// Recherche serveur dans le registre (nom ou téléphone), au-delà des pages.
+final clientSearchProvider =
+    FutureProvider.autoDispose.family<List<ClientSummaryModel>, String>((ref, query) async {
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return const [];
+  return _db.searchClientSummaries(salonId, query);
+});
+
+/// Nouvelles clientes du mois en cours (count() serveur, 1 lecture).
+final newClientsThisMonthProvider = FutureProvider.autoDispose<int>((ref) async {
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return 0;
+  final now = DateTime.now().toUtc();
+  return _db.countNewClientSummaries(salonId, DateTime.utc(now.year, now.month, 1));
+});
+
 /// Live stream of the `clientSummaries` ledger for the owner's salon,
 /// filtered by the selected period. Nothing is recomputed client-side.
 final ownerClientSummariesProvider =
     StreamProvider.autoDispose<List<ClientSummaryModel>>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
   final period = ref.watch(clientsPeriodProvider);
   final now = DateTime.now();
   DateTime? since;
@@ -319,7 +350,7 @@ final ownerClientSummariesProvider =
       since = null;
       break;
   }
-  return _db.streamClientSummaries(salon.id, since: since);
+  return _db.streamClientSummaries(salonId, since: since, limit: ref.watch(clientsPageLimitProvider));
 });
 
 /// Unread in-app notifications of the signed-in user (header badge).
@@ -339,9 +370,9 @@ final unreadNotificationsCountProvider =
 final ownerStatisticsOrdersProvider =
     StreamProvider.autoDispose<List<OrderModel>>((ref) {
   if (ref.watch(employeeSessionProvider).valueOrNull != null) return Stream.value([]);
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value([]);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value([]);
   final r = resolveStatisticsRange(
-      ref.watch(statisticsPeriodProvider), salon.timezone);
-  return _db.getSalonOrders(salon.id, since: r.start);
+      ref.watch(statisticsPeriodProvider), ref.watch(ownerSalonTimezoneProvider));
+  return _db.getSalonOrders(salonId, since: r.start);
 });

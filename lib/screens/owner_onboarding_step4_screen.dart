@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:flutter/material.dart';
 
 import '../models/team_member_model.dart';
@@ -14,6 +16,9 @@ import '../services/onboarding_progress.dart';
 import '../services/plan_config.dart';
 import '../models/salon_model.dart';
 import 'registration_success_screen.dart';
+import 'claim_onboarding_screen.dart';
+import 'owner_set_location_screen.dart';
+import '../services/claim_intent.dart';
 import '../services/app_localizations.dart';
 import '../widgets/service_form_dialog.dart';
 import '../utils/currency_helper.dart';
@@ -60,6 +65,27 @@ class _OwnerOnboardingStep4ScreenState
   bool _isLoading = false;
   final _databaseService = DatabaseService();
   final List<ServiceEntry> _services = [];
+
+  @override
+  void initState() {
+    super.initState();
+    // « C'est mon salon » : prestations déjà choisies dans la checklist,
+    // assignées par défaut à toute l'équipe (modifiables ici).
+    final pre = widget.salonData['services'];
+    if (pre is List && pre.isNotEmpty) {
+      final team = widget.teamMembers.map((m) => m.name).toSet();
+      for (final raw in pre) {
+        if (raw is! Map) continue;
+        _services.add(ServiceEntry(
+          name: (raw['name'] ?? '').toString(),
+          category: (raw['category'] ?? 'Beauté').toString(),
+          price: (raw['price'] as num?)?.toDouble() ?? 0,
+          durationMins: (raw['duration'] as num?)?.toInt() ?? 60,
+          assignedMemberNames: {...team},
+        ));
+      }
+    }
+  }
 
   // ── Finish setup ─────────────────────────────────────────────────────────────
 
@@ -186,11 +212,30 @@ class _OwnerOnboardingStep4ScreenState
       // Firebase signups that abandon at step 1. Fire-and-forget.
       unawaited(FbEventsService.logSalonCreated());
       if (mounted) {
+        final claimed = widget.salonData['claimedListingId'] != null;
+        if (claimed) await ClaimIntent.clear();
+        if (!mounted) return;
+        // « Ajouter mon salon » par le site : position obligatoire (épingle
+        // sur la carte ou GPS du navigateur) avant de terminer.
+        if (kIsWeb && !claimed) {
+          var placed = false;
+          while (!placed && mounted) {
+            placed = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => OwnerSetLocationScreen(salon: salon),
+                  ),
+                ) ==
+                true;
+          }
+          if (!mounted) return;
+        }
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) =>
-                const RegistrationSuccessScreen(isOwner: true),
+            builder: (context) => claimed
+                ? ClaimDoneScreen(salonData: finalSalonData)
+                : const RegistrationSuccessScreen(isOwner: true),
           ),
         );
       }

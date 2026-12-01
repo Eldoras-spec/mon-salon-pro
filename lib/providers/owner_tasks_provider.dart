@@ -34,6 +34,8 @@ class NoShowRiskClient {
   });
 
   final String clientId;
+
+  /// Vide si inconnu : l'écran affiche alors « Client » traduit.
   final String clientName;
   final String? clientPhone;
   final int totalPast;
@@ -76,16 +78,16 @@ class OwnerTask {
 /// Firestore listener.
 final unreadMessagesCountProvider = StreamProvider.autoDispose<int>((ref) {
   if (ref.watch(employeeSessionProvider).valueOrNull != null) return Stream.value(0);
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value(0);
-  return MessageService().getOwnerUnreadCount(salon.id);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value(0);
+  return MessageService().getOwnerUnreadCount(salonId);
 });
 
 /// Orders still waiting for owner confirmation. Card orders awaiting
 /// payment are excluded — the owner can't validate them (only cancel),
 /// so surfacing them as a "to confirm" task would mislead. They flip to
 /// confirmed automatically via the Stripe webhook once paid.
-final pendingOrdersCountProvider = Provider<int>((ref) {
+final pendingOrdersCountProvider = Provider.autoDispose<int>((ref) {
   final orders = ref.watch(ownerOrdersProvider).valueOrNull ?? [];
   return orders.where((o) {
     if (o.status != 'pending') return false;
@@ -101,7 +103,7 @@ bool _isConfirmedActive(o) =>
     o.status == 'confirmed' ||
     (o.status == 'pending' && o.paymentStatus == 'paid');
 
-final ordersToDeliverCountProvider = Provider<int>((ref) {
+final ordersToDeliverCountProvider = Provider.autoDispose<int>((ref) {
   final orders = ref.watch(ownerOrdersProvider).valueOrNull ?? [];
   return orders
       .where((o) => _isConfirmedActive(o) && o.deliveryMethod == 'delivery')
@@ -112,28 +114,34 @@ final ordersToDeliverCountProvider = Provider<int>((ref) {
 /// Server-side filtered by `createdAt` — rating is filtered client-side
 /// because the dataset is bounded by the 7-day window.
 final badReviewsCountProvider = StreamProvider.autoDispose<int>((ref) {
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value(0);
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value(0);
   final cutoff = DateTime.now().subtract(const Duration(days: 7));
   return _db
-      .streamRecentReviews(salon.id, cutoff)
+      .streamRecentReviews(salonId, cutoff)
       .map((reviews) => reviews.where((r) => r.rating <= 2).length);
 });
 
 /// Google review rewards waiting for owner validation.
+/// Liste partagée : compteur des tâches + écran Promotions (un seul listener).
 ///
 /// Owner-only: `reviewRewards where salonId` rule denies employees.
-final pendingRewardsCountProvider = StreamProvider.autoDispose<int>((ref) {
-  if (ref.watch(employeeSessionProvider).valueOrNull != null) return Stream.value(0);
-  final salon = ref.watch(ownerSalonProvider).valueOrNull;
-  if (salon == null) return Stream.value(0);
-  return _db
-      .getPendingReviewRewards(salon.id)
-      .map<int>((List<ReviewRewardModel> list) => list.length);
+final pendingReviewRewardsProvider =
+    StreamProvider.autoDispose<List<ReviewRewardModel>>((ref) {
+  if (ref.watch(employeeSessionProvider).valueOrNull != null) {
+    return Stream.value(const []);
+  }
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return Stream.value(const []);
+  return _db.getPendingReviewRewards(salonId);
 });
 
+/// Nombre d'avis en attente, dérivé de [pendingReviewRewardsProvider].
+final pendingRewardsCountProvider = Provider.autoDispose<AsyncValue<int>>(
+    (ref) => ref.watch(pendingReviewRewardsProvider).whenData((l) => l.length));
+
 /// Inventory items at or below their low-stock threshold.
-final lowStockCountProvider = Provider<int>((ref) {
+final lowStockCountProvider = Provider.autoDispose<int>((ref) {
   final inv = ref.watch(ownerInventoryProvider).valueOrNull ?? [];
   return inv.where((i) => i.isLow).length;
 });
@@ -154,14 +162,19 @@ final noShowRiskClientsProvider =
     FutureProvider.autoDispose<List<NoShowRiskClient>>((ref) async {
   // 6-month window is enough to read a client's cancellation rate;
   // avoids the lifetime-history scan of `ownerAppointmentsProvider`.
-  final appointments = ref.watch(ownerNoShowWindowAppointmentsProvider).valueOrNull ?? [];
+  // RDV à venir : fenêtre ±7 j déjà chargée par l'accueil. L'historique par
+  // cliente vient des compteurs serveur salons/{id}/clientRisk (trigger
+  // maintainClientRisk), plus de lecture de 6 mois de RDV.
+  final appointments = ref.watch(ownerHomeAppointmentsProvider).valueOrNull ?? [];
   if (appointments.isEmpty) return [];
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return [];
 
   // `appointments[i].dateTime` is wall-clock-UTC of the salon TZ, so
   // "today" must be the salon's wall-clock-UTC midnight — not the
   // device's. A device in UTC reading a Casa salon would otherwise see
   // "today" shift by 1h and mis-bucket boundary RDVs.
-  final salonTz = ref.watch(ownerSalonProvider).valueOrNull?.timezone;
+  final salonTz = ref.watch(ownerSalonTimezoneProvider);
   final todayStart = TimezoneHelper.salonWallClockTodayStart(salonTz);
   final todayEnd = todayStart.add(const Duration(days: 1));
 
@@ -184,22 +197,17 @@ final noShowRiskClientsProvider =
     if (seenClients.contains(key)) continue;
     seenClients.add(key);
 
-    // ── Tier 1: per-salon history ───────────────────────────────────
-    final past = appointments.where((a) =>
-        riskKeyFor(a) == key &&
-        a.dateTime.isBefore(todayStart)).toList();
-    if (past.length >= 2) {
+    // ── Tier 1: per-salon history (compteurs serveur) ───────────────
+    final (pastCount, cancelled) = await _salonRiskOf(salonId, key);
+    if (pastCount >= 2) {
       // No-shows weigh like cancellations: they are the risk itself.
-      final cancelled = past
-          .where((a) => a.status == 'cancelled' || a.status == 'no_show')
-          .length;
-      final rate = ((cancelled / past.length) * 100).round();
+      final rate = ((cancelled / pastCount) * 100).round();
       if (rate >= 25) {
         results.add(NoShowRiskClient(
           clientId: appt.clientId,
-          clientName: appt.clientName ?? 'Client',
+          clientName: appt.clientName ?? '',
           clientPhone: appt.clientPhone,
-          totalPast: past.length,
+          totalPast: pastCount,
           cancelledPast: cancelled,
           rate: rate,
           todayAppt: appt,
@@ -219,7 +227,7 @@ final noShowRiskClientsProvider =
       if (totalPastLifetime < 3 || rateLifetime < 30) continue;
       results.add(NoShowRiskClient(
         clientId: appt.clientId,
-        clientName: appt.clientName ?? 'Client',
+        clientName: appt.clientName ?? '',
         clientPhone: appt.clientPhone,
         totalPast: totalPastLifetime,
         cancelledPast: cancelledLifetime,
@@ -238,7 +246,7 @@ final noShowRiskClientsProvider =
 });
 
 /// Count of high-risk clients with appointment today.
-final noShowRiskCountProvider = Provider<int>((ref) {
+final noShowRiskCountProvider = Provider.autoDispose<int>((ref) {
   return ref.watch(noShowRiskClientsProvider).valueOrNull?.length ?? 0;
 });
 
@@ -266,11 +274,13 @@ class AgendaRiskInfo {
 /// window is widened from "today" to "today + 7 days".
 final agendaRiskClientsProvider =
     FutureProvider.autoDispose<Map<String, AgendaRiskInfo>>((ref) async {
-  final appointments = ref.watch(ownerNoShowWindowAppointmentsProvider).valueOrNull ?? [];
+  final appointments = ref.watch(ownerHomeAppointmentsProvider).valueOrNull ?? [];
   if (appointments.isEmpty) return {};
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return {};
 
   // Salon-TZ wall-clock midnight — see noShowRiskClientsProvider for why.
-  final salonTz = ref.watch(ownerSalonProvider).valueOrNull?.timezone;
+  final salonTz = ref.watch(ownerSalonTimezoneProvider);
   final todayStart = TimezoneHelper.salonWallClockTodayStart(salonTz);
   final windowEnd = todayStart.add(const Duration(days: 8));
 
@@ -290,20 +300,15 @@ final agendaRiskClientsProvider =
     if (processed.contains(key)) continue;
     processed.add(key);
 
-    // Tier 1: per-salon history
-    final past = appointments.where((a) =>
-        riskKeyFor(a) == key &&
-        a.dateTime.isBefore(todayStart)).toList();
-    if (past.length >= 2) {
+    // Tier 1: per-salon history (compteurs serveur)
+    final (pastCount, cancelled) = await _salonRiskOf(salonId, key);
+    if (pastCount >= 2) {
       // No-shows weigh like cancellations: they are the risk itself.
-      final cancelled = past
-          .where((a) => a.status == 'cancelled' || a.status == 'no_show')
-          .length;
-      final rate = ((cancelled / past.length) * 100).round();
+      final rate = ((cancelled / pastCount) * 100).round();
       if (rate >= 25) {
         results[key] = AgendaRiskInfo(
           rate: rate,
-          totalPast: past.length,
+          totalPast: pastCount,
           cancelledPast: cancelled,
           isCrossSalon: false,
         );
@@ -336,7 +341,7 @@ final agendaRiskClientsProvider =
 // ── Aggregator ───────────────────────────────────────────────────────────────
 
 /// Combined list of non-empty tasks, ordered by priority.
-final ownerTasksProvider = Provider<List<OwnerTask>>((ref) {
+final ownerTasksProvider = Provider.autoDispose<List<OwnerTask>>((ref) {
   final unread = ref.watch(unreadMessagesCountProvider).valueOrNull ?? 0;
   final orders = ref.watch(pendingOrdersCountProvider);
   final toDeliver = ref.watch(ordersToDeliverCountProvider);
@@ -374,6 +379,23 @@ final ownerTasksProvider = Provider<List<OwnerTask>>((ref) {
 // every emission of the appointments window; without this each run re-read
 // clientReputation for every client of the day.
 final Map<String, ({DateTime at, Map<String, dynamic>? data})> _repCache = {};
+
+/// Compteurs serveur d'une cliente dans ce salon (past, cancelled), mis en
+/// cache pour la session : une lecture par cliente au plus.
+final _salonRiskCache = <String, (int, int)>{};
+Future<(int, int)> _salonRiskOf(String salonId, String key) async {
+  final k = '$salonId/$key';
+  final hit = _salonRiskCache[k];
+  if (hit != null) return hit;
+  try {
+    final d = await FirebaseFirestore.instance
+        .collection('salons').doc(salonId).collection('clientRisk').doc(key).get();
+    final v = ((d.data()?['past'] as num?)?.toInt() ?? 0, (d.data()?['cancelled'] as num?)?.toInt() ?? 0);
+    return _salonRiskCache[k] = v;
+  } catch (_) {
+    return (0, 0); // règles / réseau : pas de faux positif
+  }
+}
 
 Future<Map<String, dynamic>?> _reputationOf(String clientId) async {
   final hit = _repCache[clientId];

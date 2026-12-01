@@ -581,6 +581,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                       SizedBox(
                         width: 240,
                         child: TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
                           controller: _searchCtrl,
                           onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
                           style: AppText.body(14, w: FontWeight.w600),
@@ -654,6 +655,7 @@ class _OwnerAgendaScreenState extends ConsumerState<OwnerAgendaScreen> {
                 Padding(
                   padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
                   child: TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
                     controller: _searchCtrl,
                     autofocus: true,
                     textInputAction: TextInputAction.search,

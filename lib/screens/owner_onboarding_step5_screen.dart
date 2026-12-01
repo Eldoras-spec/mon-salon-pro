@@ -5,7 +5,6 @@ import '../models/team_member_model.dart';
 import '../providers/team_providers.dart';
 import '../services/database_service.dart';
 import '../services/onboarding_progress.dart';
-import '../services/plan_config.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../services/app_localizations.dart';
@@ -34,14 +33,6 @@ class _OwnerOnboardingStep5ScreenState
 
   String get _salonId =>
       (widget.salonData['ownerId'] as String?) ?? '';
-
-  String get _plan =>
-      (widget.salonData['plan'] as String?) ?? PlanConfig.planFree;
-
-  bool get _isFreePlan => _plan == PlanConfig.planFree;
-
-  bool get _atFreeCap =>
-      _isFreePlan && _members.length >= PlanConfig.freeTeamMemberCap;
 
   @override
   void initState() {
@@ -96,10 +87,6 @@ class _OwnerOnboardingStep5ScreenState
   }
 
   void _showAddMemberSheet() {
-    if (_atFreeCap) {
-      _showFreeCapDialog();
-      return;
-    }
     Widget sheet() => _OnboardingMemberSheet(
           salonId: _salonId,
           onAdded: (member) {
@@ -128,43 +115,6 @@ class _OwnerOnboardingStep5ScreenState
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => sheet(),
-    );
-  }
-
-  void _showFreeCapDialog() {
-    final l = AppLocalizations.of(context);
-    showDialog(
-      context: context,
-      builder: (dCtx) => AlertDialog(
-        icon: Container(
-          width: 56,
-          height: 56,
-          decoration: const BoxDecoration(
-            color: AppColors.amberBg,
-            shape: BoxShape.circle,
-          ),
-          child: const Icon(Icons.group_add_outlined,
-              color: AppColors.amberFg, size: 28),
-        ),
-        title: Text(
-          l?.tr('team_cap_title') ?? 'Limite du plan Free',
-          textAlign: TextAlign.center,
-          style: AppText.title(21),
-        ),
-        content: Text(
-          l?.tr('team_cap_body') ??
-              'Le plan Free autorise jusqu\'à 5 employés. Passez au plan Essentiel pour une équipe illimitée (1 mois offert).',
-          textAlign: TextAlign.center,
-          style: AppText.body(14, c: AppColors.textMuted, h: 1.5),
-        ),
-        actions: [
-          PrimaryButton(
-            l?.tr('common_ok') ?? 'OK',
-            height: 48,
-            onTap: () => Navigator.pop(dCtx),
-          ),
-        ],
-      ),
     );
   }
 
@@ -243,24 +193,6 @@ class _OwnerOnboardingStep5ScreenState
           icon: Icons.person_add_alt_1_outlined,
           onTap: _showAddMemberSheet,
         ),
-        if (_isFreePlan)
-          Row(
-            children: [
-              const Icon(Icons.info_outline_rounded,
-                  size: 15, color: AppColors.textMuted),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  (l?.tr('onb_team_free_cap_hint') ??
-                          'Jusqu\'à {count} membres sur Free')
-                      .replaceAll(
-                          '{count}', '${PlanConfig.freeTeamMemberCap}'),
-                  style: AppText.body(13,
-                      w: FontWeight.w600, c: AppColors.textMuted),
-                ),
-              ),
-            ],
-          ),
 
         // Continue — greyed while the team is empty (tap still explains why).
         PrimaryButton(
@@ -418,6 +350,7 @@ class _OnboardingMemberSheetState extends State<_OnboardingMemberSheet> {
                 const SizedBox(height: 18),
                 FieldLabel(l?.tr('team_name_label') ?? 'Nom complet *'),
                 TextFormField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
                   controller: _nameCtrl,
                   style: AppText.body(14.5, w: FontWeight.w600),
                   decoration: _inputDeco(

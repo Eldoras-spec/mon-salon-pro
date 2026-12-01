@@ -11,6 +11,8 @@ import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'login_screen.dart' show AuthLoadingButton, AuthTextField;
 import 'owner_onboarding_step1_screen.dart';
+import 'claim_onboarding_screen.dart';
+import '../services/claim_intent.dart';
 import 'terms_screen.dart';
 import 'privacy_policy_screen.dart';
 
@@ -110,10 +112,14 @@ class _BasicRegistrationScreenState
       if (existingUserId != null) {
         if (mounted) {
           setState(() => _isLoading = false);
+          final claimId = await ClaimIntent.get();
+          if (!mounted) return;
           Navigator.push(
             context,
             MaterialPageRoute(
-              builder: (context) => const OwnerOnboardingStep1Screen(),
+              builder: (context) => claimId != null
+                  ? ClaimOnboardingScreen(placeId: claimId)
+                  : const OwnerOnboardingStep1Screen(),
             ),
           );
         }

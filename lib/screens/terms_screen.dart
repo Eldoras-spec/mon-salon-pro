@@ -103,7 +103,7 @@ class TermsScreen extends StatelessWidget {
         (
           '12. Contact',
           'Pour toute question relative à ces conditions, vous pouvez nous contacter à :\n\n'
-              'Email : contact@blagence.com',
+              'Email : contact@monsalonmaroc.ma',
         ),
       ],
     );

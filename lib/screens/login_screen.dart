@@ -1,5 +1,8 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../models/user_model.dart';
 import '../providers/auth_providers.dart';
 import '../services/app_localizations.dart';
+import '../services/auth_service.dart' show SocialSignInOutcome;
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import '../widgets/auth_web.dart';
@@ -178,6 +182,94 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
   }
 
+  /// Connexion en cours par Apple ('apple') ou Google ('google').
+  String? _socialBusy;
+
+  /// Apple / Google : téléphone (iOS, Android) et web. Pas sur l'app Windows.
+  bool get _socialAvailable =>
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.android;
+
+  Future<void> _handleSocial({required bool apple}) async {
+    if (_socialBusy != null || _isLoading) return;
+    setState(() => _socialBusy = apple ? 'apple' : 'google');
+    final l = AppLocalizations.of(context);
+    try {
+      final authService = ref.read(authServiceProvider);
+      final outcome = await authService.signInWithSocial(apple: apple);
+      if (outcome == SocialSignInOutcome.canceled) return;
+      if (outcome == SocialSignInOutcome.clientAccount) {
+        await signOutAll(ref);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(l?.tr('login_client_account_error') ??
+                "Ce compte est un compte client. Veuillez utiliser l'application Mon Salon pour vous connecter."),
+            backgroundColor: Colors.redAccent,
+          ));
+        }
+        return;
+      }
+      // Même remise à zéro que la connexion par e-mail (jeton + profil).
+      await FirebaseAuth.instance.currentUser?.getIdToken(true);
+      ref.invalidate(userModelProvider);
+      ref.invalidate(userStreamProvider);
+      ref.invalidate(employeeSessionProvider);
+      // Nouveau compte : le routeur affiche l'onboarding du salon.
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).popUntil((r) => r.isFirst);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final s = e.toString().toLowerCase();
+      String message = l?.tr('login_error_generic') ?? 'Une erreur est survenue';
+      if (s.contains('account-exists-with-different-credential')) {
+        message = l?.tr('login_social_conflict') ??
+            'Un compte existe déjà avec cet e-mail. Connectez-vous avec votre mot de passe.';
+      } else if (s.contains('network-request-failed')) {
+        message = l?.tr('login_error_network') ?? 'Erreur réseau, vérifiez votre connexion';
+      } else if (s.contains('blocking-function-error-response') || s.contains('resource-exhausted')) {
+        message = l?.tr('register_error_rate_limit') ?? 'Trop de comptes créés. Réessayez plus tard.';
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
+      );
+    } finally {
+      if (mounted) setState(() => _socialBusy = null);
+    }
+  }
+
+  Widget _socialButton({required bool apple, required String label}) {
+    final busy = _socialBusy == (apple ? 'apple' : 'google');
+    final fg = apple ? Colors.white : AppColors.greenDeep;
+    return SizedBox(
+      height: 52,
+      child: OutlinedButton(
+        onPressed: _socialBusy != null || _isLoading ? null : () => _handleSocial(apple: apple),
+        style: OutlinedButton.styleFrom(
+          backgroundColor: apple ? Colors.black : Colors.white,
+          disabledBackgroundColor: apple ? Colors.black : Colors.white,
+          foregroundColor: fg,
+          side: BorderSide(color: apple ? Colors.black : AppColors.border, width: 1.2),
+          shape: const StadiumBorder(),
+        ),
+        child: busy
+            ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
+            : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                apple
+                    ? const Icon(Icons.apple, size: 22, color: Colors.white)
+                    : const FaIcon(FontAwesomeIcons.google, size: 17, color: Color(0xFF4285F4)),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(label,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.body(15).copyWith(fontWeight: FontWeight.w600, color: fg)),
+                ),
+              ]),
+      ),
+    );
+  }
+
   void _handleForgotPassword() {
     Navigator.push(
       context,
@@ -319,16 +411,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 loading: _isLoading,
                 onTap: _handleLogin,
               ),
+              if (_socialAvailable) ...[
+                const SizedBox(height: 14),
+                Row(children: [
+                  const Expanded(child: Divider(color: AppColors.border)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(l?.tr('login_or') ?? 'ou', style: AppText.muted(13)),
+                  ),
+                  const Expanded(child: Divider(color: AppColors.border)),
+                ]),
+                const SizedBox(height: 14),
+                // Pas de bouton Apple sur Android (décision 29/11) : Google suffit ;
+                // il reste sur iPhone et sur le web.
+                if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) ...[
+                  _socialButton(apple: true, label: l?.tr('login_apple') ?? 'Continuer avec Apple'),
+                  const SizedBox(height: 10),
+                ],
+                _socialButton(apple: false, label: l?.tr('login_google') ?? 'Continuer avec Google'),
+                const SizedBox(height: 8),
+              ],
               const SizedBox(height: 4),
 
-              // Web dashboard: no sign-up — accounts are created in the
-              // mobile app (store badges).
-              if (kIsWeb) ...[
-                const SizedBox(height: 16),
-                const AuthStoreFooter(),
-              ],
-              // Create account link (mobile only).
-              if (!kIsWeb)
+              // 2026-11-25 : inscription ouverte aussi sur le web (« C'est mon
+              // salon » / « Ajouter mon salon » depuis le site).
               Center(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
@@ -465,6 +571,7 @@ class _AuthTextFieldState extends State<AuthTextField> {
       children: [
         FieldLabel(widget.label),
         TextFormField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
           controller: widget.controller,
           validator: widget.validator,
           keyboardType: widget.keyboardType,

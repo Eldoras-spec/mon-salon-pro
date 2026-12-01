@@ -681,6 +681,7 @@ class _SubOptionsIllustrationState extends State<_SubOptionsIllustration>
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return AnimatedBuilder(
       animation: _ctrl,
       builder: (_, __) {
@@ -694,23 +695,24 @@ class _SubOptionsIllustrationState extends State<_SubOptionsIllustration>
                 _step(
                   t: _phase(0.0, 0.3),
                   index: 1,
-                  label: 'Coupe',
-                  value: 'Femme',
+                  label: l?.tr('tutorial_options_demo_cut') ?? 'Coupe',
+                  value: l?.tr('tutorial_options_demo_women') ?? 'Femme',
                   done: true,
                 ),
                 _connector(t: _phase(0.25, 0.4)),
                 _step(
                   t: _phase(0.35, 0.65),
                   index: 2,
-                  label: 'Couleur',
-                  value: 'Châtain',
+                  label: l?.tr('tutorial_options_demo_color') ?? 'Couleur',
+                  value:
+                      l?.tr('tutorial_options_demo_chestnut') ?? 'Châtain',
                   done: true,
                 ),
                 _connector(t: _phase(0.6, 0.75)),
                 _step(
                   t: _phase(0.7, 1.0),
                   index: 3,
-                  label: 'Finition',
+                  label: l?.tr('tutorial_options_demo_finish') ?? 'Finition',
                   value: '',
                   done: false,
                   active: true,
@@ -914,6 +916,7 @@ class _KebabIntroIllustrationState extends State<_KebabIntroIllustration>
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return AnimatedBuilder(
       animation: Listenable.merge([_ctrl, _pulse, _tap]),
       builder: (_, __) {
@@ -1051,13 +1054,16 @@ class _KebabIntroIllustrationState extends State<_KebabIntroIllustration>
                               t: item1T,
                               icon: Icons.photo_library,
                               color: AppColors.plumFg,
-                              label: 'Galerie',
+                              label: l?.tr('tutorial_options_menu_gallery') ??
+                                  'Galerie',
                             ),
                             _menuItem(
                               t: item2T,
                               icon: Icons.account_tree,
                               color: AppColors.brand600,
-                              label: 'Sous-options',
+                              label:
+                                  l?.tr('tutorial_options_menu_suboptions') ??
+                                      'Sous-options',
                             ),
                             _menuItem(
                               t: item3T,

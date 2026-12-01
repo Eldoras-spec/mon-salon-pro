@@ -188,7 +188,6 @@ void invalidateOwnerScopedProviders(WidgetRef ref) {
   ref.invalidate(ownerSalonProvider);
   ref.invalidate(ownerAppointmentsProvider);
   ref.invalidate(ownerHomeAppointmentsProvider);
-  ref.invalidate(ownerNoShowWindowAppointmentsProvider);
   ref.invalidate(ownerCurrentMonthAppointmentsProvider);
   ref.invalidate(ownerInventoryProvider);
   ref.invalidate(ownerPromotionsProvider);
@@ -203,6 +202,7 @@ void invalidateOwnerScopedProviders(WidgetRef ref) {
   ref.invalidate(unreadMessagesCountProvider);
   ref.invalidate(badReviewsCountProvider);
   ref.invalidate(pendingRewardsCountProvider);
+  ref.invalidate(pendingReviewRewardsProvider);
   ref.invalidate(noShowRiskClientsProvider);
   ref.invalidate(agendaRiskClientsProvider);
   ref.invalidate(ownerConversationsProvider);

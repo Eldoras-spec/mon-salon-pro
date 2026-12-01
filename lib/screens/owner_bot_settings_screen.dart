@@ -2356,6 +2356,7 @@ class _AllergensCardState extends State<_AllergensCard> {
           children: [
             Expanded(
               child: TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
                 controller: _ctrl,
                 onSubmitted: _add,
                 style: AppText.body(14.5, w: FontWeight.w600),

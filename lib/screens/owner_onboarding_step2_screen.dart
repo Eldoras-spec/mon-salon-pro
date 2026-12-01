@@ -1,7 +1,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import '../services/media_store.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
@@ -15,6 +15,7 @@ import '../services/app_localizations.dart';
 import 'owner_onboarding_step1_screen.dart'
     show OnboardingStepScaffold, OnboardingPrimaryButton;
 import 'owner_onboarding_step3_screen.dart';
+import 'owner_onboarding_step5_screen.dart';
 
 class OwnerOnboardingStep2Screen extends StatefulWidget {
   final Map<String, dynamic> salonData;
@@ -50,14 +51,10 @@ class _OwnerOnboardingStep2ScreenState
 
   // ── Upload helper ────────────────────────────────────────────────────────────
 
-  Future<String?> _uploadToStorage(XFile file, String storagePath) async {
-    final ref = FirebaseStorage.instance.ref().child(storagePath);
-    await MediaCompressor.upload(
-      ref,
-      file,
-      SettableMetadata(cacheControl: 'public, max-age=604800'),
-    );
-    return await ref.getDownloadURL();
+  // R2 : salons/{uid}/{folder}/… (le salon n'existe pas encore, mais son id
+  // sera l'uid du propriétaire).
+  Future<String?> _uploadToStorage(XFile file, String uid, String folder) async {
+    return MediaStore.uploadFile(file, kind: 'salon', salonId: uid, folder: folder);
   }
 
   // ── Cover photo ──────────────────────────────────────────────────────────────
@@ -93,9 +90,7 @@ class _OwnerOnboardingStep2ScreenState
       if (uid == null) {
         throw StateError('Not authenticated');
       }
-      final path =
-          'salon_images/$uid/cover_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final url = await _uploadToStorage(file, path);
+      final url = await _uploadToStorage(file, uid, 'cover');
       if (mounted) {
         setState(() {
           _coverPhotoUrl = url;
@@ -164,9 +159,7 @@ class _OwnerOnboardingStep2ScreenState
       if (uid == null) {
         throw StateError('Not authenticated');
       }
-      final path =
-          'salon_images/$uid/gallery_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final url = await _uploadToStorage(file, path);
+      final url = await _uploadToStorage(file, uid, 'gallery');
       if (mounted) {
         setState(() {
           _galleryItems[index]['url'] = url;
@@ -214,7 +207,6 @@ class _OwnerOnboardingStep2ScreenState
     }
 
     final file = result.file;
-    final ext = file.path.split('.').last;
     final index = _galleryItems.length;
 
     setState(() {
@@ -231,9 +223,7 @@ class _OwnerOnboardingStep2ScreenState
       if (uid == null) {
         throw StateError('Not authenticated');
       }
-      final path =
-          'salon_images/$uid/gallery_${DateTime.now().millisecondsSinceEpoch}.$ext';
-      final url = await _uploadToStorage(file, path);
+      final url = await _uploadToStorage(file, uid, 'gallery');
       if (mounted) {
         setState(() {
           _galleryItems[index]['url'] = url;
@@ -319,6 +309,17 @@ class _OwnerOnboardingStep2ScreenState
     ];
     updatedData['images'] = allImages;
     updatedData['logoUrl'] = _coverPhotoUrl;
+    // « C'est mon salon » : horaires déjà validés dans la checklist → équipe.
+    if (updatedData['claimedListingId'] != null) {
+      OnboardingProgress.save(step: 5, stepName: 'team', data: updatedData);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OwnerOnboardingStep5Screen(salonData: updatedData),
+        ),
+      );
+      return;
+    }
     OnboardingProgress.save(step: 4, stepName: 'hours', data: updatedData);
 
     Navigator.push(

@@ -246,7 +246,7 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
             'Abonnement géré sur le web'),
         content: Text(l?.tr('upgrade.manage_on_web') ??
             'Votre abonnement a été souscrit sur le dashboard web '
-                '(monsalon.web.app/dashboard). Changez de formule ou '
+                '(monsalonmaroc.ma/dashboard). Changez de formule ou '
                 'résiliez-le depuis « Mon abonnement » sur le dashboard.'),
         actions: [
           TextButton(

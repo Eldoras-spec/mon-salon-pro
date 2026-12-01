@@ -369,11 +369,8 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
         : recurringClients.length / clientVisits.length;
     // "New this month" = first visit EVER is this month (client summaries),
     // not first visit inside the loaded period.
-    final thisMonthStart = DateTime.utc(now.year, now.month, 1);
-    final newClientsThisMonth =
-        (ref.watch(ownerClientSummariesProvider).valueOrNull ?? const [])
-            .where((s) => !s.firstVisit.isBefore(thisMonthStart))
-            .toList();
+    // count() serveur : plus de lecture de tout le registre clients.
+    final newClientsThisMonthCount = ref.watch(newClientsThisMonthProvider).valueOrNull ?? 0;
 
     // ── Boutique analytics ──
     final filteredOrders = _filteredOrders;
@@ -698,7 +695,7 @@ class _StatisticsBodyState extends ConsumerState<_StatisticsBody> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: _CreamTile(
-                    value: '${newClientsThisMonth.length}',
+                    value: '$newClientsThisMonthCount',
                     label: l?.tr('statistics_new_clients_month') ??
                         'Nouveaux clients ce mois',
                   ),

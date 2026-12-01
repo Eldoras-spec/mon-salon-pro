@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'claim_onboarding_screen.dart' show InstallAppCard;
 
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
@@ -115,6 +117,12 @@ class _RegistrationSuccessScreenState extends State<RegistrationSuccessScreen> {
               ),
             ),
             const SizedBox(height: 28),
+
+            // Inscription par le site : inviter à installer l'app.
+            if (kIsWeb && widget.isOwner) ...[
+              const InstallAppCard(),
+              const SizedBox(height: 16),
+            ],
 
             // Action button
             PrimaryButton(

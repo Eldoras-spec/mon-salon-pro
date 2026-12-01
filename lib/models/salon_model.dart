@@ -30,6 +30,9 @@ class SalonModel {
   final double? latitude;
   final double? longitude;
   final DateTime createdAt;
+
+  /// Date utilisée quand le document n'a pas de createdAt (voir fromFirestore).
+  static final DateTime noCreatedAt = DateTime.utc(1970);
   // Social links — handle/username only (e.g. "mybeautysalon"), empty = not set
   final Map<String, String> socialLinks;
   final bool rewardPointsEnabled;
@@ -44,6 +47,9 @@ class SalonModel {
   // their points will live.
   final Map<String, dynamic> loyaltyConfig;
   final bool aiPromosEnabled;
+  /// Business : vérification WhatsApp (code) des réservations venant de
+  /// numéros inconnus sur le site. Désactivée par défaut, le salon l'active.
+  final bool bookingWaVerification;
   final Map<String, dynamic> aiPromoConfig;
   final Map<String, dynamic> googleReviewReward;
   final String? slug;
@@ -93,6 +99,10 @@ class SalonModel {
   // plan), this stamps the 30-day grace deadline. The `enforceFreeTeamCap`
   // CF deactivates excess members once it passes. null if no grace pending.
   final DateTime? freeCapGraceEndsAt;
+  // Free offer = trial up to [freeAppointmentLimit] COMPLETED appointments.
+  // Counted server-side only (functions/src/freeLimit.ts), never written by
+  // the app (not in toMap, listed in saveSalon's serverControlled set).
+  final int completedAppointmentsCount;
   // Stamped server-side the first time a salon touches any paid plan
   // (essentiel or business). Once true, the free trial is never granted
   // again — see `onSalonPlanChange` CF.
@@ -127,6 +137,7 @@ class SalonModel {
       'pointsNeverExpire': false,
     },
     this.aiPromosEnabled = false,
+    this.bookingWaVerification = false,
     this.aiPromoConfig = const {
       'topClientPercent': 30,
       'winBackPercent': 20,
@@ -150,6 +161,7 @@ class SalonModel {
     this.plan = 'essentiel',
     this.trialEndsAt,
     this.freeCapGraceEndsAt,
+    this.completedAppointmentsCount = 0,
     this.paidPlanEverActivated = false,
     this.timezone = 'Africa/Casablanca',
     this.cartDepositThreshold = 0,
@@ -181,6 +193,7 @@ class SalonModel {
     bool? rewardPointsEnabled,
     Map<String, dynamic>? loyaltyConfig,
     bool? aiPromosEnabled,
+    bool? bookingWaVerification,
     Map<String, dynamic>? aiPromoConfig,
     Map<String, dynamic>? googleReviewReward,
     String? slug,
@@ -219,6 +232,7 @@ class SalonModel {
       rewardPointsEnabled: rewardPointsEnabled ?? this.rewardPointsEnabled,
       loyaltyConfig: loyaltyConfig ?? this.loyaltyConfig,
       aiPromosEnabled: aiPromosEnabled ?? this.aiPromosEnabled,
+      bookingWaVerification: bookingWaVerification ?? this.bookingWaVerification,
       aiPromoConfig: aiPromoConfig ?? this.aiPromoConfig,
       googleReviewReward: googleReviewReward ?? this.googleReviewReward,
       slug: slug ?? this.slug,
@@ -231,6 +245,7 @@ class SalonModel {
       plan: plan,
       trialEndsAt: trialEndsAt,
       freeCapGraceEndsAt: freeCapGraceEndsAt,
+      completedAppointmentsCount: completedAppointmentsCount,
       paidPlanEverActivated: paidPlanEverActivated,
       timezone: timezone ?? this.timezone,
       cartDepositThreshold: cartDepositThreshold ?? this.cartDepositThreshold,
@@ -239,11 +254,16 @@ class SalonModel {
     );
   }
 
+  /// 2026-11-25 : plus de mois offert sur Essentiel — les 100 RDV gratuits
+  /// remplacent l'essai (aligné sur GRANT_ESSENTIEL_TRIAL côté functions).
+  static const bool essentielTrialEnabled = false;
+
   /// Client-side predictor of whether this salon would get the 3-month
   /// trial if it upgraded to Essentiel now. Mirrors the CF guard — used
   /// for UI (hide "3 mois offerts" when we already know it won't apply).
   /// The server remains the real authority (phone registry is server-only).
   bool get isTrialEligible {
+    if (!essentielTrialEnabled) return false;
     if (paidPlanEverActivated) return false;
     if (trialEndsAt != null) return false;
     if (plan == 'business' || plan == 'essentiel') return false;
@@ -256,6 +276,22 @@ class SalonModel {
   bool get isFree => plan == 'free';
   bool get isEssentiel => plan == 'essentiel';
   bool get isBusiness => plan == 'business';
+
+  /// Free offer limits (keep in sync with functions/src/freeLimit.ts and the
+  /// `salonBookable` Firestore rule).
+  static const int freeAppointmentLimit = 100;
+  static const int freeAppointmentWarnAt = 80;
+
+  /// Free salon at or past the limit: online booking suspended, Pro app in
+  /// read-only until a plan is taken.
+  bool get isFreeLimitBlocked =>
+      isFree && completedAppointmentsCount >= freeAppointmentLimit;
+
+  /// Free salon close to the limit (warning widget on the owner home).
+  bool get isFreeLimitNear =>
+      isFree &&
+      completedAppointmentsCount >= freeAppointmentWarnAt &&
+      completedAppointmentsCount < freeAppointmentLimit;
 
   /// True if [date]'s calendar day is a salon-wide closure (holiday /
   /// exceptional). Compared as a local ISO "YYYY-MM-DD" string, matching how
@@ -287,7 +323,11 @@ class SalonModel {
       serviceCategories: List<String>.from(data['serviceCategories'] ?? []),
       latitude: (data['latitude'] as num?)?.toDouble(),
       longitude: (data['longitude'] as num?)?.toDouble(),
-      createdAt: (data['createdAt'] as Timestamp).toDate(),
+      // Tolérant : le salon démo de la review Apple n'a volontairement pas de
+      // createdAt (caché des listes publiques) → date sentinelle, jamais réécrite.
+      createdAt: data['createdAt'] is Timestamp
+          ? (data['createdAt'] as Timestamp).toDate()
+          : noCreatedAt,
       socialLinks: data['socialLinks'] != null
           ? Map<String, String>.from(
               (data['socialLinks'] as Map).map(
@@ -302,6 +342,7 @@ class SalonModel {
         'pointsNeverExpire': false,
       }),
       aiPromosEnabled: data['aiPromosEnabled'] ?? false,
+      bookingWaVerification: data['bookingWaVerification'] == true,
       aiPromoConfig: Map<String, dynamic>.from(data['aiPromoConfig'] ?? {
         'topClientPercent': 30,
         'winBackPercent': 20,
@@ -336,6 +377,8 @@ class SalonModel {
           ? (data['freeCapGraceEndsAt'] as Timestamp).toDate()
           : null,
       paidPlanEverActivated: data['paidPlanEverActivated'] == true,
+      completedAppointmentsCount:
+          (data['completedAppointmentsCount'] as num?)?.toInt() ?? 0,
       timezone: (data['timezone'] as String?)?.trim().isNotEmpty == true
           ? data['timezone'] as String
           : 'Africa/Casablanca',
@@ -368,11 +411,12 @@ class SalonModel {
       'serviceCategories': serviceCategories,
       'latitude': latitude,
       'longitude': longitude,
-      'createdAt': Timestamp.fromDate(createdAt),
+      if (createdAt != noCreatedAt) 'createdAt': Timestamp.fromDate(createdAt),
       'socialLinks': socialLinks,
       'rewardPointsEnabled': rewardPointsEnabled,
       'loyaltyConfig': loyaltyConfig,
       'aiPromosEnabled': aiPromosEnabled,
+      'bookingWaVerification': bookingWaVerification,
       'aiPromoConfig': aiPromoConfig,
       'googleReviewReward': googleReviewReward,
       'servicePacks': servicePacks,

@@ -1,16 +1,18 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'dart:io' show Platform;
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../config/site_config.dart';
 import 'ds/ui.dart';
 
-const String _kBotBillingUrl = 'https://monsalon.web.app/bot-billing.html';
+const String _kBotBillingUrl = '$kSiteOrigin/bot-billing.html';
 
 /// Live read of the salon's `botMessageQuota` map; renders a usage bar +
 /// sub badge. On desktop only, also exposes a button to manage the bot
@@ -27,7 +29,7 @@ const String _kBotBillingUrl = 'https://monsalon.web.app/bot-billing.html';
 /// Bypasses `SalonModel` because the quota fields are billing-only
 /// (managed by Stripe webhook + monthly reset CF) and don't belong in the
 /// canonical model used across all screens.
-class BotQuotaCard extends StatelessWidget {
+class BotQuotaCard extends ConsumerWidget {
   final String salonId;
 
   /// When true, renders the content without its own card container
@@ -37,22 +39,19 @@ class BotQuotaCard extends StatelessWidget {
   const BotQuotaCard({super.key, required this.salonId, this.embedded = false});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('salons')
-          .doc(salonId)
-          .snapshots(),
-      builder: (context, snap) {
-        if (!snap.hasData || snap.data == null || !snap.data!.exists) {
+    // Listener partagé (provider), plus recréé à chaque build.
+    final data = ref.watch(salonDocDataProvider(salonId)).valueOrNull;
+    return Builder(
+      builder: (context) {
+        if (data == null) {
           return SizedBox(
             height: embedded ? 40 : 80,
             child: const Center(
                 child: CircularProgressIndicator(color: AppColors.green)),
           );
         }
-        final data = snap.data!.data()!;
         final rawQuota = data['botMessageQuota'];
         final q = rawQuota is Map
             ? Map<String, dynamic>.from(rawQuota)

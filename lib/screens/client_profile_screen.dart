@@ -26,8 +26,11 @@ import '../services/locale_service.dart';
 import '../utils/media_compressor.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'login_screen.dart';
-import 'owner_bot_settings_screen.dart';
+import 'zayna/zayna_page.dart';
 import 'owner_subscription_screen.dart';
+import 'owner_guide_screen.dart' show OwnerGuidePage;
+import '../services/plan_config.dart';
+import '../widgets/zayna_coming_soon.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import '../providers/team_providers.dart';
 
@@ -314,6 +317,30 @@ class _ClientProfileScreenState extends ConsumerState<ClientProfileScreen> {
                       )
                     else
                       _SettingsGroups(user: user),
+
+                    // ── Guide (chat d'aide : mode d'emploi de l'app) ───────
+                    const SizedBox(height: 14),
+                    AppCard(
+                      padding: EdgeInsets.zero,
+                      child: ListRow(
+                        leading: const IconTile(
+                          Icons.menu_book_outlined,
+                          bg: AppColors.greenLight,
+                          fg: AppColors.greenOk,
+                          size: 36,
+                        ),
+                        title: l?.tr('guide_profile_row_title') ?? 'Guide',
+                        subtitle: l?.tr('guide_profile_row_subtitle') ??
+                            'Une question sur l’app ? Je vous explique.',
+                        chevron: true,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const OwnerGuidePage(),
+                          ),
+                        ),
+                      ),
+                    ),
 
                     const SizedBox(height: 18),
 
@@ -700,11 +727,20 @@ class _SalonShortcuts extends ConsumerWidget {
             size: 36,
           ),
           title: l?.tr('menu_bot_settings') ?? 'Assistant BOT',
+          trailing: PlanConfig.zaynaAvailable
+              ? null
+              : Pill(l?.tr('zayna_soon_pill') ?? 'Bientôt',
+                  bg: AppColors.goldBg, fg: AppColors.goldFg),
           chevron: true,
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const OwnerBotSettingsScreen()),
-          ),
+          onTap: () => PlanConfig.zaynaAvailable
+              ? Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      // salonId == uid of the owner.
+                      builder: (_) => ZaynaPage(
+                          salonId: FirebaseAuth.instance.currentUser?.uid ?? '')),
+                )
+              : showZaynaComingSoonSheet(context),
         ),
     ];
 
@@ -1290,9 +1326,7 @@ class _SecuritySheetState extends State<_SecuritySheet> {
   Future<void> _resetPassword() async {
     setState(() => _loading = true);
     try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(
-        email: widget.userEmail,
-      );
+      await sendMonSalonPasswordReset(widget.userEmail);
       if (mounted)
         setState(() {
           _sent = true;

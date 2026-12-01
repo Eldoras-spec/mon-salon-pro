@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -27,22 +26,8 @@ class MediaCompressor {
   static const int maxImageInputBytes = 100 * 1024 * 1024; // 100 MB
   static const int maxVideoInputBytes = 200 * 1024 * 1024; // 200 MB
 
-  /// Upload [f] to [ref]: putFile on mobile, putData on the web (no file
-  /// system there). Returns the task so callers can follow its progress.
-  static Future<UploadTask> startUpload(Reference ref, XFile f, [SettableMetadata? metadata]) async {
-    if (kIsWeb) {
-      final md = metadata ?? SettableMetadata();
-      return ref.putData(
-        await f.readAsBytes(),
-        SettableMetadata(
-          cacheControl: md.cacheControl,
-          contentType: md.contentType ?? f.mimeType,
-          customMetadata: md.customMetadata,
-        ),
-      );
-    }
-    return ref.putFile(File(f.path), metadata);
-  }
+  // L'envoi des fichiers passe par MediaStore (Cloudflare R2), plus par
+  // Firebase Storage.
 
   /// File extension of [f] (the web path is a blob: URL, so prefer the name).
   static String extOf(XFile f, String fallback) {
@@ -55,10 +40,6 @@ class MediaCompressor {
     }
     return fallback;
   }
-
-  /// [startUpload] and wait for it to finish.
-  static Future<TaskSnapshot> upload(Reference ref, XFile f, [SettableMetadata? metadata]) async =>
-      await startUpload(ref, f, metadata);
 
   /// Preview of a picked (not yet uploaded) image. On the web the XFile path
   /// is a blob: URL.

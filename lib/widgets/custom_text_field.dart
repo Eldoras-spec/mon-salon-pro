@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
 
 class CustomTextField extends StatefulWidget {
@@ -58,6 +59,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
             ],
           ),
           child: TextFormField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
             controller: widget.controller,
             validator: widget.validator,
             keyboardType: widget.keyboardType,

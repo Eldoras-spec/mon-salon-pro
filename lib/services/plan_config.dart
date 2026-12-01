@@ -19,6 +19,13 @@ class PlanConfig {
 
   static const List<String> allPlans = [planFree, planEssentiel, planBusiness];
 
+  /// Zayna (and so the Business plan) is switched off while the new
+  /// WhatsApp setup (each salon connects its own number through Meta) is
+  /// built and approved by Meta. While false: the Zayna menu opens a
+  /// « Bientôt disponible » sheet and Business is not offered for sale.
+  /// Salons already on Business keep seeing their own plan.
+  static const bool zaynaAvailable = false;
+
   /// Free plan: max number of team members (gerant + member docs under
   /// `salons/{id}/teamMembers`). Owner is not counted — only team docs.
   static const int freeTeamMemberCap = 5;
@@ -34,7 +41,7 @@ class PlanConfig {
       'TND': 0, 'DZD': 0, 'GBP': 0, 'CAD': 0, 'CHF': 0,
     },
     planEssentiel: {
-      'MAD': 199,
+      'MAD': 99, // 2026-11-23 : Essentiel 99 MAD/mois (Maroc)
       'EUR': 22.99,
       'USD': 19.99,
       'XOF': 11500,
@@ -45,7 +52,7 @@ class PlanConfig {
       'CHF': 22.99,
     },
     planBusiness: {
-      'MAD': 499,
+      'MAD': 199, // 2026-11-23 : Business 199 MAD/mois (Maroc)
       'EUR': 59.99,
       'USD': 53.99,
       'XOF': 32900,

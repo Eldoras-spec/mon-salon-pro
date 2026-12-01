@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue, Timestamp;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../constants/map_tiles.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_map/flutter_map.dart'
@@ -8,7 +9,7 @@ import 'package:flutter_map/flutter_map.dart'
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import '../services/media_store.dart';
 import 'package:intl/intl.dart';
 
 import '../theme/app_colors.dart';
@@ -165,6 +166,8 @@ class _SalonBodyState extends State<_SalonBody> {
                       onManageClosures: () => _showEditHoursSheet(context, salon),
                     ),
                   ),
+                  // ── Vérification WhatsApp des réservations (Business) ─────
+                  if (salon.isBusiness) _BookingVerificationCard(salon: salon),
                   // ── Galerie ────────────────────────────────────────────────
                   _GallerySection(salon: salon),
                   // ── Avant / Après ──────────────────────────────────────────
@@ -329,25 +332,24 @@ class _SalonBodyState extends State<_SalonBody> {
 
     try {
       final file = result.file;
-      final storageRef = FirebaseStorage.instance
-          .ref()
-          .child('salons/${salon.id}/cover_${DateTime.now().millisecondsSinceEpoch}.jpg');
-      await MediaCompressor.upload(
-        storageRef,
+      final url = await MediaStore.uploadFile(
         file,
-        SettableMetadata(cacheControl: 'public, max-age=604800'),
+        kind: 'salon',
+        salonId: salon.id,
+        folder: 'cover',
       );
-      final url = await storageRef.getDownloadURL();
 
       // The cover is images[0], and the gallery shows ALL images. Replace
       // slot 0 only when it is itself a previous cover upload (and delete
       // that file); otherwise insert in front — overwriting slot 0 used to
       // silently drop the first gallery photo and orphan its file.
       final updatedImages = List<String>.from(salon.images);
-      if (updatedImages.isNotEmpty && updatedImages[0].contains('%2Fcover_')) {
+      // Ancienne couverture : Firebase (…%2Fcover_…) ou R2 (…/cover/…).
+      if (updatedImages.isNotEmpty &&
+          (updatedImages[0].contains('%2Fcover_') || updatedImages[0].contains('/cover/'))) {
         final old = updatedImages[0];
         updatedImages[0] = url;
-        FirebaseStorage.instance.refFromURL(old).delete().catchError((_) {});
+        MediaStore.delete([old]);
       } else {
         updatedImages.insert(0, url);
       }
@@ -498,6 +500,79 @@ class _IdentityCard extends StatelessWidget {
 }
 
 // ── Section card wrapper ─────────────────────────────────────────────────────
+
+/// Business : vérification WhatsApp (code à 6 chiffres) des réservations faites
+/// sur le site par un numéro inconnu. Désactivée par défaut ; le salon l'active.
+/// Contrôlée côté serveur par `requestWhatsappOtp` (salons/{id}.bookingWaVerification).
+class _BookingVerificationCard extends StatefulWidget {
+  const _BookingVerificationCard({required this.salon});
+  final SalonModel salon;
+
+  @override
+  State<_BookingVerificationCard> createState() => _BookingVerificationCardState();
+}
+
+class _BookingVerificationCardState extends State<_BookingVerificationCard> {
+  late bool _on = widget.salon.bookingWaVerification;
+  bool _saving = false;
+
+  @override
+  void didUpdateWidget(covariant _BookingVerificationCard old) {
+    super.didUpdateWidget(old);
+    if (!_saving && old.salon.bookingWaVerification != widget.salon.bookingWaVerification) {
+      _on = widget.salon.bookingWaVerification;
+    }
+  }
+
+  Future<void> _toggle(bool v) async {
+    setState(() { _on = v; _saving = true; });
+    try {
+      await DatabaseService().updateSalonField(widget.salon.id, 'bookingWaVerification', v);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _on = !v);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${AppLocalizations.of(context)?.tr('common_error_short') ?? 'Erreur'} : $e'), backgroundColor: AppColors.redFg),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return _SectionCard(
+      title: l?.tr('salon_section_booking_verif') ?? 'Réservations en ligne',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l?.tr('booking_verif_title') ?? 'Vérification WhatsApp des réservations inconnues',
+                    style: AppText.body(14, w: FontWeight.w600)),
+                const SizedBox(height: 4),
+                Text(
+                  l?.tr('booking_verif_desc') ??
+                      'Quand un numéro inconnu réserve sur votre page, il reçoit un code WhatsApp à saisir pour confirmer. Les numéros déjà vérifiés ces 90 derniers jours ne reçoivent pas de code.',
+                  style: AppText.muted(13),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(
+            value: _on,
+            activeThumbColor: AppColors.green,
+            onChanged: _saving ? null : _toggle,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _SectionCard extends StatelessWidget {
   const _SectionCard({
@@ -1585,7 +1660,6 @@ class _GallerySectionState extends State<_GallerySection> {
     }
 
     XFile? file;
-    String ext;
 
     final picker = ImagePicker();
     XFile? picked;
@@ -1618,30 +1692,20 @@ class _GallerySectionState extends State<_GallerySection> {
     }
 
     file = result.file;
-    ext = video ? MediaCompressor.extOf(file, 'mp4') : 'jpg';
 
     setState(() { _uploading = true; _uploadProgress = 0; });
     try {
       final fileSize = await file.length();
-      final storageRef = FirebaseStorage.instance
-          .ref()
-          .child('salons/${widget.salon.id}/gallery_${DateTime.now().millisecondsSinceEpoch}.$ext');
-
-      // Cache-Control: 7 days — clients revisiting the gallery reuse local cache
-      // instead of re-downloading the same videos/images (main egress saver).
-      final uploadTask = await MediaCompressor.startUpload(
-        storageRef,
+      // R2 (salons/{id}/gallery/), Cache-Control 7 jours posé par le serveur.
+      final url = await MediaStore.uploadFile(
         file,
-        SettableMetadata(cacheControl: 'public, max-age=604800'),
+        kind: 'salon',
+        salonId: widget.salon.id,
+        folder: 'gallery',
+        onProgress: (p) {
+          if (mounted) setState(() => _uploadProgress = p);
+        },
       );
-      uploadTask.snapshotEvents.listen((snap) {
-        if (mounted) {
-          setState(() => _uploadProgress = snap.bytesTransferred / snap.totalBytes);
-        }
-      });
-
-      await uploadTask;
-      final url = await storageRef.getDownloadURL();
       _images.add(url);
       await DatabaseService().updateSalonImages(widget.salon.id, _images);
 
@@ -1680,12 +1744,7 @@ class _GallerySectionState extends State<_GallerySection> {
       final url = _images[index];
       // Delete from Storage, and give the freed bytes back to the quota
       // counter (it was only ever incremented).
-      int freed = 0;
-      try {
-        final ref = FirebaseStorage.instance.refFromURL(url);
-        freed = (await ref.getMetadata()).size ?? 0;
-        await ref.delete();
-      } catch (_) {}
+      final freed = await MediaStore.delete([url]);
       _images.removeAt(index);
       await DatabaseService().updateSalonImages(widget.salon.id, _images);
       if (freed > 0) {
@@ -1937,6 +1996,7 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
         builder: (_) => AlertDialog(
           title: Text(l2?.tr('salon_before_after_label_title') ?? 'Nom du soin'),
           content: TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
             controller: labelCtrl,
             autofocus: true,
             decoration: InputDecoration(
@@ -1959,30 +2019,19 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
 
       setState(() => _uploading = true);
 
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final storageBase = 'salons/${widget.salonId}/before_after';
-
-      // Upload before
-      final beforeRef = FirebaseStorage.instance
-          .ref()
-          .child('$storageBase/before_$ts.jpg');
-      await MediaCompressor.upload(
-        beforeRef,
+      // Upload before / after (R2, dossier salons/{id}/before_after/)
+      final beforeUrl = await MediaStore.uploadFile(
         beforeResult.file,
-        SettableMetadata(cacheControl: 'public, max-age=604800'),
+        kind: 'salon',
+        salonId: widget.salonId,
+        folder: 'before_after',
       );
-      final beforeUrl = await beforeRef.getDownloadURL();
-
-      // Upload after
-      final afterRef = FirebaseStorage.instance
-          .ref()
-          .child('$storageBase/after_$ts.jpg');
-      await MediaCompressor.upload(
-        afterRef,
+      final afterUrl = await MediaStore.uploadFile(
         afterResult.file,
-        SettableMetadata(cacheControl: 'public, max-age=604800'),
+        kind: 'salon',
+        salonId: widget.salonId,
+        folder: 'before_after',
       );
-      final afterUrl = await afterRef.getDownloadURL();
 
       await DatabaseService().addBeforeAfter(widget.salonId, {
         'beforeUrl': beforeUrl,
@@ -2014,8 +2063,7 @@ class _BeforeAfterSectionState extends State<_BeforeAfterSection> {
     if (confirmed != true) return;
 
     try {
-      try { await FirebaseStorage.instance.refFromURL(beforeUrl).delete(); } catch (_) {}
-      try { await FirebaseStorage.instance.refFromURL(afterUrl).delete(); } catch (_) {}
+      await MediaStore.delete([beforeUrl, afterUrl]);
       await DatabaseService().deleteBeforeAfter(widget.salonId, docId);
     } catch (e) {
       if (mounted) {

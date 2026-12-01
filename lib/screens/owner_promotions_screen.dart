@@ -9,12 +9,14 @@ import '../models/promotion_model.dart';
 import '../models/review_reward_model.dart';
 import '../models/salon_model.dart';
 import '../providers/owner_providers.dart';
+import '../providers/owner_tasks_provider.dart';
 import '../services/app_localizations.dart';
 import '../services/database_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
+import '../config/site_config.dart';
 import '../widgets/ds/ui.dart';
 
 final _db = DatabaseService();
@@ -52,7 +54,7 @@ String _buildShareText(
   }
   if (slug != null && slug.isNotEmpty) {
     buf.writeln(
-      '\n${(l?.tr('promotions_share_book_now') ?? 'Réservez maintenant : {url}').replaceAll('{url}', 'https://monsalon.web.app/s/$slug')}',
+      '\n${(l?.tr('promotions_share_book_now') ?? 'Réservez maintenant : {url}').replaceAll('{url}', '$kSiteOrigin/s/$slug')}',
     );
   }
   return buf.toString().trimRight();
@@ -2566,10 +2568,12 @@ class _GoogleReviewSectionState extends State<_GoogleReviewSection> {
 
         // Pending review rewards list
         if (widget.enabled)
-          StreamBuilder<List<ReviewRewardModel>>(
-            stream: _db.getPendingReviewRewards(widget.salonId),
-            builder: (context, snap) {
-              final rewards = snap.data ?? [];
+          // Même flux que le compteur des tâches (pendingRewardsCountProvider).
+          Consumer(
+            builder: (context, ref, _) {
+              final rewards =
+                  ref.watch(pendingReviewRewardsProvider).valueOrNull ??
+                      const <ReviewRewardModel>[];
               if (rewards.isEmpty) return const SizedBox.shrink();
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

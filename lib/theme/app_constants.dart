@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../services/app_localizations.dart';
+
 class AppConstants {
   static const List<Map<String, dynamic>> femmeCategories = [
     {'name': 'Coupe', 'icon': Icons.content_cut},
@@ -48,6 +50,36 @@ class AppConstants {
 
   static List<String> categoryNamesFor(String salonType) =>
       categoriesFor(salonType).map((c) => c['name'] as String).toList();
+
+  // Les catégories sont enregistrées en français (donnée partagée avec le
+  // site et l'app cliente) : on ne traduit qu'à l'affichage.
+  static const Map<String, String> _categoryKeys = {
+    'Coupe': 'svc_category_cut',
+    'Coiffure': 'svc_category_styling',
+    'Cils & Sourcils': 'svc_category_lashes_brows',
+    'Ongles': 'svc_category_nails',
+    'Épilation': 'svc_category_waxing',
+    'Visage': 'svc_category_face',
+    'Massage': 'svc_category_massage',
+    'Maquillage': 'svc_category_makeup',
+    'Coloration': 'svc_category_color',
+    'Soin capillaire': 'svc_category_hair_care',
+    'Autre': 'svc_category_other',
+    'Barbe': 'svc_category_beard',
+    'Hammam & Spa': 'svc_category_hammam_spa',
+    'Soin visage': 'svc_category_facial',
+    'Manucure': 'svc_category_manicure',
+    'Soin corps': 'svc_category_body_care',
+    'Tatouage': 'svc_category_tattoo',
+  };
+
+  /// Nom affiché d'une catégorie ; une catégorie hors liste reste telle quelle.
+  static String categoryLabel(AppLocalizations? l, String name) {
+    final key = _categoryKeys[name];
+    if (key == null || l == null) return name;
+    final t = l.tr(key);
+    return t == key ? name : t;
+  }
 
   static List<String> get categoryNames =>
       femmeCategories.map((c) => c['name'] as String).toList();

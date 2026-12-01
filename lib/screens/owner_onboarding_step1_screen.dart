@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -20,6 +21,9 @@ import '../utils/currency_helper.dart';
 import '../utils/timezone_helper.dart';
 import '../services/onboarding_progress.dart';
 import 'owner_onboarding_step2_screen.dart';
+import 'claim_onboarding_screen.dart';
+import '../services/claim_intent.dart';
+import '../widgets/listing_match_sheet.dart';
 
 class OwnerOnboardingStep1Screen extends StatefulWidget {
   const OwnerOnboardingStep1Screen({super.key, this.initialData});
@@ -41,6 +45,8 @@ class _OwnerOnboardingStep1ScreenState
   String? _whatsappE164;
   String? _verifiedWhatsappE164; // last WA number successfully verified this session
   bool _isProcessingNext = false; // guards _handleNext against re-entry
+  // « C'est votre salon ? » already answered « non » for this name + number.
+  String? _listingCheckDoneFor;
   Timer? _autosaveTimer; // debounces draft autosave on field edits
 
   String _selectedCurrency = 'MAD';
@@ -302,6 +308,44 @@ class _OwnerOnboardingStep1ScreenState
         ),
       );
       return;
+    }
+
+    // « C'est votre salon ? » — the name or number may already have a
+    // listing (imported salons). Asked BEFORE the WhatsApp code, so an owner
+    // who recognises their listing only verifies once, in the claim flow.
+    final checkKey = '$name|$_whatsappE164';
+    if (_listingCheckDoneFor != checkKey) {
+      List<Map<String, dynamic>> matches = const [];
+      try {
+        final res = await FirebaseFunctions.instance
+            .httpsCallable('findListingMatch')
+            .call({'name': name, 'whatsapp': _whatsappE164});
+        final raw = (res.data is Map) ? res.data['matches'] : null;
+        if (raw is List) {
+          matches = raw
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList();
+        }
+      } catch (_) { /* non-blocking: continue the normal signup */ }
+      if (!mounted) return;
+      if (matches.isNotEmpty) {
+        final placeId = await showListingMatchSheet(context, matches);
+        if (!mounted) return;
+        if (placeId != null) {
+          await ClaimIntent.set(placeId);
+          if (!mounted) return;
+          // push (not replace): « Ce n'est pas mon salon » in the claim flow
+          // comes back here and the signup continues normally.
+          _listingCheckDoneFor = checkKey;
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => ClaimOnboardingScreen(placeId: placeId, fromSignupCheck: true)),
+          );
+          return;
+        }
+      }
+      _listingCheckDoneFor = checkKey;
     }
 
     // Verify the WhatsApp number via WA OTP if not already verified this session.
@@ -648,6 +692,7 @@ class _OwnerOnboardingStep1ScreenState
     required Color color,
   }) {
     return TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
       controller: controller,
       style: AppText.body(14, w: FontWeight.w600),
       decoration: InputDecoration(

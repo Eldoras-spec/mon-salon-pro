@@ -8,6 +8,7 @@ import '../widgets/ds/ui.dart';
 import '../services/database_service.dart';
 import '../services/auth_service.dart';
 import '../models/notification_model.dart';
+import 'subscriptions/subscriptions_page.dart';
 import '../services/app_localizations.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -123,6 +124,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         return (Icons.star_outline_rounded, AppColors.goldBg, AppColors.goldFg);
       case 'bot_handover':
         return (Icons.auto_awesome, AppColors.greenDark, AppColors.greenMint);
+      case 'subscription':
+      case 'subscription_offpeak':
+        return (Icons.autorenew_rounded, AppColors.greenLight, AppColors.greenOk);
       default:
         return (Icons.notifications_none_rounded, AppColors.beige, AppColors.greenDeep);
     }
@@ -260,6 +264,11 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           // A handover means a client is waiting — tapping opens
           // the WhatsApp chat with them directly.
           if (isHandover) _openClientWhatsApp(n.clientPhone!);
+          if (n.type == 'subscription' || n.type == 'subscription_offpeak') {
+            Navigator.push(context, MaterialPageRoute(
+              builder: (_) => SubscriptionsPage(initialTab: n.type == 'subscription' ? 1 : 0),
+            ));
+          }
         },
         child: Padding(
           padding: const EdgeInsets.all(14),

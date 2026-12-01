@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
@@ -20,6 +21,7 @@ import '../widgets/reschedule_appointment_sheet.dart';
 import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
+import '../widgets/free_limit.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
@@ -273,6 +275,15 @@ class _MemberHomeScreenState extends ConsumerState<MemberHomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Offre gratuite épuisée : bandeau rouge (sans bouton pour l'employé).
+    return FreeLimitBlockedFrame(
+      salon: ref.watch(ownerSalonProvider).valueOrNull,
+      owner: false,
+      child: _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final member = ref.watch(activeTeamMemberProvider);
     // If member is null, main.dart will have already swapped the screen.
     if (member == null) return const SizedBox.shrink();
@@ -298,11 +309,15 @@ class _MemberHomeScreenState extends ConsumerState<MemberHomeScreen>
     // what the CF writes) — NOT currentUserId, which equals the OWNER's
     // uid when the member is in profile-selector mode. This way the member
     // sees only THEIR assignment notifs in both login modes.
-    final bell = StreamBuilder<List<NotificationModel>>(
-      stream: DatabaseService().getNotifications(memberNotifId),
-      builder: (context, snap) {
-        final unreadCount =
-            snap.data?.where((n) => !n.isRead).length ?? 0;
+    final bell = Builder(
+      builder: (context) {
+        // Flux mémorisé par le provider (plus recréé à chaque build).
+        final unreadCount = ref
+                .watch(_memberNotificationsProvider(memberNotifId))
+                .valueOrNull
+                ?.where((n) => !n.isRead)
+                .length ??
+            0;
         return RoundIconButton(
           icon: Icons.notifications_none_rounded,
           badge: unreadCount,
@@ -530,15 +545,20 @@ class _MemberHeader extends StatelessWidget {
   }
 }
 
+/// Notifications du membre (`emp_<salonId>_<memberId>`), mémorisées par id.
+final _memberNotificationsProvider = StreamProvider.autoDispose
+    .family<List<NotificationModel>, String>(
+        (ref, notifId) => DatabaseService().getNotifications(notifId));
+
 // ─── Section split (display only) ─────────────────────────────────────────────
 
 /// Flattens a `_chronological` list into list items with section headers:
 /// "today & upcoming" then "history". Same `today` criterion as
 /// `_chronological`, so the order is unchanged — only labels are inserted.
 List<Object> _withSections(
-    List<AppointmentModel> chronological, AppLocalizations? l) {
-  final now = DateTime.now().toUtc();
-  final today = DateTime.utc(now.year, now.month, now.day);
+    List<AppointmentModel> chronological, AppLocalizations? l, String? tz) {
+  // Minuit murale du salon (dateTime = heure murale stockée en UTC).
+  final today = TimezoneHelper.salonWallClockTodayStart(tz);
   final upcoming =
       chronological.where((a) => !a.dateTime.isBefore(today)).toList();
   final past = chronological.where((a) => a.dateTime.isBefore(today)).toList();
@@ -583,6 +603,7 @@ class _MyAppointmentsTab extends ConsumerWidget {
   final Widget? leading;
 
   void _showAddSheet(BuildContext context, WidgetRef ref) {
+    if (!guardFreeLimit(context, salon)) return;
     // Web dashboard: centered dialog instead of a bottom sheet.
     if (isWideLayout(context)) {
       showDialog<void>(
@@ -602,7 +623,8 @@ class _MyAppointmentsTab extends ConsumerWidget {
               salon: salon,
               member: member,
               dialog: true,
-              onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
+              // Flux temps réel : rien à relancer.
+              onCreated: () {},
             ),
           ),
         ),
@@ -620,7 +642,7 @@ class _MyAppointmentsTab extends ConsumerWidget {
         child: _MemberAddAppointmentSheet(
           salon: salon,
           member: member,
-          onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
+          onCreated: () {},
         ),
       ),
     );
@@ -701,16 +723,17 @@ class _MyAppointmentsTab extends ConsumerWidget {
                         .replaceAll('{error}', '$e'),
                     style: AppText.muted(14))),
             data: (all) {
-              final appointments = _chronological(all
-                  .where((a) => a.assignedMemberId == member.id)
-                  .toList());
+              final tz = ref.watch(ownerSalonTimezoneProvider);
+              final appointments = _chronological(
+                  all.where((a) => a.assignedMemberId == member.id).toList(),
+                  tz);
               if (appointments.isEmpty) {
                 return _EmptyAppointments(
                   message: l?.tr('member_no_appointments_assigned') ??
                       'Aucun rendez-vous vous est assigné',
                 );
               }
-              final items = _withSections(appointments, l);
+              final items = _withSections(appointments, l, tz);
               return ListView.builder(
                 padding: pad.copyWith(bottom: 32),
                 itemCount: items.length,
@@ -803,14 +826,15 @@ class _AllAppointmentsTab extends ConsumerWidget {
                         .replaceAll('{error}', '$e'),
                     style: AppText.muted(14))),
             data: (raw) {
-              final appointments = _chronological(raw);
+              final tz = ref.watch(ownerSalonTimezoneProvider);
+              final appointments = _chronological(raw, tz);
               if (appointments.isEmpty) {
                 return _EmptyAppointments(
                   message: l?.tr('member_no_appointments_salon') ??
                       'Aucun rendez-vous dans le salon',
                 );
               }
-              final items = _withSections(appointments, l);
+              final items = _withSections(appointments, l, tz);
               return ListView.builder(
                 padding: pad.copyWith(bottom: 32),
                 itemCount: items.length,
@@ -827,8 +851,6 @@ class _AllAppointmentsTab extends ConsumerWidget {
                     key: ValueKey(a.id),
                     appointment: a,
                     member: member,
-                    onSelfAssign: () =>
-                        ref.invalidate(ownerAppointmentsRangeProvider),
                   );
                 },
               );
@@ -847,11 +869,9 @@ class _MemberAppointmentCard extends ConsumerStatefulWidget {
     super.key,
     required this.appointment,
     this.member,
-    this.onSelfAssign,
   });
   final AppointmentModel appointment;
   final TeamMemberModel? member;
-  final VoidCallback? onSelfAssign;
 
   @override
   ConsumerState<_MemberAppointmentCard> createState() =>
@@ -872,7 +892,7 @@ class _MemberAppointmentCardState extends ConsumerState<_MemberAppointmentCard> 
       return;
     }
     if (a.clientId == 'walk-in') {
-      _clientName = 'Client sans compte'; // fallback, localized in build
+      _clientName = ''; // libellé traduit dans build
       return;
     }
     DatabaseService().getClientName(a.clientId).then((name) {
@@ -954,7 +974,7 @@ class _MemberAppointmentCardState extends ConsumerState<_MemberAppointmentCard> 
     try {
       await DatabaseService()
           .assignAppointment(widget.appointment.id, m.id, m.name);
-      widget.onSelfAssign?.call();
+      // Liste en temps réel : l'assignation remonte toute seule.
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1084,7 +1104,14 @@ class _MemberAppointmentCardState extends ConsumerState<_MemberAppointmentCard> 
                 ),
               ),
             const SizedBox(height: 2),
-            Text(_clientName, style: AppText.muted(13)),
+            Text(
+                _clientName.isNotEmpty
+                    ? _clientName
+                    : widget.appointment.clientId == 'walk-in'
+                        ? (l?.tr('appointments_walk_in_client') ??
+                            'Client sans compte')
+                        : (l?.tr('agenda_client') ?? 'Client'),
+                style: AppText.muted(13)),
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 10),
               child: Divider(height: 1, color: AppColors.divider),
@@ -2833,6 +2860,7 @@ class _MemberAddAppointmentSheetState
             _label(l?.tr('appointments_client_name') ?? 'Nom du client *'),
             const SizedBox(height: 6),
             TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
               controller: _clientNameCtrl,
               style:
                   const TextStyle(fontSize: 14, color: AppColors.brand950),
@@ -3306,9 +3334,10 @@ class _MemberPeriodChips extends StatelessWidget {
 /// Employee lists: today's and upcoming RDV first, soonest on top, then
 /// the history (most recent first). A plain date-desc sort buried today's
 /// bookings under appointments weeks away.
-List<AppointmentModel> _chronological(List<AppointmentModel> list) {
-  final now = DateTime.now().toUtc();
-  final today = DateTime.utc(now.year, now.month, now.day);
+List<AppointmentModel> _chronological(
+    List<AppointmentModel> list, String? tz) {
+  // Minuit murale du salon (dateTime = heure murale stockée en UTC).
+  final today = TimezoneHelper.salonWallClockTodayStart(tz);
   final upcoming = list.where((a) => !a.dateTime.isBefore(today)).toList()
     ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
   final past = list.where((a) => a.dateTime.isBefore(today)).toList()

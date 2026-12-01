@@ -97,6 +97,10 @@ class _ClientsBodyState extends ConsumerState<_ClientsBody> {
               c.clientName.toLowerCase().contains(q) ||
               c.clientPhone.toLowerCase().contains(q))
           .toList();
+      // + résultats serveur (clientes hors des pages chargées).
+      final seen = {for (final c in clients) c.id};
+      final remote = ref.watch(clientSearchProvider(_search.trim())).valueOrNull ?? const [];
+      clients.addAll(remote.where((c) => (_showWalkIn ? c.isWalkIn : !c.isWalkIn) && seen.add(c.id)));
     }
 
     // Sort by totalSpent descending — same visual ranking as before.
@@ -242,9 +246,25 @@ class _ClientsBodyState extends ConsumerState<_ClientsBody> {
               ),
             ),
           ),
+        if (_hasMore)
+          SliverToBoxAdapter(
+            child: Padding(padding: const EdgeInsets.only(bottom: 32), child: _loadMoreButton(context)),
+          ),
       ],
     );
   }
+
+  /// Une page pleine laisse supposer d'autres clientes à charger.
+  bool get _hasMore => _search.isEmpty && widget.summaries.length >= ref.watch(clientsPageLimitProvider);
+
+  Widget _loadMoreButton(BuildContext context) => Center(
+        child: TextButton.icon(
+          onPressed: () => ref.read(clientsPageLimitProvider.notifier).state += clientsPageSize,
+          style: TextButton.styleFrom(foregroundColor: AppColors.green),
+          icon: const Icon(Icons.expand_more_rounded),
+          label: Text(AppLocalizations.of(context)?.tr('clients_load_more') ?? 'Charger plus'),
+        ),
+      );
 
   /// Web dashboard: header, filters on one line, clients table on the left
   /// and the client fiche in a 480 px panel on the right.
@@ -414,7 +434,12 @@ class _ClientsBodyState extends ConsumerState<_ClientsBody> {
             const SizedBox(height: 16),
             Expanded(
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Expanded(child: table()),
+                Expanded(
+                  child: Column(children: [
+                    Expanded(child: table()),
+                    if (_hasMore) Padding(padding: const EdgeInsets.only(top: 8), child: _loadMoreButton(context)),
+                  ]),
+                ),
                 const SizedBox(width: 16),
                 panel(),
               ]),

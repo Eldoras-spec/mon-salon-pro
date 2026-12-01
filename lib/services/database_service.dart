@@ -92,6 +92,7 @@ class DatabaseService {
       'subscriptionTier',
       'trialEndsAt',
       'freeCapGraceEndsAt',
+      'completedAppointmentsCount',
       'paidPlanEverActivated',
       'lastRevenueCatEventType',
       'lastRevenueCatEventAt',
@@ -375,10 +376,13 @@ class DatabaseService {
 
   // Stream unread notification count (for badge)
   Stream<int> getUnreadNotificationCount(String userId) {
+    // Plafonné : le badge affiche « 99+ » au-delà de 99 (100 suffit pour
+    // le savoir), inutile de suivre toutes les non lues.
     return _firestore
         .collection('notifications')
         .where('userId', isEqualTo: userId)
         .where('isRead', isEqualTo: false)
+        .limit(100)
         .snapshots()
         .map((snapshot) => snapshot.docs.length);
   }
@@ -444,7 +448,7 @@ class DatabaseService {
   /// `maintainClientSummary` Cloud Function. [since] filters server-side on
   /// `lastVisit` — pass null to stream every client (opt-in "All" view).
   Stream<List<ClientSummaryModel>> streamClientSummaries(
-      String salonId, {DateTime? since}) {
+      String salonId, {DateTime? since, int? limit}) {
     Query<Map<String, dynamic>> q = _firestore
         .collection('salons')
         .doc(salonId)
@@ -454,8 +458,39 @@ class DatabaseService {
       q = q.where('lastVisit',
           isGreaterThanOrEqualTo: Timestamp.fromDate(since));
     }
+    if (limit != null) q = q.limit(limit);
     return q.snapshots().map((snap) =>
         snap.docs.map((d) => ClientSummaryModel.fromFirestore(d)).toList());
+  }
+
+  /// Recherche serveur dans le registre clients (au-delà des pages chargées) :
+  /// chiffres → préfixe du téléphone normalisé ; sinon préfixe du nom
+  /// (`nameLower`, écrit par maintainClientSummary).
+  Future<List<ClientSummaryModel>> searchClientSummaries(String salonId, String query) async {
+    final q = query.trim().toLowerCase();
+    if (q.length < 2) return const [];
+    var digits = q.replaceAll(RegExp(r'\D'), '');
+    final col = _firestore.collection('salons').doc(salonId).collection('clientSummaries');
+    Query<Map<String, dynamic>> query0;
+    if (digits.length >= 3 && digits.length >= q.replaceAll(RegExp(r'[\s+\-().]'), '').length) {
+      if (digits.startsWith('0') && digits.length >= 2) digits = '212${digits.substring(1)}';
+      query0 = col.orderBy('phoneNormalized').startAt([digits]).endAt(['$digits\uf8ff']);
+    } else {
+      query0 = col.orderBy('nameLower').startAt([q]).endAt(['$q\uf8ff']);
+    }
+    final snap = await query0.limit(30).get();
+    return snap.docs.map((d) => ClientSummaryModel.fromFirestore(d)).toList();
+  }
+
+  /// Nombre de nouvelles clientes (première visite depuis [since]) :
+  /// agrégat count(), 1 lecture.
+  Future<int> countNewClientSummaries(String salonId, DateTime since) async {
+    final agg = await _firestore
+        .collection('salons').doc(salonId).collection('clientSummaries')
+        .where('firstVisit', isGreaterThanOrEqualTo: Timestamp.fromDate(since))
+        .count()
+        .get();
+    return agg.count ?? 0;
   }
 
   /// Number of completed appointments for [salonId] during [year]/[month].
@@ -548,10 +583,10 @@ class DatabaseService {
   }
 
   /// Fetches the full name of a client by their user ID.
+  /// Vide si inconnu : l'appelant affiche « Client » traduit.
   Future<String> getClientName(String clientId) async {
     final user = await getCachedUser(clientId);
-    final name = user?.fullName.trim();
-    return (name != null && name.isNotEmpty) ? name : 'Client';
+    return user?.fullName.trim() ?? '';
   }
 
   Future<String?> getClientPhone(String clientId) async {

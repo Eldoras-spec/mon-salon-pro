@@ -344,7 +344,9 @@ class _WhatsappOtpDialogState extends State<WhatsappOtpDialog> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Entrez le code à 6 chiffres envoyé à\n${widget.whatsapp}',
+              (AppLocalizations.of(context)?.tr('otp_instruction') ??
+                      'Entrez le code à 6 chiffres envoyé à\n{phone}')
+                  .replaceAll('{phone}', '\u2066${widget.whatsapp}\u2069'),
               style: const TextStyle(
                 fontSize: 13,
                 color: AppColors.secondary500,

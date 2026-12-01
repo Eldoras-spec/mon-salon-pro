@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
@@ -505,6 +506,7 @@ class AppField extends StatelessWidget {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (label != null) FieldLabel(label!, required: required, trailing: trailingLabel),
         TextFormField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
           controller: controller,
           initialValue: controller == null ? initial : null,
           obscureText: obscure,
@@ -579,13 +581,16 @@ class KvRow extends StatelessWidget {
   const KvRow(this.label, this.value, {super.key});
   final String label;
   final String value;
+  // En arabe, « +212617890048 » s'affichait « 212617890048+ » : une valeur
+  // qui commence par + ou un chiffre est isolée en gauche-à-droite.
+  static final _ltrStart = RegExp(r'^[+0-9]');
   @override
   Widget build(BuildContext context) => ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 46),
         child: Row(children: [
           Text(label, style: AppText.body(13.5, w: FontWeight.w600, c: AppColors.textMuted)),
           const SizedBox(width: 12),
-          Expanded(child: Text(value, textAlign: TextAlign.right, style: AppText.body(14, w: FontWeight.w700))),
+          Expanded(child: Text(_ltrStart.hasMatch(value) ? '\u2066$value\u2069' : value, textAlign: TextAlign.right, style: AppText.body(14, w: FontWeight.w700))),
         ]),
       );
 }

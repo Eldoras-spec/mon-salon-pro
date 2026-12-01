@@ -229,20 +229,34 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
                       _buildGpsButton(l, hasCoords),
                       const SizedBox(height: 16),
 
-                      // Map preview when coords are known.
-                      if (hasCoords) ...[
+                      // Carte : touchez pour poser / déplacer l'épingle
+                      // (« Ajouter mon salon » : pas de validation sans
+                      // épingle). Sans position : centrée sur le Maroc.
+                      ...[
+                        Text(
+                          l?.tr('set_location_tap_map') ??
+                              'Touchez la carte pour placer l\'épingle sur votre salon.',
+                          style: AppText.muted(13),
+                        ),
+                        const SizedBox(height: 8),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(AppRadius.card),
                           child: SizedBox(
-                            height: 170,
-                            child: IgnorePointer(
-                              child: FlutterMap(
+                            height: 260,
+                            child: FlutterMap(
+                                key: ValueKey('${_latitude}_$_longitude'),
                                 options: MapOptions(
-                                  initialCenter:
-                                      LatLng(_latitude!, _longitude!),
-                                  initialZoom: 15,
+                                  initialCenter: hasCoords
+                                      ? LatLng(_latitude!, _longitude!)
+                                      : const LatLng(32.2, -6.9),
+                                  initialZoom: hasCoords ? 16 : 5.5,
                                   interactionOptions: const InteractionOptions(
-                                      flags: InteractiveFlag.none),
+                                      flags: InteractiveFlag.all &
+                                          ~InteractiveFlag.rotate),
+                                  onTap: (_, point) => setState(() {
+                                    _latitude = point.latitude;
+                                    _longitude = point.longitude;
+                                  }),
                                 ),
                                 children: [
                                   TileLayer(
@@ -253,18 +267,19 @@ class _OwnerSetLocationScreenState extends State<OwnerSetLocationScreen> {
                                         'com.blagence.monsalon',
                                   ),
                                   const MapAttribution(),
-                                  MarkerLayer(markers: [
-                                    Marker(
-                                      point: LatLng(_latitude!, _longitude!),
-                                      width: 34,
-                                      height: 34,
-                                      child: const Icon(Icons.location_on,
-                                          color: AppColors.green, size: 34),
-                                    ),
-                                  ]),
+                                  if (hasCoords)
+                                    MarkerLayer(markers: [
+                                      Marker(
+                                        point: LatLng(_latitude!, _longitude!),
+                                        width: 34,
+                                        height: 34,
+                                        alignment: Alignment.topCenter,
+                                        child: const Icon(Icons.location_on,
+                                            color: AppColors.green, size: 34),
+                                      ),
+                                    ]),
                                 ],
                               ),
-                            ),
                           ),
                         ),
                         const SizedBox(height: 16),

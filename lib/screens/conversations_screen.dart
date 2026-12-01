@@ -6,6 +6,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../models/conversation_model.dart';
 import '../providers/messaging_providers.dart';
+import '../services/message_service.dart';
 import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
@@ -427,7 +428,9 @@ class _ConversationTile extends StatelessWidget {
                         Expanded(
                           child: Text(
                             conv.lastMessage.isNotEmpty
-                                ? conv.lastMessage
+                                ? MessageService.displayPreview(
+                                    conv.lastMessage,
+                                    AppLocalizations.of(context))
                                 : '…',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

@@ -297,6 +297,10 @@ class _RiskClientCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
+    // Nom vide (le provider n'a pas de contexte) → « Client » traduit.
+    final name = client.clientName.isNotEmpty
+        ? client.clientName
+        : (l?.tr('agenda_client') ?? 'Client');
     final phone = _cleanPhone(client.clientPhone);
     final hasPhone = phone.isNotEmpty;
     // `dateTime` is wall-clock-UTC: formatted as-is, never converted.
@@ -316,7 +320,7 @@ class _RiskClientCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      client.clientName,
+                      name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppText.body(16, w: FontWeight.w700),
@@ -410,7 +414,7 @@ class _RiskClientCard extends StatelessWidget {
                       final msg = Uri.encodeComponent(
                           (l?.tr('noshow_wa_template') ??
                                   'Bonjour {name}, je vous confirme votre RDV chez nous aujourd\'hui à {time} pour {service}. Merci de me confirmer votre venue.')
-                              .replaceAll('{name}', client.clientName.split(' ').first)
+                              .replaceAll('{name}', name.split(' ').first)
                               .replaceAll('{time}', time)
                               .replaceAll('{service}', client.todayAppt.serviceName));
                       final uri = Uri.parse(

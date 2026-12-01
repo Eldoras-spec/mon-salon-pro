@@ -6,6 +6,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../services/app_localizations.dart';
 import '../widgets/ds/responsive.dart';
+import '../config/site_config.dart';
 import '../widgets/ds/ui.dart';
 
 class ForceUpdateScreen extends StatelessWidget {
@@ -18,12 +19,12 @@ class ForceUpdateScreen extends StatelessWidget {
     // Desktop builds have no store: send them to the download page instead
     // of the Play Store.
     final url = kIsWeb
-        ? 'https://monsalon.web.app/'
+        ? '$kSiteOrigin/'
         : Platform.isIOS
         ? _appStoreUrl
         : Platform.isAndroid
             ? _playStoreUrl
-            : 'https://monsalon.web.app/download.html';
+            : '$kSiteOrigin/download.html';
     launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 

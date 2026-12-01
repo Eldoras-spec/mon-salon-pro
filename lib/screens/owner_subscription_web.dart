@@ -11,7 +11,9 @@ import '../services/revenue_cat_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
+import '../config/site_config.dart';
 import '../widgets/ds/ui.dart';
+import '../widgets/free_limit.dart' show kMonSalonWhatsapp;
 
 /// « Mon abonnement » on the web dashboard — RevenueCat Web Billing, paid
 /// by card through Stripe. Same entitlements (`essentiel` / `business`) and
@@ -347,14 +349,46 @@ class _WebUpgradeDialogState extends State<_WebUpgradeDialog> {
                 child: Center(child: CircularProgressIndicator(color: AppColors.green)),
               )
             : PrimaryButton(cta, onTap: _pay),
+        // Autre moyen : Wafacash / virement / cash via le WhatsApp Mon Salon
+        // (même bouton que l'écran de limite Free, free_limit.dart).
+        const SizedBox(height: 10),
+        Row(children: [
+          const Expanded(child: Divider(color: AppColors.border)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(l?.tr('fl_or') ?? 'ou', style: AppText.muted(13)),
+          ),
+          const Expanded(child: Divider(color: AppColors.border)),
+        ]),
+        const SizedBox(height: 10),
+        PrimaryButton(
+          l?.tr('fl_pay_cash') ?? 'Payer par Wafacash, virement ou cash',
+          icon: Icons.chat_rounded,
+          color: AppColors.whatsapp,
+          onTap: _paying
+              ? null
+              : () {
+                  final msg = (l?.tr('fl_pay_cash_message') ??
+                          'Bonjour, je souhaite payer le forfait {plan} pour le salon {salon} par Wafacash / virement / cash.')
+                      .replaceAll('{plan}', name)
+                      .replaceAll('{salon}', salon.name);
+                  launchUrl(
+                    Uri.parse('https://wa.me/$kMonSalonWhatsapp?text=${Uri.encodeComponent(msg)}'),
+                    mode: LaunchMode.externalApplication,
+                  );
+                },
+        ),
+        const SizedBox(height: 8),
+        Text(l?.tr('fl_pay_cash_note') ?? 'Votre forfait est activé dès réception du paiement.',
+            textAlign: TextAlign.center, style: AppText.body(13, w: FontWeight.w600, c: AppColors.greenOk)),
         const SizedBox(height: 10),
         Text(l?.tr('websub_cancel_anytime') ?? 'Résiliable à tout moment depuis Mon abonnement.',
             textAlign: TextAlign.center, style: AppText.muted(12.5)),
         const SizedBox(height: 6),
         Wrap(alignment: WrapAlignment.center, children: [
-          _Link(l?.tr('upgrade.privacy') ?? 'Politique de confidentialité', 'https://monsalon.web.app/privacy.html'),
+          _Link(l?.tr('upgrade.privacy') ?? 'Politique de confidentialité', '$kSiteOrigin/privacy.html'),
           Text('  ·  ', style: AppText.muted(12.5)),
-          _Link(l?.tr('upgrade.terms') ?? 'Conditions d\'utilisation', 'https://monsalon.web.app/terms.html'),
+          _Link(l?.tr('upgrade.terms') ?? 'Conditions d\'utilisation', '$kSiteOrigin/terms.html'),
         ]),
       ]);
     }

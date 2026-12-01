@@ -136,7 +136,9 @@ class _Body extends StatelessWidget {
                 ? webChangePlan(context, salon, PlanConfig.planEssentiel)
                 : _goToUpgrade(context, PlanConfig.planEssentiel),
       ),
-      _PlanTile(
+      // Business is not sold while Zayna is « bientôt disponible »; a salon
+      // already on it still sees its own plan.
+      if (PlanConfig.zaynaAvailable || salon.isBusiness) _PlanTile(
         name: l?.tr('plan.business') ?? 'Business',
         desc: salon.isBusiness
             ? (l?.tr('plan.businessDesc') ??
@@ -205,7 +207,7 @@ class _Body extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             // ── Bot Zayna message quota (Business plan only) ──────
-            if (salon.isBusiness) ...[
+            if (salon.isBusiness && PlanConfig.zaynaAvailable) ...[
               SectionLabel(l?.tr('subscription.bot_section_title') ??
                   'Assistante WhatsApp Zayna'),
               const SizedBox(height: 4),
@@ -469,7 +471,8 @@ class _FeaturesCard extends StatelessWidget {
       _FeatureRow(
         label: l?.tr('subscription.feat_unlimited_team') ??
             'Équipe illimitée',
-        enabled: !salon.isFree,
+        // No team cap on any plan anymore (2026-11-23).
+        enabled: true,
       ),
       // Card payments are open on every plan; the all-inclusive rate
       // depends on the plan (existing plan.* copy).

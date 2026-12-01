@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
+import '../models/conversation_model.dart';
 import '../models/message_model.dart';
 import '../models/salon_model.dart';
 import '../models/team_member_model.dart';
@@ -89,12 +90,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   bool _loadingOlder = false;
   bool _hasMoreHistory = true;
 
-  /// Heartbeat that refreshes `users/{uid}.activeConversationLastSeen`
-  /// every 30s while the user is on this chat. The `onNewMessage` CF
-  /// uses the freshness check to skip the FCM `notification` payload
-  /// (silencing the iOS auto-banner) when the recipient is currently
-  /// viewing the matching chat.
-  Timer? _activeChatHeartbeat;
+  // `presence/{uid}` (Realtime Database) : tant que ce fil est à l'écran,
+  // la fonction `onChatMessage` envoie le push sans bannière (voir
+  // MessageService.enterChat / leaveChat).
 
   // ── Owner quick-reply templates ──────────────────────────────────────
   List<Map<String, String>> _getQuickReplies(AppLocalizations? l) => [
@@ -176,38 +174,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   void _markActiveChat() {
-    _writeActiveChat();
-    _activeChatHeartbeat?.cancel();
-    _activeChatHeartbeat = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => _writeActiveChat(),
-    );
-  }
-
-  Future<void> _writeActiveChat() async {
-    try {
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.currentUserId)
-          .update({
-        'activeConversationId': widget.conversationId,
-        'activeConversationLastSeen': FieldValue.serverTimestamp(),
-      });
-    } catch (_) {
-      // best-effort; user logged out or doc gone — ignore
-    }
+    MessageService.enterChat(widget.currentUserId, widget.conversationId);
   }
 
   void _clearActiveChat() {
-    _activeChatHeartbeat?.cancel();
-    _activeChatHeartbeat = null;
-    FirebaseFirestore.instance
-        .collection('users')
-        .doc(widget.currentUserId)
-        .update({
-      'activeConversationId': FieldValue.delete(),
-      'activeConversationLastSeen': FieldValue.delete(),
-    }).catchError((_) {});
+    MessageService.leaveChat(widget.currentUserId);
   }
 
   @override
@@ -230,33 +201,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
   }
 
-  String _salonIdFromConv(String convId) {
-    final parts = convId.split('_');
-    return parts.length > 1 ? parts.sublist(1).join('_') : convId;
-  }
-
-  /// Check if the salon is currently open based on workingHours.
-  bool _isSalonOpen() {
-    if (_salon == null) return true; // assume open if unknown
-    final now = DateTime.now();
-    const dayKeys = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
-    final dayKey = dayKeys[now.weekday - 1];
-    final dayData = _salon!.workingHours[dayKey];
-    if (dayData == null) return false;
-    if (dayData is Map) {
-      if (dayData['isClosed'] == true) return false;
-      final open = dayData['open'] as String?;
-      final close = dayData['close'] as String?;
-      if (open == null || close == null) return false;
-      final openParts = open.split(':');
-      final closeParts = close.split(':');
-      final openMinutes = int.parse(openParts[0]) * 60 + int.parse(openParts[1]);
-      final closeMinutes = int.parse(closeParts[0]) * 60 + int.parse(closeParts[1]);
-      final nowMinutes = now.hour * 60 + now.minute;
-      return nowMinutes >= openMinutes && nowMinutes <= closeMinutes;
-    }
-    return true;
-  }
+  String _salonIdFromConv(String convId) =>
+      ConversationModel.splitId(convId)?.$2 ?? convId;
 
   void _markRead() {
     if (widget.isClient) {
@@ -293,15 +239,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         text: text,
         senderIsClient: widget.isClient,
       );
-
-      // If client sends outside working hours → auto-reply
-      if (widget.isClient && !_isSalonOpen()) {
-        final salonId = _salonIdFromConv(widget.conversationId);
-        await _svc.sendOutsideHoursReply(
-          convId: widget.conversationId,
-          salonId: salonId,
-        );
-      }
+      // Auto-replies (welcome / outside-hours) are written server-side by
+      // the `onChatMessage` Cloud Function.
 
       _scrollToBottom();
     } catch (e) {
@@ -868,10 +807,10 @@ class _MessageBubbleState extends State<_MessageBubble> {
     final durationCtrl = TextEditingController(text: '30');
 
     // Load team members for assignment
-    final parts = widget.conversationId.split('_');
+    final ids = ConversationModel.splitId(widget.conversationId);
     List<TeamMemberModel> teamMembers = [];
-    if (parts.length >= 2) {
-      final salonId = parts.sublist(1).join('_');
+    if (ids != null) {
+      final salonId = ids.$2;
       final snap = await FirebaseFirestore.instance
           .collection('salons').doc(salonId).collection('teamMembers')
           .where('isActive', isEqualTo: true).get();
@@ -1003,10 +942,10 @@ class _MessageBubbleState extends State<_MessageBubble> {
       proposedServiceName: serviceName,
     );
 
-    final parts = widget.conversationId.split('_');
-    if (parts.length >= 2) {
-      final clientId = parts[0];
-      final salonId = parts.sublist(1).join('_');
+    final ids = ConversationModel.splitId(widget.conversationId);
+    if (ids != null) {
+      final clientId = ids.$1;
+      final salonId = ids.$2;
 
       // Read-modify-write of the services array inside a transaction: a
       // plain get + update could overwrite a concurrent edit (services
@@ -1151,6 +1090,7 @@ class _InputBar extends StatelessWidget {
         children: [
           Expanded(
             child: TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
               controller: controller,
               focusNode: focusNode,
               maxLines: wide ? 5 : 4,

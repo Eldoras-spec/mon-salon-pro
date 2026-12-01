@@ -101,7 +101,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
         (
           '12. Contact',
           'Pour exercer vos droits ou poser une question sur vos données :\n\n'
-              'Email : contact@blagence.com',
+              'Email : contact@monsalonmaroc.ma',
         ),
       ],
     );

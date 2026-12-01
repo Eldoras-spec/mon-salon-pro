@@ -235,6 +235,7 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                 child: TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
                   autofocus: false,
                   onChanged: (v) => setState(() => _query = v),
                   decoration: InputDecoration(

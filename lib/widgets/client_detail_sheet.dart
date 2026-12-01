@@ -524,7 +524,6 @@ class _ClientDetailSheetState extends ConsumerState<ClientDetailSheet> {
     // This sheet is closed before the booking sheet opens: capture what we
     // need first — using its context / ref afterwards threw once the RDV
     // was created (widget already disposed).
-    final container = ProviderScope.containerOf(context);
     final nav = Navigator.of(context);
     // Tablet panel is not a route: nothing to close.
     if (!widget.embedded) nav.pop();
@@ -534,7 +533,8 @@ class _ClientDetailSheetState extends ConsumerState<ClientDetailSheet> {
       teamMembers: team,
       initialClientName: widget.client.clientName,
       initialClientPhoneE164: phoneE164,
-      onCreated: () => container.invalidate(ownerAppointmentsRangeProvider),
+      // Listes de RDV en temps réel : rien à relancer.
+      onCreated: () {},
     );
   }
 

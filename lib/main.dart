@@ -20,12 +20,16 @@ import 'screens/owner_onboarding_step2_screen.dart';
 import 'screens/owner_onboarding_step3_screen.dart';
 import 'screens/owner_onboarding_step5_screen.dart';
 import 'services/onboarding_progress.dart';
+import 'services/claim_intent.dart';
+import 'services/plan_intent.dart';
+import 'screens/claim_onboarding_screen.dart';
 import 'screens/team_profile_selector_screen.dart';
 import 'services/fb_events_service.dart';
 import 'services/notification_service.dart';
 import 'services/revenue_cat_service.dart';
 import 'services/version_service.dart';
 import 'services/app_localizations.dart';
+import 'l10n/sub_ai_strings.dart';
 import 'services/locale_service.dart';
 import 'screens/force_update_screen.dart';
 import 'providers/auth_providers.dart';
@@ -37,6 +41,9 @@ import 'models/team_member_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 void main() async {
+  // Textes des écrans Abonnements / widget IA (export Claude Design) : clés
+  // `sub.*` / `ai.*` des fichiers assets/lang, repli FR dans sub_ai_strings.dart.
+  SubAiL10n.lookup = (context, key) => AppLocalizations.of(context)?.tr(key);
   WidgetsFlutterBinding.ensureInitialized();
   // Allow all orientations first, then lock portrait on phones after first frame
   await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -95,6 +102,11 @@ void main() async {
   // _MonSalonProAppState.initState) because requesting ATT before the
   // app is in `UIApplicationStateActive` causes iOS to silently deny
   // without showing any UI.
+
+  // « C'est mon salon » : fiche à revendiquer passée par le lien du site.
+  await ClaimIntent.captureFromUrl();
+  // Lien du site « Choisir Essentiel / Business » (?plan=).
+  await PlanIntent.captureFromUrl();
 
   runApp(const ProviderScope(child: MonSalonProApp()));
 }
@@ -354,6 +366,18 @@ class _MonSalonProAppState extends ConsumerState<MonSalonProApp> {
                   skipLoadingOnReload: true,
                   data: (salon) {
                     if (salon == null) {
+                      // « C'est mon salon » : revendication d'une fiche avant
+                      // tout brouillon d'onboarding (ou sur un brouillon de
+                      // revendication pas encore arrivé aux photos).
+                      final claimId = ref.watch(claimIntentProvider).valueOrNull;
+                      final draftForClaim =
+                          ref.watch(onboardingDraftProvider).valueOrNull;
+                      final draftData = draftForClaim?['data'];
+                      if (claimId != null &&
+                          (draftData is! Map ||
+                              draftData['claimedListingId'] == null)) {
+                        return ClaimOnboardingScreen(placeId: claimId);
+                      }
                       // No salon → resume the onboarding flow. Read the saved
                       // draft so the owner lands on the step they left off at,
                       // with their data re-filled. Falls back to step 1.

@@ -3,10 +3,13 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import '../services/media_store.dart';
 import 'package:video_thumbnail/video_thumbnail.dart' as vt;
 
+import '../providers/owner_providers.dart';
 import '../services/database_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_constants.dart';
@@ -298,7 +301,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
                               ...AppConstants.categoryNamesFor(widget.salonType),
                               if (!AppConstants.categoryNamesFor(widget.salonType).contains(_category)) _category,
                             ]
-                                .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                                .map((e) => DropdownMenuItem(value: e, child: Text(AppConstants.categoryLabel(l, e))))
                                 .toList(),
                             onChanged: (val) {
                               if (val != null) setState(() => _category = val);
@@ -552,13 +555,12 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
   // ── Online card payment section (Stripe Connect) ───────────────
 
   Widget _buildPaymentSection(AppLocalizations? l) {
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('salons')
-          .doc(widget.salonId)
-          .snapshots(),
-      builder: (context, snap) {
-        final data = snap.data?.data() ?? {};
+    // Listener partagé (provider), plus recréé à chaque build du formulaire.
+    return Consumer(
+      builder: (context, ref, _) {
+        final data =
+            ref.watch(salonDocDataProvider(widget.salonId)).valueOrNull ??
+                const <String, dynamic>{};
         final raw = data['stripeConnect'];
         final connect = raw is Map
             ? Map<String, dynamic>.from(raw)
@@ -870,7 +872,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
             child: Text('${_tr(l, 'svc_opt_step', 'Étape')} ${index + 1}', style: AppText.body(12, w: FontWeight.w700, c: AppColors.cream)),
           ),
           const SizedBox(width: 10),
-          Expanded(child: Text(_tr(l, 'svc_opt_count', '{n} choix', {'n': choices.length}), style: AppText.body(13, c: _OC.muted))),
+          Expanded(child: Text(choices.length == 1 ? _tr(l, 'svc_opt_count_one', '1 choix') : _tr(l, 'svc_opt_count', '{n} choix', {'n': choices.length}), style: AppText.body(13, c: _OC.muted))),
           IconButton(
             tooltip: _tr(l, 'svc_opt_delete', 'Supprimer'),
             onPressed: () => _confirmDeleteStep(l, step, index),
@@ -878,6 +880,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
           ),
         ]),
         TextFormField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
           key: ValueKey('step-${step['id']}'),
           initialValue: step['label'] as String? ?? '',
           onChanged: (v) => setState(() => step['label'] = v),
@@ -973,12 +976,13 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
             onChanged: (v) => setState(() => c['label'] = v),
           );
           if (!hasNums) return nameField;
+          final pw = _priceWidth();
           final nums = Row(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(width: 84, child: _priceField(c)),
+            SizedBox(width: pw, child: _priceField(c)),
             const SizedBox(width: 8),
             SizedBox(width: 80, child: _minutesField(c)),
           ]);
-          if (box.maxWidth >= 90 + 8 + 172) return Row(children: [Expanded(child: nameField), const SizedBox(width: 8), nums]);
+          if (box.maxWidth >= 90 + 8 + pw + 8 + 80) return Row(children: [Expanded(child: nameField), const SizedBox(width: 8), nums]);
           return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [nameField, const SizedBox(height: 8), nums]);
         }),
         if (err)
@@ -1105,7 +1109,7 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
             ),
           ),
           const SizedBox(width: 6),
-          SizedBox(width: 76, child: _priceField(u, height: 40, small: true)),
+          SizedBox(width: _priceWidth(small: true), child: _priceField(u, height: 40, small: true)),
           const SizedBox(width: 6),
           SizedBox(width: 72, child: _minutesField(u, height: 40, small: true)),
           SizedBox(
@@ -1128,6 +1132,13 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
           ),
       ]),
     );
+  }
+
+  // « MAD », « DH », « FCFA »… : le symbole de plusieurs lettres mangeait la
+  // place du montant (« 100 » s'affichait « 00 »). Le champ s'élargit d'autant.
+  double _priceWidth({bool small = false}) {
+    final extra = (CurrencyHelper.symbol(widget.currency).length - 1).clamp(0, 4) * 10.0;
+    return (small ? 76 : 84) + extra;
   }
 
   Widget _priceField(Map<String, dynamic> c, {double height = 44, bool small = false}) => _SignedField(
@@ -1876,26 +1887,18 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
       // Salon folder, not the signed-in uid: for a gérant session the uid
       // isn't the salon id (wrong folder / rejected by storage rules).
       final uid = widget.salonId;
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final ext = MediaCompressor.extOf(fileToUpload, isVideo ? 'mp4' : 'jpg');
 
       // Upload main file with progress.
       // Cache-Control: 7 days — clients re-viewing the same gallery media
       // cache it locally instead of re-downloading from Storage (saves egress).
-      final storageRef = FirebaseStorage.instance.ref()
-          .child('salons/$uid/designs/$ts.$ext');
-      final uploadTask = await MediaCompressor.startUpload(
-        storageRef,
+      // R2 : salons/{salonId}/designs/… (Cache-Control 7 jours posé par le serveur).
+      final url = await MediaStore.uploadFile(
         fileToUpload,
-        SettableMetadata(cacheControl: 'public, max-age=604800'),
+        kind: 'salon',
+        salonId: uid,
+        folder: 'designs',
+        onProgress: (p) => progressNotifier.value = p,
       );
-      uploadTask.snapshotEvents.listen((snap) {
-        if (snap.totalBytes > 0) {
-          progressNotifier.value = snap.bytesTransferred / snap.totalBytes;
-        }
-      });
-      await uploadTask;
-      final url = await storageRef.getDownloadURL();
 
       // Update storage counter
       await DatabaseService().updateSalonField(
@@ -1913,13 +1916,13 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
             quality: 75,
           );
           if (thumbData != null) {
-            final thumbRef = FirebaseStorage.instance.ref()
-                .child('salons/$uid/designs/${ts}_thumb.jpg');
-            await thumbRef.putData(thumbData, SettableMetadata(
+            thumbnailUrl = await MediaStore.uploadBytes(
+              thumbData,
               contentType: 'image/jpeg',
-              cacheControl: 'public, max-age=604800',
-            ));
-            thumbnailUrl = await thumbRef.getDownloadURL();
+              kind: 'salon',
+              salonId: uid,
+              folder: 'designs',
+            );
           }
         } catch (e) {
           debugPrint('Thumbnail generation error: $e');
@@ -1994,33 +1997,17 @@ class _ServiceFormDialogState extends State<ServiceFormDialog> {
     _optionSteps.removeWhere((s) => s['id'] == stepId);
   }
 
-  /// Delete a gallery item's files (main + thumbnail) from Firebase Storage.
+  /// Delete a gallery item's files (main + thumbnail), on R2 or Firebase,
+  /// and give its size back to the salon's storage counter.
   void _deleteGalleryFileFromStorage(Map<String, dynamic> item) {
-    final url = item['url'] as String?;
-    final thumbUrl = item['thumbnailUrl'] as String?;
-    if (url != null && url.isNotEmpty) {
-      try {
-        FirebaseStorage.instance.refFromURL(url).delete();
-      } catch (e) {
-        debugPrint('Error deleting gallery file: $e');
-      }
-    }
-    if (thumbUrl != null && thumbUrl.isNotEmpty) {
-      try {
-        FirebaseStorage.instance.refFromURL(thumbUrl).delete();
-      } catch (e) {
-        debugPrint('Error deleting gallery thumbnail: $e');
-      }
-    }
+    MediaStore.deleteDesigns(widget.salonId, [item]);
   }
 
   /// Delete all gallery items' files from a choice.
   void _deleteAllGalleryFilesFromChoice(Map<String, dynamic> choice) {
     final items = choice['galleryItems'] as List?;
     if (items == null) return;
-    for (final item in items) {
-      _deleteGalleryFileFromStorage(Map<String, dynamic>.from(item));
-    }
+    MediaStore.deleteDesigns(widget.salonId, items.whereType<Map>());
   }
 }
 
@@ -2076,6 +2063,7 @@ class _OptField extends StatelessWidget {
     return SizedBox(
       height: height,
       child: TextFormField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
         initialValue: initial,
         onChanged: onChanged,
         style: AppText.body(fontSize, w: bold ? FontWeight.w600 : FontWeight.w500),
@@ -2154,6 +2142,7 @@ class _SignedFieldState extends State<_SignedField> {
         ),
         Expanded(
           child: TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
             controller: _ctrl,
             onChanged: (v) {
               final clean = v.replaceAll(',', '.').replaceAll(RegExp(widget.decimal ? r'[^0-9.]' : r'[^0-9]'), '');

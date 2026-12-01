@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -20,6 +21,7 @@ import '../utils/timezone_helper.dart';
 import '../widgets/country_phone_field.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
+import '../widgets/free_limit.dart';
 import '../widgets/member_avatar.dart';
 import '../widgets/reschedule_appointment_sheet.dart';
 
@@ -130,14 +132,14 @@ class _OwnerAppointmentsScreenState
       context,
       salon: salon,
       teamMembers: team,
-      onCreated: () => ref.invalidate(ownerAppointmentsRangeProvider),
+      // Liste en temps réel : le nouveau RDV arrive tout seul.
+      onCreated: () {},
     );
   }
 
   void _onStatusChanged() {
-    ref.invalidate(ownerAppointmentsRangeProvider);
-    // Aggregation queries don't auto-refresh; bust them
-    // so the dashboard reflects the new status next open.
+    // La liste est un flux temps réel ; seules les agrégations (requêtes
+    // ponctuelles) doivent être relancées.
     ref.invalidate(ownerCurrentMonthRevenueProvider);
     ref.invalidate(ownerCurrentMonthCompletedCountProvider);
   }
@@ -248,6 +250,7 @@ class _OwnerAppointmentsScreenState
         const SizedBox(height: 10),
         // ── Search bar ──
         TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
           controller: _searchCtrl,
           onChanged: (v) => setState(() => _searchQuery = v.trim()),
           style: AppText.body(14, w: FontWeight.w600),
@@ -379,6 +382,7 @@ class _OwnerAppointmentsScreenState
   // ── Web dashboard (content ≥ 1100 px) ──────────────────────────────────
 
   Widget _searchField(AppLocalizations? l) => TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
         controller: _searchCtrl,
         onChanged: (v) => setState(() => _searchQuery = v.trim()),
         style: AppText.body(14, w: FontWeight.w600),
@@ -486,7 +490,12 @@ class _OwnerAppointmentsScreenState
             message: l?.tr('common_refresh') ?? 'Actualiser',
             child: RoundIconButton(
               icon: Icons.refresh_rounded,
-              onTap: () => ref.invalidate(ownerAppointmentsRangeProvider),
+              // Flux temps réel : simple retour visuel, pas de relecture.
+              onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(l?.tr('appointments_live_up_to_date') ??
+                    'Liste à jour : les rendez-vous se synchronisent en temps réel.'),
+                duration: const Duration(seconds: 2),
+              )),
             ),
           ),
           const SizedBox(width: 8),
@@ -607,8 +616,9 @@ class _OwnerAppointmentsScreenState
     final appointmentsAsync = ref.watch(ownerAppointmentsRangeProvider);
     final tablet = isTablet(context);
 
+    // Flux temps réel : relancer l'écoute relirait tous les RDV de la
+    // période pour rien ; on garde juste le geste « tirer pour rafraîchir ».
     Future<void> refresh() async {
-      ref.invalidate(ownerAppointmentsRangeProvider);
       await Future.delayed(const Duration(milliseconds: 500));
     }
 
@@ -913,9 +923,8 @@ mixin _ClientIdentity<T extends StatefulWidget> on State<T> {
     }
 
     if (a.clientId == 'walk-in') {
-      if (storedName == null || storedName.isEmpty) {
-        clientName = 'Client sans compte';
-      }
+      // Nom vide → libellé traduit dans displayName().
+      if (storedName == null || storedName.isEmpty) clientName = '';
       return;
     }
 
@@ -936,11 +945,14 @@ mixin _ClientIdentity<T extends StatefulWidget> on State<T> {
 
   String? _identityFor;
 
-  /// Walk-in without a stored name → localized "Client sans compte".
+  /// Nom vide → libellé traduit (« Client sans compte » pour un walk-in,
+  /// « Client » sinon).
   String displayName(BuildContext context, AppointmentModel a) {
-    if (a.clientId == 'walk-in' && a.clientName == null) {
-      return AppLocalizations.of(context)?.tr('appointments_walk_in_client') ??
-          'Client sans compte';
+    if (clientName.isEmpty) {
+      final l = AppLocalizations.of(context);
+      return a.clientId == 'walk-in'
+          ? (l?.tr('appointments_walk_in_client') ?? 'Client sans compte')
+          : (l?.tr('agenda_client') ?? 'Client');
     }
     return clientName;
   }
@@ -1322,12 +1334,25 @@ class _ApptActions {
       },
     );
     if (picked == null) return;
-    await DatabaseService().assignAppointment(
-      appointment.id,
-      picked.id,
-      picked.name,
-    );
-    onStatusChanged();
+    try {
+      await DatabaseService().assignAppointment(
+        appointment.id,
+        picked.id,
+        picked.name,
+      );
+      onStatusChanged();
+    } catch (_) {
+      // Échec réseau / règles : prévenir au lieu d'une erreur muette.
+      final ctx = host.mounted ? context : null;
+      if (ctx != null && ctx.mounted) {
+        final l = AppLocalizations.of(ctx);
+        ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+          content: Text(l?.tr('common_error_retry') ??
+              'Une erreur est survenue. Réessayez.'),
+          backgroundColor: AppColors.redFg,
+        ));
+      }
+    }
   }
 
   Future<void> reschedule() async {
@@ -1865,6 +1890,8 @@ Future<void> showOwnerAddAppointmentSheet(
   String? initialClientName,
   String? initialClientPhoneE164,
 }) {
+  // Offre gratuite épuisée : création de RDV désactivée (règles Firestore).
+  if (!guardFreeLimit(context, salon)) return Future<void>.value();
   if (isTablet(context)) {
     return showDialog<void>(
       context: context,

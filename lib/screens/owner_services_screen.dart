@@ -7,8 +7,9 @@ import '../models/salon_model.dart';
 import '../models/team_member_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
+import '../theme/app_constants.dart';
 import '../utils/number_format.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import '../services/media_store.dart';
 import '../services/database_service.dart';
 import '../widgets/ds/desktop.dart';
 import '../widgets/ds/responsive.dart';
@@ -348,7 +349,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
           ),
           for (final c in categories)
             AppChip(
-              c,
+              AppConstants.categoryLabel(l, c),
               active: _categoryFilter == c,
               onTap: () => setState(() {
                 _categoryFilter = c;
@@ -433,7 +434,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
           Pill(l?.tr('services_options_badge') ?? 'Options', bg: AppColors.blueBg, fg: AppColors.blueFg, height: 22),
         ],
       ]),
-      Text(category.isEmpty ? '—' : category,
+      Text(category.isEmpty ? '—' : AppConstants.categoryLabel(l, category),
           maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted)),
       Text('$duration min', style: AppText.body(13, w: FontWeight.w600, c: AppColors.textMuted)),
       Text(CurrencyHelper.format(price, salon.currency), style: AppText.body(13.5, w: FontWeight.w800)),
@@ -538,7 +539,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
           padding: const EdgeInsets.fromLTRB(AppSpace.screen, 8, AppSpace.screen, 0),
           child: Row(children: [
             _filterChip(l?.tr('common_all') ?? 'Tous', _categoryFilter == null && !_showPersonalized, () => setState(() { _categoryFilter = null; _showPersonalized = false; })),
-            ...categories.map((c) => _filterChip(c, _categoryFilter == c, () => setState(() { _categoryFilter = c; _showPersonalized = false; }))),
+            ...categories.map((c) => _filterChip(AppConstants.categoryLabel(l, c), _categoryFilter == c, () => setState(() { _categoryFilter = c; _showPersonalized = false; }))),
             if (hasPersonalized)
               _filterChip(l?.tr('services_personalized') ?? 'Personnalisé', _showPersonalized, () => setState(() { _showPersonalized = true; _categoryFilter = null; })),
           ]),
@@ -611,7 +612,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      [if ('$category'.isNotEmpty) '$category', '$duration min'].join(' · '),
+                      [if ('$category'.isNotEmpty) AppConstants.categoryLabel(l, '$category'), '$duration min'].join(' · '),
                       style: AppText.muted(12.5),
                     ),
                   ],
@@ -787,22 +788,16 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
     // Clean up gallery files from Storage
     final service = _services[index];
     if (service['isComplex'] == true && service['options'] != null) {
+      final designs = <Map>[];
       for (final step in (service['options'] as List)) {
         for (final choice in (step['choices'] as List? ?? [])) {
           if (choice['isGallery'] == true && choice['galleryItems'] != null) {
-            for (final item in (choice['galleryItems'] as List)) {
-              final url = item['url'] as String?;
-              final thumbUrl = item['thumbnailUrl'] as String?;
-              if (url != null && url.isNotEmpty) {
-                try { FirebaseStorage.instance.refFromURL(url).delete(); } catch (_) {}
-              }
-              if (thumbUrl != null && thumbUrl.isNotEmpty) {
-                try { FirebaseStorage.instance.refFromURL(thumbUrl).delete(); } catch (_) {}
-              }
-            }
+            designs.addAll((choice['galleryItems'] as List).whereType<Map>());
           }
         }
       }
+      // R2 ou Firebase, sans attendre ; rend la place au compteur de stockage.
+      MediaStore.deleteDesigns(salon?.id ?? '', designs);
     }
     setState(() => _services.removeAt(index));
     if (salon != null) _save(salon);
@@ -938,6 +933,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
 
   /// One priority card per service that has active assigned members.
   List<Widget> _priorityCards(SalonModel salon) {
+    final l = AppLocalizations.of(context);
     final teamMembers = ref.watch(ownerTeamProvider).valueOrNull ?? [];
     final serviceWidgets = <Widget>[];
     for (final svc in _services) {
@@ -976,7 +972,7 @@ class _OwnerServicesScreenState extends ConsumerState<OwnerServicesScreen>
                       Text(svcName, style: AppText.body(15, w: FontWeight.w700)),
                       const SizedBox(height: 2),
                       Text(
-                        [if ('$category'.isNotEmpty) '$category', '$duration min'].join(' · '),
+                        [if ('$category'.isNotEmpty) AppConstants.categoryLabel(l, '$category'), '$duration min'].join(' · '),
                         style: AppText.muted(12.5),
                       ),
                     ],
@@ -1257,7 +1253,7 @@ class _PackFormDialogState extends State<_PackFormDialog> {
                                       () => _serviceCategoryFilter = null),
                                 ),
                                 ...categories.map((c) => _categoryChip(
-                                      c,
+                                      AppConstants.categoryLabel(l, c),
                                       _serviceCategoryFilter == c,
                                       () => setState(
                                           () => _serviceCategoryFilter = c),

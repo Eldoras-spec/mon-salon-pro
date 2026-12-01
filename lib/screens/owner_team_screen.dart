@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'main_app_scaffold.dart' show MainAppScaffold;
@@ -10,12 +11,10 @@ import '../providers/owner_providers.dart';
 import '../providers/team_providers.dart';
 import '../services/app_localizations.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import '../services/media_store.dart';
 import '../services/database_service.dart';
-import '../services/plan_config.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
-import 'owner_subscription_screen.dart';
 import '../utils/media_compressor.dart';
 import '../utils/timezone_helper.dart';
 import '../widgets/country_phone_field.dart';
@@ -393,40 +392,12 @@ class _OwnerTeamScreenState extends ConsumerState<OwnerTeamScreen> {
     int currentCount,
   ) {
     if (salon == null) return;
-    // Free plan team cap: block at `freeTeamMemberCap` members, redirect
-    // to the subscription screen so owner can upgrade.
-    if (salon.isFree && currentCount >= PlanConfig.freeTeamMemberCap) {
-      _showTeamCapDialog(context);
-      return;
-    }
     final l = AppLocalizations.of(context);
     showAdaptiveSheet(
       context,
       title: l?.tr('team_add_title') ?? 'Ajouter un membre',
       builder: (_) => _MemberFormSheet(salonId: salon.id, services: services),
     );
-  }
-
-  Future<void> _showTeamCapDialog(BuildContext context) async {
-    final l = AppLocalizations.of(context);
-    final ok = await showConfirm(
-      context,
-      icon: Icons.workspace_premium_outlined,
-      tone: AppColors.green,
-      toneBg: AppColors.goldBg,
-      title: l?.tr('team_cap_title') ?? 'Limite du plan Free',
-      text:
-          l?.tr('team_cap_body') ??
-          'Le plan Free autorise jusqu\'à 5 employés. Passez au plan Essentiel pour une équipe illimitée (1 mois offert).',
-      confirm: l?.tr('team_cap_upgrade_cta') ?? 'Passer en Essentiel',
-      cancel: l?.tr('common_cancel') ?? 'Annuler',
-    );
-    if (ok && context.mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const OwnerSubscriptionScreen()),
-      );
-    }
   }
 
   void _showEditMemberSheet(
@@ -883,21 +854,16 @@ class _MemberCard extends StatelessWidget {
     }
 
     try {
-      final ref = FirebaseStorage.instance.ref().child(
-        'salons/$salonId/team/${member.id}_${DateTime.now().millisecondsSinceEpoch}.jpg',
-      );
-      await MediaCompressor.upload(
-        ref,
+      final url = await MediaStore.uploadFile(
         result.file,
-        SettableMetadata(cacheControl: 'public, max-age=604800'),
+        kind: 'salon',
+        salonId: salonId,
+        folder: 'team',
       );
-      final url = await ref.getDownloadURL();
 
       // Delete old photo if exists
       if (member.photoUrl != null && member.photoUrl!.isNotEmpty) {
-        try {
-          await FirebaseStorage.instance.refFromURL(member.photoUrl!).delete();
-        } catch (_) {}
+        await MediaStore.delete([member.photoUrl]);
       }
 
       await DatabaseService().updateTeamMember(salonId, member.id, {
@@ -1307,9 +1273,11 @@ class _MemberFormSheetState extends State<_MemberFormSheet> {
           // Name
           FieldLabel(l?.tr('team_name_label') ?? 'Nom complet *'),
           TextFormField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
             controller: _nameCtrl,
             style: AppText.body(14.5, w: FontWeight.w600),
-            decoration: const InputDecoration(hintText: 'Ex: Sophie Martin'),
+            decoration: InputDecoration(
+                hintText: l?.tr('team_name_hint') ?? 'Ex : Sophie Martin'),
             validator: (v) => v == null || v.trim().isEmpty
                 ? (l?.tr('team_required') ?? 'Requis')
                 : null,

@@ -472,7 +472,10 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
       confirm: l?.tr('common_delete') ?? 'Supprimer',
       cancel: l?.tr('common_cancel') ?? 'Annuler',
     );
-    if (ok) await _db.deleteCharge(charge.id);
+    if (!ok) return;
+    await _db.deleteCharge(charge.id);
+    // Tendance 6 mois = requête ponctuelle : à relancer après la suppression.
+    if (mounted) ref.invalidate(_financeTrendProvider);
   }
 
   void _showAddChargeSheet(BuildContext context, String salonId) {
@@ -486,6 +489,10 @@ class _OwnerFinancesScreenState extends ConsumerState<OwnerFinancesScreen> {
         month: _selectedMonth,
         year: _selectedYear,
         currency: ref.read(ownerSalonProvider).valueOrNull?.currency ?? 'MAD',
+        // Tendance 6 mois = requête ponctuelle : à relancer après l'ajout.
+        onSaved: () {
+          if (mounted) ref.invalidate(_financeTrendProvider);
+        },
       ),
     );
   }
@@ -499,11 +506,13 @@ class _AddChargeSheet extends StatefulWidget {
     required this.month,
     required this.year,
     this.currency = 'MAD',
+    this.onSaved,
   });
   final String salonId;
   final int month;
   final int year;
   final String currency;
+  final VoidCallback? onSaved;
 
   @override
   State<_AddChargeSheet> createState() => _AddChargeSheetState();
@@ -571,6 +580,7 @@ class _AddChargeSheetState extends State<_AddChargeSheet> {
         year: widget.year,
         createdAt: DateTime.now(),
       ));
+      widget.onSaved?.call();
       if (mounted) Navigator.pop(context);
     } finally {
       if (mounted) setState(() => _saving = false);

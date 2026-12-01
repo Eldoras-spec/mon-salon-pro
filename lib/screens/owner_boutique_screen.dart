@@ -2,9 +2,10 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import '../services/media_store.dart';
 
 import '../models/product_model.dart';
 import '../models/order_model.dart';
@@ -689,11 +690,7 @@ class _ProductCard extends ConsumerWidget {
     );
     if (!ok) return;
     // Delete product images from Storage
-    for (final url in product.images) {
-      try {
-        FirebaseStorage.instance.refFromURL(url).delete();
-      } catch (_) {}
-    }
+    MediaStore.delete(product.images);
     _db.deleteProduct(product.id);
   }
 }
@@ -832,17 +829,8 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
 
   Future<List<String>> _uploadImages() async {
     final urls = <String>[];
-    final storage = FirebaseStorage.instance;
     for (final file in _newImages) {
-      final ref = storage.ref(
-        'products/${widget.salonId}/${DateTime.now().millisecondsSinceEpoch}_${urls.length}.jpg',
-      );
-      await MediaCompressor.upload(
-        ref,
-        file,
-        SettableMetadata(cacheControl: 'public, max-age=604800'),
-      );
-      urls.add(await ref.getDownloadURL());
+      urls.add(await MediaStore.uploadFile(file, kind: 'product', salonId: widget.salonId));
     }
     return urls;
   }
@@ -1201,13 +1189,13 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
                 // the salon can actually accept card payments. For pickup
                 // products we always implicitly charge cash at the salon.
                 if (_deliveryType != 'pickup')
-                  StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                    stream: FirebaseFirestore.instance
-                        .collection('salons')
-                        .doc(widget.salonId)
-                        .snapshots(),
-                    builder: (context, snap) {
-                      final data = snap.data?.data() ?? {};
+                  Consumer(
+                    // Listener partagé (provider), plus recréé à chaque build.
+                    builder: (context, ref, _) {
+                      final data = ref
+                              .watch(salonDocDataProvider(widget.salonId))
+                              .valueOrNull ??
+                          const <String, dynamic>{};
                       final raw = data['stripeConnect'];
                       final connect = raw is Map
                           ? Map<String, dynamic>.from(raw)
@@ -1412,6 +1400,7 @@ class _ProductFormSheetState extends State<_ProductFormSheet> {
         children: [
           FieldLabel(label, required: required),
           TextFormField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
             controller: ctrl,
             keyboardType: keyboard,
             maxLines: maxLines,
@@ -1775,6 +1764,7 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
     final hp = _gutter(context);
 
     final search = TextField(
+ inputFormatters: [LengthLimitingTextInputFormatter(2000)],
       controller: _searchCtrl,
       onChanged: (v) => setState(() => _searchQuery = v),
       style: AppText.body(14.5, w: FontWeight.w600),

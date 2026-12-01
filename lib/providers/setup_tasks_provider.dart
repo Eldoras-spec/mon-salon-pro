@@ -29,15 +29,42 @@ class SetupTask {
 
 final _db = FirebaseFirestore.instance;
 
+/// Vrai si la requête renvoie au moins un doc (1 lecture max).
+Stream<bool> _anyDoc(Query<Map<String, dynamic>> q) =>
+    q.limit(1).snapshots().map((s) => s.docs.isNotEmpty);
+
+final _hasPromoProvider = StreamProvider.autoDispose<bool>((ref) {
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return const Stream.empty();
+  return _anyDoc(_db.collection('promotions').where('salonId', isEqualTo: salonId));
+});
+
+final _hasProductProvider = StreamProvider.autoDispose<bool>((ref) {
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return const Stream.empty();
+  return _anyDoc(_db.collection('products').where('salonId', isEqualTo: salonId));
+});
+
+final _hasBeforeAfterProvider = StreamProvider.autoDispose<bool>((ref) {
+  final salonId = ref.watch(ownerSalonIdProvider);
+  if (salonId == null) return const Stream.empty();
+  return _anyDoc(_db
+      .collection('salons')
+      .doc(salonId)
+      .collection('beforeAfter'));
+});
+
 /// List of setup tasks NOT yet done AND not dismissed by the owner.
-final setupTasksProvider = Provider<List<SetupTask>>((ref) {
+final setupTasksProvider = Provider.autoDispose<List<SetupTask>>((ref) {
   final salon = ref.watch(ownerSalonProvider).valueOrNull;
   if (salon == null) return [];
 
-  final promos = ref.watch(ownerPromotionsProvider).valueOrNull ?? [];
-  final products = ref.watch(ownerProductsProvider).valueOrNull ?? [];
+  // Promos / produits / avant-après : seule l'existence compte → limit(1)
+  // au lieu des collections entières. null = pas encore chargé.
+  final hasPromo = ref.watch(_hasPromoProvider).valueOrNull;
+  final hasProduct = ref.watch(_hasProductProvider).valueOrNull;
+  final hasBeforeAfter = ref.watch(_hasBeforeAfterProvider).valueOrNull;
   final team = ref.watch(ownerTeamProvider).valueOrNull ?? [];
-  final beforeAfter = ref.watch(ownerBeforeAfterProvider).valueOrNull ?? [];
 
   final dismissed = salon.dismissedSetupTasks;
   final grr = salon.googleReviewReward;
@@ -66,9 +93,9 @@ final setupTasksProvider = Provider<List<SetupTask>>((ref) {
       const SetupTask(key: SetupTaskKey.location, priority: 0),
     if (!(grr['enabled'] == true))
       const SetupTask(key: SetupTaskKey.googleReview, priority: 1),
-    if (promos.isEmpty)
+    if (hasPromo == false)
       const SetupTask(key: SetupTaskKey.firstPromo, priority: 2),
-    if (products.isEmpty)
+    if (hasProduct == false)
       const SetupTask(key: SetupTaskKey.firstProduct, priority: 3),
     if (salon.servicePacks.isEmpty)
       const SetupTask(key: SetupTaskKey.firstPack, priority: 4),
@@ -78,7 +105,7 @@ final setupTasksProvider = Provider<List<SetupTask>>((ref) {
       const SetupTask(key: SetupTaskKey.team, priority: 6),
     if (needsClassification)
       const SetupTask(key: SetupTaskKey.classifyEmployees, priority: 7),
-    if (beforeAfter.isEmpty)
+    if (hasBeforeAfter == false)
       const SetupTask(key: SetupTaskKey.beforeAfter, priority: 8),
     if (!salon.rewardPointsEnabled)
       const SetupTask(key: SetupTaskKey.loyalty, priority: 9),

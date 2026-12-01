@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
@@ -11,25 +13,33 @@ import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../models/appointment_model.dart';
 import '../models/salon_model.dart';
-import '../models/team_member_model.dart';
 import '../providers/auth_providers.dart';
 import '../providers/owner_providers.dart';
 import '../providers/team_providers.dart';
-import '../services/plan_config.dart';
 import '../services/database_service.dart';
 import '../services/app_localizations.dart';
 import '../utils/currency_helper.dart';
 import '../utils/timezone_helper.dart';
 import 'owner_appointments_screen.dart' show OwnerAppointmentTile;
-import 'owner_subscription_screen.dart' show OwnerSubscriptionScreen;
 import 'conversations_screen.dart' show ConversationsScreen;
 import 'notifications_screen.dart' show NotificationsScreen;
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
+import '../widgets/free_limit.dart';
+import '../services/claim_intent.dart';
+import 'claim_onboarding_screen.dart' show ClaimPendingBanner;
 import '../widgets/member_avatar.dart';
 import '../widgets/owner_tasks_card.dart';
 import '../widgets/owner_setup_card.dart';
 import '../providers/owner_tasks_provider.dart';
+import '../config/site_config.dart';
+import '../l10n/sub_ai_strings.dart';
+import '../widgets/ai_assistant_carousel.dart';
+import '../widgets/proposed_plan.dart';
+import 'subscriptions/subscriptions_page.dart';
+import 'owner_promotions_screen.dart';
+import 'owner_services_screen.dart';
+import 'owner_clients_screen.dart';
 import '../providers/setup_tasks_provider.dart';
 
 class OwnerHomeScreen extends ConsumerStatefulWidget {
@@ -84,6 +94,27 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
   final _setupKey = GlobalKey();
   final _linkKey = GlobalKey();
 
+  /// RDV du jour affichés avant « Afficher plus ».
+  static const _todayPreview = 5;
+  bool _showAllToday = false;
+
+  /// Rafraîchit l'accueil chaque minute : un RDV terminé sort de la liste du jour.
+  Timer? _minuteTick;
+
+  @override
+  void initState() {
+    super.initState();
+    _minuteTick = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _minuteTick?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final userAsync = ref.watch(userModelProvider);
@@ -123,6 +154,9 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
             final isOwner = activeMember?.role != 'gerant';
             final currency = salon?.currency ?? 'MAD';
 
+            // RDV à venir du jour, sans ceux déjà terminés (heure de fin passée,
+            // en heure murale du salon — dateTime est en wall-clock-UTC).
+            final wallNow = TimezoneHelper.salonWallClockNow(salon?.timezone);
             final todayUpcoming =
                 appointments
                     .where(
@@ -131,7 +165,10 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                             a.dateTime,
                             salon?.timezone,
                           ) &&
-                          a.status == 'upcoming',
+                          a.status == 'upcoming' &&
+                          a.dateTime
+                              .add(Duration(minutes: a.durationMinutes))
+                              .isAfter(wallNow),
                     )
                     .toList()
                   ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
@@ -213,15 +250,44 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 else
                   // Same tile (and action sheet) as the RDV tab: tap
                   // → mark done / no-show / WhatsApp / reschedule…
-                  for (var i = 0; i < todayUpcoming.length; i++) ...[
+                ...[
+                  for (final a in (_showAllToday
+                      ? todayUpcoming
+                      : todayUpcoming.take(_todayPreview)))
                     OwnerAppointmentTile(
-                      key: ValueKey(todayUpcoming[i].id),
-                      appointment: todayUpcoming[i],
+                      key: ValueKey(a.id),
+                      appointment: a,
                       compact: compact,
-                      onStatusChanged: () =>
-                          ref.invalidate(ownerHomeAppointmentsProvider),
+                      // Flux temps réel : rien à relancer.
+                      onStatusChanged: () {},
                     ),
-                  ],
+                  if (todayUpcoming.length > _todayPreview)
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            setState(() => _showAllToday = !_showAllToday),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.green,
+                        ),
+                        icon: Icon(
+                          _showAllToday
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                        ),
+                        label: Text(
+                          _showAllToday
+                              ? (l?.tr('home_today_show_less') ??
+                                    'Afficher moins')
+                              : (l?.tr('home_today_show_more') ??
+                                        'Afficher plus ({n})')
+                                    .replaceAll(
+                                      '{n}',
+                                      '${todayUpcoming.length - _todayPreview}',
+                                    ),
+                        ),
+                      ),
+                    ),
+                ],
               ],
             );
 
@@ -320,56 +386,38 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
               ),
             ];
 
-            // ── Free team cap banners ─────────────────────────
-            // Either a countdown banner during the 30-day grace
-            // period, or a post-grace banner showing how many
-            // members were deactivated. Both send to the upgrade
-            // screen. Owner only — gerants/members don't see them.
-            final capBanners = (salon != null && isOwner)
-                ? Consumer(
-                    builder: (context, ref, _) {
-                      final team =
-                          ref.watch(ownerTeamProvider).valueOrNull ??
-                          const <TeamMemberModel>[];
-                      final now = DateTime.now();
-                      final graceEnd = salon.freeCapGraceEndsAt;
-                      final inGrace =
-                          salon.isFree &&
-                          graceEnd != null &&
-                          now.isBefore(graceEnd) &&
-                          team.length > PlanConfig.freeTeamMemberCap;
-                      final deactivatedCount = team
-                          .where((m) => m.isDeactivatedByCap)
-                          .length;
-                      if (inGrace) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 20),
-                          child: _TeamCapGraceBanner(
-                            graceEnd: graceEnd,
-                            teamCount: team.length,
-                          ),
-                        );
-                      }
-                      if (salon.isFree && deactivatedCount > 0) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 20),
-                          child: _TeamCapDeactivatedBanner(
-                            deactivatedCount: deactivatedCount,
-                          ),
-                        );
-                      }
-                      return const SizedBox.shrink();
-                    },
-                  )
-                : const SizedBox.shrink();
+            // ── Offre gratuite : widget « Limite bientôt atteinte » ──
+            // De 80 à 99 RDV finalisés, propriétaire seulement (le bandeau
+            // rouge du blocage est posé par MainAppScaffold).
+            final claim = ref.watch(listingClaimStatusProvider).valueOrNull;
+            final Widget capBanners = Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // « C'est mon salon » en attente de vérification (fixe /
+                // ancien numéro).
+                if (isOwner && claim != null && claim['status'] == 'pending')
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: ClaimPendingBanner(claim: claim),
+                  ),
+                if (salon != null && isOwner && salon.isFreeLimitNear)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: FreeLimitNearBanner(salon: salon),
+                  ),
+              ],
+            );
 
             final header = _HomeHeader(
               userName: userName,
               photoUrl: activeMember?.photoUrl ?? user?.profileImageUrl,
               salon: salon,
+              // Salon et RDV sont des flux temps réel : seules les
+              // agrégations (requêtes ponctuelles) sont relancées.
               onRefresh: () {
-                ref.invalidate(ownerSalonProvider);
-                ref.invalidate(ownerHomeAppointmentsProvider);
+                ref.invalidate(ownerCurrentMonthRevenueProvider);
+                ref.invalidate(ownerCurrentMonthCompletedCountProvider);
               },
             );
 
@@ -408,11 +456,11 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                         children: [
                           header,
                           const SizedBox(height: 16),
+                          capBanners,
                           row([
                             if (isOwner) (6, hero),
                             for (final t in statTiles) (2, t),
                           ]),
-                          capBanners,
                           row([
                             (8, hasSetup ? OwnerSetupCard(key: _setupKey, columns: 2) : null),
                             (4, hasTasks ? OwnerTasksCard(key: _tasksKey, framed: true) : null),
@@ -438,8 +486,8 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
             return RefreshIndicator(
               color: AppColors.green,
               onRefresh: () async {
-                ref.invalidate(ownerSalonProvider);
-                ref.invalidate(ownerHomeAppointmentsProvider);
+                ref.invalidate(ownerCurrentMonthRevenueProvider);
+                ref.invalidate(ownerCurrentMonthCompletedCountProvider);
                 await Future.delayed(const Duration(milliseconds: 500));
               },
               child: ListView(
@@ -448,6 +496,9 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                 children: [
                   header,
                   const SizedBox(height: 16),
+                  // Alertes propriétaire (offre gratuite, revendication)
+                  // juste sous l'en-tête (maquette « Limite 100 RDV », A).
+                  capBanners,
 
                   // ── Hero: collected today + 7-day bars (owner) ──────
                   if (isOwner) ...[hero, const SizedBox(height: 12)],
@@ -466,7 +517,6 @@ class _OwnerHomeScreenState extends ConsumerState<OwnerHomeScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  capBanners,
 
                   ResponsiveGrid(
                     tabletColumns: 2,
@@ -1010,13 +1060,13 @@ class _RevenueByEmployeeCardState
 // ─── Add-on services section ─────────────────────────────────────────────────
 //
 // Horizontal carousel of premium services offered by Mon Salon to salon owners.
-// Each tap opens WhatsApp on +212 663 32 24 29 with a pre-filled message
+// Each tap opens WhatsApp on +212 663 32 24 20 with a pre-filled message
 // identifying which service the owner is interested in.
 
 class _AddOnServicesSection extends StatelessWidget {
   const _AddOnServicesSection();
 
-  static const String _phone = '212663322429';
+  static const String _phone = '212663322420';
 
   Future<void> _open(String message) async {
     final url = Uri.parse(
@@ -1366,17 +1416,17 @@ class _SalonLinkCardState extends State<_SalonLinkCard> {
   String get _salonUrl {
     final slug = _generatedSlug ?? salon.slug;
     if (slug != null && slug.isNotEmpty) {
-      return 'https://monsalon.web.app/s/$slug';
+      return '$kSiteOrigin/s/$slug';
     }
-    return 'https://monsalon.web.app/salon.html?id=${salon.id}';
+    return '$kSiteOrigin/salon.html?id=${salon.id}';
   }
 
   String get _bookingUrl {
     final slug = _generatedSlug ?? salon.slug;
     if (slug != null && slug.isNotEmpty) {
-      return 'https://monsalon.web.app/booking.html?slug=$slug';
+      return '$kSiteOrigin/booking.html?slug=$slug';
     }
-    return 'https://monsalon.web.app/booking.html?id=${salon.id}';
+    return '$kSiteOrigin/booking.html?id=${salon.id}';
   }
 
   String get _currentUrl => _showBookingLink ? _bookingUrl : _salonUrl;
@@ -1698,15 +1748,25 @@ class _AISummaryCard extends StatefulWidget {
 }
 
 class _AISummaryCardState extends State<_AISummaryCard> {
+  // Widget « Assistant IA » option B (carrousel, Claude Design) : résumé,
+  // chiffres clés, cartes d'action calculées par generateDailySummary.
+  // Cache du jour dans salons/{id} (aiSummary*, aiActions, aiChips…),
+  // cartes faites / ignorées dans `aiDismissed` (ids du jour).
   String? _summary;
-  List<String> _noShowAlerts = [];
-  List<String> _priceSuggestions = [];
-  List<String> _actionSuggestions = [];
+  Map<String, dynamic> _chips = const {};
+  List<Map<String, dynamic>> _actions = const [];
+  Set<String> _dismissed = {};
   String? _monthlyComparison;
   String? _financialInsights;
+  DateTime? _generatedAt;
   bool _loading = false;
   bool _error = false;
-  bool _expanded = false;
+
+  /// Doc salon brut (services, devise) pour la formule proposée ; null tant qu'il n'est pas lu.
+  Map<String, dynamic>? _salonDoc;
+
+  /// Cartes « formule proposée » publiées pendant cette session : affichent « Publiée ✓ » puis disparaissent.
+  final Set<String> _published = {};
 
   @override
   void initState() {
@@ -1714,26 +1774,39 @@ class _AISummaryCardState extends State<_AISummaryCard> {
     _loadCachedOrFetch();
   }
 
+  String get _today => DateTime.now().toIso8601String().substring(0, 10);
+
   Future<void> _loadCachedOrFetch() async {
     setState(() {
       _loading = true;
       _error = false;
     });
     try {
-      final doc = await FirebaseFirestore.instance
-          .collection('salons')
-          .doc(widget.salonId)
-          .get();
-      final data = doc.data();
-      final cachedDate = data?['aiSummaryDate'] as String?;
-      final today = DateTime.now().toIso8601String().substring(0, 10);
-
+      // Le doc salon est déjà suivi en direct (ownerSalonProvider) : lecture
+      // du cache local d'abord (0 lecture serveur). SalonModel n'expose pas
+      // les champs aiSummary*, d'où la lecture du doc brut. Serveur seulement
+      // si le cache n'a pas le résumé du jour (évite un appel Gemini inutile).
+      final docRef =
+          FirebaseFirestore.instance.collection('salons').doc(widget.salonId);
+      Map<String, dynamic>? data;
+      try {
+        data = (await docRef.get(const GetOptions(source: Source.cache))).data();
+      } catch (_) {
+        // Pas encore en cache.
+      }
       if (!mounted) return;
-      final cachedLang = data?['aiSummaryLang'] as String?;
       final currentLang = Localizations.localeOf(context).languageCode;
-      if (cachedDate == today &&
-          data?['aiSummary'] != null &&
-          cachedLang == currentLang) {
+      bool fresh(Map<String, dynamic>? d) =>
+          d?['aiSummaryDate'] == _today &&
+          d?['aiSummary'] != null &&
+          d?['aiSummaryLang'] == currentLang &&
+          d?['aiActions'] is List;
+      if (!fresh(data)) {
+        data = (await docRef.get()).data();
+        if (!mounted) return;
+      }
+      _salonDoc = data;
+      if (fresh(data)) {
         _applyCache(data!);
         return;
       }
@@ -1743,14 +1816,19 @@ class _AISummaryCardState extends State<_AISummaryCard> {
     }
   }
 
+  static List<Map<String, dynamic>> _maps(dynamic v) =>
+      ((v as List?) ?? const []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+
   void _applyCache(Map<String, dynamic> data) {
+    final dismissed = Map<String, dynamic>.from(data['aiDismissed'] as Map? ?? const {});
     setState(() {
       _summary = data['aiSummary'] as String?;
-      _noShowAlerts = List<String>.from(data['aiNoShowAlerts'] ?? []);
-      _priceSuggestions = List<String>.from(data['aiPriceSuggestions'] ?? []);
-      _actionSuggestions = List<String>.from(data['aiActionSuggestions'] ?? []);
+      _chips = Map<String, dynamic>.from(data['aiChips'] as Map? ?? const {});
+      _actions = _maps(data['aiActions']);
+      _dismissed = dismissed['date'] == _today ? Set<String>.from(dismissed['ids'] as List? ?? const []) : {};
       _monthlyComparison = data['aiMonthlyComparison'] as String?;
       _financialInsights = data['aiFinancialInsights'] as String?;
+      _generatedAt = (data['aiGeneratedAt'] as Timestamp?)?.toDate();
       _loading = false;
     });
   }
@@ -1767,38 +1845,36 @@ class _AISummaryCardState extends State<_AISummaryCard> {
         options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
       );
       final lang = Localizations.localeOf(context).languageCode;
-      final result = await callable.call({
-        'salonId': widget.salonId,
-        'lang': lang,
-      });
+      final result = await callable.call({'salonId': widget.salonId, 'lang': lang});
       if (!mounted) return;
-      final data = result.data as Map<String, dynamic>;
-
+      final data = Map<String, dynamic>.from(result.data as Map);
       setState(() {
         _summary = data['summary'] as String?;
-        _noShowAlerts = List<String>.from(data['noShowAlerts'] ?? []);
-        _priceSuggestions = List<String>.from(data['priceSuggestions'] ?? []);
-        _actionSuggestions = List<String>.from(data['actionSuggestions'] ?? []);
+        _chips = Map<String, dynamic>.from(data['chips'] as Map? ?? const {});
+        _actions = _maps(data['actions']);
         _monthlyComparison = data['monthlyComparison'] as String?;
         _financialInsights = data['financialInsights'] as String?;
+        _generatedAt = DateTime.now();
         _loading = false;
       });
-
-      // Cache all sections in Firestore
-      final today = DateTime.now().toIso8601String().substring(0, 10);
-      FirebaseFirestore.instance
-          .collection('salons')
-          .doc(widget.salonId)
-          .update({
-            'aiSummary': _summary,
-            'aiSummaryDate': today,
-            'aiSummaryLang': lang,
-            'aiNoShowAlerts': _noShowAlerts,
-            'aiPriceSuggestions': _priceSuggestions,
-            'aiActionSuggestions': _actionSuggestions,
-            'aiMonthlyComparison': _monthlyComparison,
-            'aiFinancialInsights': _financialInsights,
-          });
+      if (_salonDoc == null) {
+        FirebaseFirestore.instance.collection('salons').doc(widget.salonId).get().then((d) {
+          if (mounted) setState(() => _salonDoc = d.data());
+        }).catchError((_) {});
+      }
+      FirebaseFirestore.instance.collection('salons').doc(widget.salonId).update({
+        'aiSummary': _summary,
+        'aiSummaryDate': _today,
+        'aiSummaryLang': lang,
+        'aiChips': _chips,
+        'aiActions': _actions,
+        'aiNoShowAlerts': List<String>.from(data['noShowAlerts'] ?? const []),
+        'aiPriceSuggestions': List<String>.from(data['priceSuggestions'] ?? const []),
+        'aiActionSuggestions': List<String>.from(data['actionSuggestions'] ?? const []),
+        'aiMonthlyComparison': _monthlyComparison,
+        'aiFinancialInsights': _financialInsights,
+        'aiGeneratedAt': FieldValue.serverTimestamp(),
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -1808,378 +1884,183 @@ class _AISummaryCardState extends State<_AISummaryCard> {
     }
   }
 
-  bool get _hasSections =>
-      _noShowAlerts.isNotEmpty ||
-      _priceSuggestions.isNotEmpty ||
-      _actionSuggestions.isNotEmpty ||
-      (_monthlyComparison ?? '').isNotEmpty ||
-      (_financialInsights ?? '').isNotEmpty;
+  String _t(String key, String fallback) => AppLocalizations.of(context)?.tr(key) ?? fallback;
 
-  String _t(String key, String fallback) =>
-      AppLocalizations.of(context)?.tr(key) ?? fallback;
+  static AiActionType _type(String? t) => switch (t) {
+        'subscription' => AiActionType.subscription,
+        'promo' => AiActionType.promo,
+        'noShow' => AiActionType.noShow,
+        'price' => AiActionType.price,
+        'inactiveClients' => AiActionType.inactiveClients,
+        _ => AiActionType.other,
+      };
+
+  void _markDone(AiAction a) {
+    _dismissed = {..._dismissed, a.id};
+    FirebaseFirestore.instance.collection('salons').doc(widget.salonId).update({
+      'aiDismissed': {'date': _today, 'ids': _dismissed.toList()},
+    }).catchError((_) {});
+  }
+
+  /// « Voir la formule » : feuille de la formule proposée (doc salon relu : état
+  /// du paiement par carte à jour). Publier / personnaliser marquent la carte faite.
+  Future<void> _openProposal(AiAction a) async {
+    final salonId = widget.salonId;
+    Map<String, dynamic> salon;
+    try {
+      salon = (await FirebaseFirestore.instance.collection('salons').doc(salonId).get()).data() ?? const {};
+    } catch (_) {
+      salon = _salonDoc ?? const {};
+    }
+    if (!mounted) return;
+    await showProposedPlanSheet(
+      context,
+      proposal: proposalFromPayload(context, salon, a.payload),
+      gate: payoutGateOf(salon),
+      formatMoney: CurrencyHelper.format,
+      onPublish: (p) async {
+        await SubscriptionsPage.publishProposal(context, salonId, p);
+        _markDone(a);
+        if (mounted) setState(() => _published.add(a.id));
+      },
+      onCustomize: (p) {
+        _markDone(a);
+        if (mounted) setState(() {});
+        SubscriptionsPage.openEditorWithPlan(context, salonId, p);
+      },
+      onActivatePayments: () => SubscriptionsPage.openPayouts(context),
+    );
+  }
+
+  Future<void> _onAction(AiAction a) async {
+    if (a.type == AiActionType.subscription && a.body != null) return _openProposal(a);
+    _markDone(a);
+    final nav = Navigator.of(context);
+    switch (a.type) {
+      case AiActionType.subscription:
+        await SubscriptionsPage.openSuggestion(context, widget.salonId, a.payload);
+      case AiActionType.promo:
+        nav.push(MaterialPageRoute(builder: (_) => const OwnerPromotionsScreen()));
+      case AiActionType.price:
+        nav.push(MaterialPageRoute(builder: (_) => const OwnerServicesScreen()));
+      case AiActionType.inactiveClients:
+        nav.push(MaterialPageRoute(builder: (_) => const OwnerClientsScreen()));
+      case AiActionType.noShow:
+        final phone = await _clientPhone(a.payload['appointmentId'] as String?);
+        if (phone == null || !mounted) return;
+        final msg = _t('ai.noshow.message', 'Bonjour {name}, petit rappel de votre rendez-vous aujourd\'hui à {time}. À tout à l\'heure !')
+            .replaceAll('{name}', (a.payload['clientName'] as String? ?? '').split(' ').first)
+            .replaceAll('{time}', a.payload['time'] as String? ?? '');
+        launchUrl(Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(msg)}'),
+            mode: LaunchMode.externalApplication);
+      case AiActionType.other:
+        break;
+    }
+  }
+
+  Future<void> _onSecondary(AiAction a) async {
+    if (a.type != AiActionType.noShow) return;
+    _markDone(a);
+    final phone = await _clientPhone(a.payload['appointmentId'] as String?);
+    if (phone != null) launchUrl(Uri.parse('tel:+$phone'));
+  }
+
+  /// Téléphone de la cliente (sous-collection privée du RDV), chiffres seuls.
+  Future<String?> _clientPhone(String? appointmentId) async {
+    if (appointmentId == null || appointmentId.isEmpty) return null;
+    try {
+      final d = await FirebaseFirestore.instance
+          .collection('appointments')
+          .doc(appointmentId)
+          .collection('private')
+          .doc('contact')
+          .get();
+      final p = (d.data()?['clientPhone'] as String? ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+      return p.isEmpty ? null : p;
+    } catch (_) {
+      return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.beige,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // ── Header ──
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: const BoxDecoration(
-                  color: AppColors.greenDark,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.auto_awesome,
-                  size: 18,
-                  color: AppColors.greenMint,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _t('home_ai_title', 'Assistant IA'),
-                  style: AppText.body(15, w: FontWeight.w700),
-                ),
-              ),
-              if (!_loading)
-                RoundIconButton(
-                  icon: Icons.refresh_rounded,
-                  size: 36,
-                  fg: AppColors.textMuted,
-                  onTap: _fetchFromGemini,
-                ),
-            ],
-          ),
-
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 18),
-              child: Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    color: AppColors.green,
-                    strokeWidth: 2,
-                  ),
-                ),
+    final currency = _chips['currency'] as String? ?? 'MAD';
+    final week = (_chips['weekChange'] as num?)?.toInt();
+    final chips = <AiChip>[
+      if (_chips['todayCount'] != null)
+        AiChip(
+          icon: Icons.event_outlined,
+          label: _t('ai.chip.rdv', '{n} RDV').replaceAll('{n}', '${_chips['todayCount']}'),
+        ),
+      if (_chips['todayRevenue'] != null)
+        AiChip(
+          icon: Icons.payments_outlined,
+          label: CurrencyHelper.format((_chips['todayRevenue'] as num).toDouble(), currency),
+        ),
+      if (week != null && week != 0)
+        AiChip(
+          icon: week > 0 ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+          label: _t('ai.chip.week', '{v} % vs sem. dernière').replaceAll('{v}', week > 0 ? '+$week' : '$week'),
+        ),
+    ];
+    final salonDoc = _salonDoc;
+    final actions = [
+      for (final m in _actions)
+        if (!_dismissed.contains(m['id']) || _published.contains(m['id']))
+          if (m['type'] == 'subscription' && salonDoc != null && m['payload'] is Map)
+            // Formule proposée : aperçu de la pré-configuration (export Claude Design).
+            AiAction(
+              id: m['id'] as String? ?? '',
+              type: AiActionType.subscription,
+              title: trS(context, 'prop.card.title'),
+              text: '',
+              buttonLabel: trS(context, 'prop.card.cta'),
+              resolveOnTap: false,
+              resolvedLabel: _published.contains(m['id']) ? trS(context, 'prop.published') : null,
+              payload: Map<String, dynamic>.from(m['payload'] as Map),
+              body: ProposedPlanPreview(
+                proposal: proposalFromPayload(context, salonDoc, Map<String, dynamic>.from(m['payload'] as Map)),
+                formatMoney: CurrencyHelper.format,
               ),
             )
-          else if (_error)
-            Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: GestureDetector(
-                onTap: _fetchFromGemini,
-                child: Text(
-                  _t(
-                    'home_ai_error',
-                    'Impossible de générer le résumé. Touchez pour réessayer.',
-                  ),
-                  style: AppText.body(13.5, c: AppColors.textMuted, h: 1.5),
-                ),
-              ),
-            )
-          else if (_summary != null) ...[
-            // ── Summary section ──
-            _AISection(
-              label: _t('home_ai_summary_label', 'Résumé du jour'),
-              texts: [_summary!],
-            ),
-
-            // ── No-show alerts ──
-            if (_noShowAlerts.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.redBg,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.warning_amber_rounded,
-                          size: 13,
-                          color: AppColors.redFg,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            _t(
-                              'home_ai_noshow',
-                              'Risque no-show',
-                            ).toUpperCase(),
-                            style: AppText.label(
-                              c: AppColors.redFg,
-                            ).copyWith(fontSize: 11),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    for (final alert in _noShowAlerts)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: Text(
-                          alert,
-                          style: AppText.body(
-                            13.5,
-                            c: const Color(0xFF5A2A20),
-                            h: 1.45,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-
-            // ── Expandable sections ──
-            if (_expanded) ...[
-              // ── Action suggestions ──
-              if (_actionSuggestions.isNotEmpty)
-                _AISection(
-                  label: _t('home_ai_suggestions', 'Suggestions'),
-                  texts: _actionSuggestions,
-                ),
-
-              // ── Price suggestions ──
-              if (_priceSuggestions.isNotEmpty)
-                _AISection(
-                  label: _t('home_ai_price', 'Suggestions de prix'),
-                  texts: _priceSuggestions,
-                ),
-
-              // ── Monthly comparison ──
-              if ((_monthlyComparison ?? '').isNotEmpty)
-                _AISection(
-                  label: _t('home_ai_monthly', 'Comparaison mensuelle'),
-                  texts: [_monthlyComparison!],
-                ),
-
-              // ── Financial insights ──
-              if ((_financialInsights ?? '').isNotEmpty)
-                _AISection(
-                  label: _t('home_ai_finance', 'Insights financiers'),
-                  texts: [_financialInsights!],
-                ),
-            ],
-
-            if (_hasSections || _expanded) ...[
-              const SizedBox(height: 14),
-              SoftButton(
-                _expanded
-                    ? _t('home_ai_see_less', 'Voir moins')
-                    : _t('home_ai_see_more', 'Voir plus'),
-                icon: _expanded
-                    ? Icons.keyboard_arrow_up_rounded
-                    : Icons.keyboard_arrow_down_rounded,
-                bg: AppColors.white,
-                height: 44,
-                onTap: () => setState(() => _expanded = !_expanded),
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _AISection extends StatelessWidget {
-  const _AISection({required this.label, required this.texts});
-  final String label;
-  final List<String> texts;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label.toUpperCase(),
-            style: AppText.label().copyWith(fontSize: 11),
+          else
+          AiAction(
+            id: m['id'] as String? ?? '',
+            type: _type(m['type'] as String?),
+            title: m['title'] as String? ?? '',
+            text: m['text'] as String? ?? '',
+            buttonLabel: m['button'] as String? ?? '',
+            secondaryLabel: m['type'] == 'noShow' ? _t('ai.call', 'Appeler') : null,
+            payload: Map<String, dynamic>.from(m['payload'] as Map? ?? const {}),
           ),
-          const SizedBox(height: 4),
-          for (var i = 0; i < texts.length; i++)
-            Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
-              child: Text(texts[i], style: AppText.body(13.5, h: 1.5)),
-            ),
-        ],
-      ),
+    ];
+    final insights = [
+      if ((_monthlyComparison ?? '').isNotEmpty) AiMetric(label: _monthlyComparison!, value: ''),
+      if ((_financialInsights ?? '').isNotEmpty) AiMetric(label: _financialInsights!, value: ''),
+    ];
+    final g = _generatedAt;
+    return AiAssistantCarousel(
+      state: _error
+          ? AiAssistantState.error
+          : _loading
+              ? AiAssistantState.loading
+              : AiAssistantState.ready,
+      summary: _summary ?? '',
+      chips: chips,
+      actions: actions,
+      analysis: insights.isEmpty ? null : AiAnalysis(insights: insights),
+      generatedLabel: g == null
+          ? null
+          : _t('ai.generatedAt', 'Généré à {time}').replaceAll('{time}', DateFormat.Hm().format(g)),
+      onAction: _onAction,
+      onSecondaryAction: _onSecondary,
+      onDismiss: _markDone,
+      onRefresh: _fetchFromGemini,
+      onRetry: _fetchFromGemini,
     );
   }
 }
 
-// ── Free team cap banners ────────────────────────────────────────────────────
-
-class _CapBanner extends StatelessWidget {
-  const _CapBanner({
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.cta,
-    required this.ctaIcon,
-    required this.bg,
-    required this.borderColor,
-    required this.titleColor,
-    required this.bodyColor,
-    required this.accent,
-  });
-
-  final IconData icon;
-  final String title;
-  final String body;
-  final String cta;
-  final IconData ctaIcon;
-  final Color bg;
-  final Color borderColor;
-  final Color titleColor;
-  final Color bodyColor;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(AppRadius.card),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: accent),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: AppText.body(
-                        14,
-                        w: FontWeight.w700,
-                        c: titleColor,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(body, style: AppText.body(12.5, c: bodyColor, h: 1.4)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          PrimaryButton(
-            cta,
-            icon: ctaIcon,
-            color: accent,
-            height: 44,
-            expand: false,
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => const OwnerSubscriptionScreen(),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// Orange warning banner shown on the owner home during the 30-day grace
-// period following a downgrade to Free while the team still has >2 members.
-// Displays a countdown and a CTA to the subscription screen.
-class _TeamCapGraceBanner extends StatelessWidget {
-  final DateTime graceEnd;
-  final int teamCount;
-  const _TeamCapGraceBanner({required this.graceEnd, required this.teamCount});
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final daysLeft = graceEnd.difference(DateTime.now()).inDays;
-    final excess = teamCount - PlanConfig.freeTeamMemberCap;
-    return _CapBanner(
-      icon: Icons.timer_outlined,
-      title:
-          (l?.tr('team_cap_grace_title') ??
-                  'Plan Free : {days} jour(s) avant désactivation')
-              .replaceAll('{days}', daysLeft.toString()),
-      body:
-          (l?.tr('team_cap_grace_body') ??
-                  'Équipe limitée à 5 membres sur Free. {excess} membre(s) seront désactivés à la fin du délai. Passez en Essentiel pour tout conserver.')
-              .replaceAll('{excess}', excess.toString()),
-      cta: l?.tr('team_cap_grace_cta') ?? 'Passer en Essentiel',
-      ctaIcon: Icons.arrow_upward,
-      bg: const Color(0xFFFBE7D3),
-      borderColor: const Color(0xFFF2D2B0),
-      titleColor: const Color(0xFF7A3D0E),
-      bodyColor: const Color(0xFF7F4A1E),
-      accent: AppColors.orangeFg,
-    );
-  }
-}
-
-// Red banner shown on the owner home after the Free plan grace period
-// expired and CF `enforceFreeTeamCap` deactivated the excess members.
-// Indicates the count and pitches the upgrade to reactivate them.
-class _TeamCapDeactivatedBanner extends StatelessWidget {
-  final int deactivatedCount;
-  const _TeamCapDeactivatedBanner({required this.deactivatedCount});
-
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    return _CapBanner(
-      icon: Icons.person_off_outlined,
-      title:
-          (l?.tr('team_cap_deactivated_title') ??
-                  '{count} membre(s) désactivé(s)')
-              .replaceAll('{count}', deactivatedCount.toString()),
-      body:
-          l?.tr('team_cap_deactivated_body') ??
-          'Limite Free atteinte. Leurs données sont conservées. Passez en Essentiel pour les réactiver instantanément.',
-      cta: l?.tr('team_cap_deactivated_cta') ?? 'Réactiver via Essentiel',
-      ctaIcon: Icons.restart_alt_rounded,
-      bg: AppColors.redBg,
-      borderColor: const Color(0xFFEFC9C1),
-      titleColor: const Color(0xFF6E2A1F),
-      bodyColor: const Color(0xFF7F3A2E),
-      accent: AppColors.redFg,
-    );
-  }
-}
-
-
-/// Home header round button (mockup): white 40 px circle, thin icon, small
-/// red count badge on the top-right corner.
 class _HeaderIconButton extends StatelessWidget {
   const _HeaderIconButton({required this.icon, required this.badge, required this.onTap});
   final IconData icon;

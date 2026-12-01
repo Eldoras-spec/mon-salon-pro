@@ -253,8 +253,10 @@ class _TeamMemberDetailSheetState
       final past90Start = now.subtract(const Duration(days: 90));
 
       // ── Past 90 days query ─────────────────────────────────────
-      // Uses existing index #19: appointments(salonId, assignedMemberId,
-      // dateTime ASC). Pulls last-90j window so we can derive:
+      // Index appointments(salonId, assignedMemberId, dateTime DESC) :
+      // tri décroissant pour que la limite garde les plus RÉCENTS
+      // (en croissant, limit(500) gardait les plus anciens).
+      // Pulls last-90j window so we can derive:
       //   - no-show rate (status == 'no_show')
       //   - past list (most-recent slice, reversed in-memory)
       //   - month revenue + booked hours for the past portion
@@ -266,7 +268,7 @@ class _TeamMemberDetailSheetState
           .where('assignedMemberId', isEqualTo: m.id)
           .where('dateTime', isGreaterThanOrEqualTo: Timestamp.fromDate(past90Start))
           .where('dateTime', isLessThan: Timestamp.fromDate(now))
-          .orderBy('dateTime')
+          .orderBy('dateTime', descending: true)
           .limit(500)
           .get()
           .then((s) => s.docs

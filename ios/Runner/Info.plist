@@ -66,8 +66,18 @@
 		<string>fbauth2</string>
 		<string>fbshareextension</string>
 	</array>
+	<key>GIDClientID</key>
+	<string>402750428517-81ogmemgigrioc6aagdrmqqf0ld1s4l4.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
 	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.402750428517-81ogmemgigrioc6aagdrmqqf0ld1s4l4</string>
+			</array>
+		</dict>
 		<dict>
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>

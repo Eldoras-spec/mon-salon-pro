@@ -11,6 +11,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'database_service.dart';
 import '../screens/conversations_screen.dart';
 import '../screens/notifications_screen.dart';
+import '../screens/subscriptions/subscriptions_page.dart';
 import '../screens/owner_boutique_screen.dart';
 
 /// Top-level handler for background messages (must be a top-level function).
@@ -250,6 +251,10 @@ class NotificationService {
         const OwnerBoutiqueScreen(initialTab: OwnerBoutiqueScreen.tabOrders),
       // CF low_stock = a shop product running out → "Vente" tab.
       'low_stock' when !isEmployee => const OwnerBoutiqueScreen(),
+      // Abonnements clientes : nouvelle abonnée / paiement refusé → onglet
+      // Abonnées ; suggestion « heures creuses » → liste (carte suggestion).
+      'subscription' when !isEmployee => const SubscriptionsPage(initialTab: 1),
+      'subscription_offpeak' when !isEmployee => const SubscriptionsPage(),
       _ => const NotificationsScreen(),
     };
     nav.push(MaterialPageRoute(builder: (_) => screen));

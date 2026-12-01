@@ -41,7 +41,7 @@ String _t(AppLocalizations? l, String key, String fr) {
   return (v == null || v == key) ? fr : v;
 }
 
-const String _kSupportWhatsapp = '18127412676';
+const String _kSupportWhatsapp = '212663322420';
 const String _kSupportMessage =
     'Bonjour, je souhaite recevoir de l\'aide pour configurer les paiements '
     'par carte sur mon salon.';

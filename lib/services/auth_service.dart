@@ -1,17 +1,44 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
-import '../utils/media_compressor.dart';
+import 'media_store.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../models/user_model.dart';
 import 'database_service.dart';
 import 'locale_service.dart';
+import 'plan_intent.dart';
+
+/// « Mot de passe oublié » avec NOTRE e-mail : la Cloud Function
+/// `monsalonPasswordReset` (functions/src/monsalonMail.ts) l'envoie depuis
+/// noreply@appmonsalon.com, dans la langue de l'app, avec un lien vers
+/// monsalon.web.app/auth/action. Si la fonction est injoignable, repli sur
+/// l'e-mail Firebase standard pour ne laisser personne bloqué. Les erreurs
+/// utiles gardent les codes Firebase Auth que les écrans savent afficher.
+Future<void> sendMonSalonPasswordReset(String email) async {
+  final lang = (await LocaleService.getSavedLocale()).languageCode;
+  try {
+    await FirebaseFunctions.instance
+        .httpsCallable('monsalonPasswordReset')
+        .call({'email': email.trim(), 'lang': lang, 'app': 'pro'});
+  } on FirebaseFunctionsException catch (e) {
+    if (e.code == 'resource-exhausted') {
+      throw FirebaseAuthException(code: 'too-many-requests');
+    }
+    if (e.code == 'invalid-argument') {
+      throw FirebaseAuthException(code: 'invalid-email');
+    }
+    await FirebaseAuth.instance.sendPasswordResetEmail(email: email.trim());
+  }
+}
+
+/// Issue d'une connexion Apple / Google (écran de connexion Pro).
+enum SocialSignInOutcome { canceled, existing, created, clientAccount }
 
 class AuthService {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final FirebaseStorage _storage = FirebaseStorage.instance;
   final FirebaseFunctions _functions = FirebaseFunctions.instance;
 
   // Stream of auth state changes
@@ -89,6 +116,73 @@ class AuthService {
     }
   }
 
+  /// Connexion Apple ou Google. Un compte qui n'existe pas encore devient un
+  /// compte propriétaire (même document que l'inscription par e-mail) : le
+  /// routeur enchaîne ensuite sur l'onboarding du salon. Un compte client est
+  /// signalé à l'appelant, qui le déconnecte.
+  Future<SocialSignInOutcome> signInWithSocial({required bool apple}) async {
+    final UserCredential cred;
+    String? providerName;
+    try {
+      if (kIsWeb) {
+        cred = await _auth.signInWithPopup(apple
+            ? (AppleAuthProvider()
+              ..addScope('email')
+              ..addScope('name'))
+            : (GoogleAuthProvider()..setCustomParameters({'prompt': 'select_account'})));
+      } else if (apple) {
+        cred = await _auth.signInWithProvider(AppleAuthProvider()
+          ..addScope('email')
+          ..addScope('name'));
+      } else {
+        final g = await GoogleSignIn().signIn();
+        if (g == null) return SocialSignInOutcome.canceled;
+        final ga = await g.authentication;
+        cred = await _auth.signInWithCredential(
+          GoogleAuthProvider.credential(accessToken: ga.accessToken, idToken: ga.idToken),
+        );
+        providerName = g.displayName;
+      }
+    } on FirebaseAuthException catch (e) {
+      final s = '${e.code} ${e.message}'.toLowerCase();
+      if (s.contains('cancel') || s.contains('popup-closed') || s.contains('1001')) {
+        return SocialSignInOutcome.canceled;
+      }
+      rethrow;
+    }
+    final user = cred.user;
+    if (user == null) throw FirebaseAuthException(code: 'no-user');
+
+    final ref = _firestore.collection('users').doc(user.uid);
+    final doc = await ref.get().timeout(const Duration(seconds: 10));
+    final type = doc.data()?['userType'];
+    if (type == 'client') return SocialSignInOutcome.clientAccount;
+    if (type != null) return SocialSignInOutcome.existing;
+
+    final profile = cred.additionalUserInfo?.profile ?? const {};
+    final email = user.email ?? (profile['email'] as String?) ?? '';
+    var fullName = (providerName ?? user.displayName ?? '').trim();
+    if (fullName.isEmpty) {
+      fullName = [profile['firstName'], profile['lastName']].whereType<String>().join(' ').trim();
+    }
+    if (fullName.isEmpty) fullName = email.split('@').first;
+    final lang = (await LocaleService.getSavedLocale()).languageCode;
+    await ref.set({
+      'email': email,
+      'fullName': fullName,
+      'whatsapp': '',
+      'city': '',
+      'userType': 'owner',
+      'whatsappVerified': false,
+      'lang': lang,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    try {
+      await _functions.httpsCallable('recordSignup').call({});
+    } catch (_) {}
+    return SocialSignInOutcome.created;
+  }
+
   // Fetch user model from Firestore
   /// Returns null ONLY when the document genuinely doesn't exist. Network /
   /// timeout / permission errors are rethrown: the router used to treat
@@ -104,16 +198,18 @@ class AuthService {
   }
 
   // Send password reset email
-  Future<void> sendPasswordResetEmail(String email) async {
-    try {
-      await _auth.sendPasswordResetEmail(email: email);
-    } catch (e) {
-      rethrow;
-    }
-  }
+  Future<void> sendPasswordResetEmail(String email) =>
+      sendMonSalonPasswordReset(email);
 
   // Sign out
   Future<void> signOut() async {
+    await PlanIntent.setOwnerSession(false); // le site ne propose plus « Mon tableau de bord »
+    // Sans ça, Google ne redemande pas le compte à la connexion suivante.
+    if (!kIsWeb) {
+      try {
+        await GoogleSignIn().signOut();
+      } catch (_) {}
+    }
     await _auth.signOut();
     DatabaseService.clearUserCache();
   }
@@ -211,22 +307,13 @@ class AuthService {
       }
     } catch (_) {}
 
-    // Conversations
-    try {
-      final convos = await _firestore
-          .collection('conversations')
-          .where('participants', arrayContains: uid)
-          .get();
-      for (final doc in convos.docs) {
-        await deleteSubcollection(doc.reference, 'messages');
-        try { await doc.reference.delete(); } catch (_) {}
-      }
-    } catch (_) {}
+    // Conversations : sur Realtime Database depuis le 29/11/2026. Les fils
+    // restent visibles côté cliente et sont supprimés au bout de 12 mois
+    // sans message (CF cleanupOldChats).
 
     // ── Storage cleanup ──
-    try {
-      await _storage.ref().child('user_profiles').child('$uid.jpg').delete();
-    } catch (_) {}
+    // Toutes les photos de profil (R2 + Firebase).
+    await MediaStore.cleanupAvatars('');
 
     // ── Unlink phone provider to free the number immediately ──
     try {
@@ -253,34 +340,14 @@ class AuthService {
   // other clients who already fetched the previous version.
   Future<String> uploadProfilePicture(String uid, XFile imageFile) async {
     try {
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final ref = _storage.ref().child('user_profiles').child('${uid}_$ts.jpg');
-      await MediaCompressor.upload(
-        ref,
-        imageFile,
-        SettableMetadata(cacheControl: 'public, max-age=604800'),
-      );
-      final url = await ref.getDownloadURL();
-      // Best-effort cleanup of previous versions for this user so we
-      // don't accumulate storage over time.
-      _cleanupOldProfilePictures(uid, keepPath: ref.fullPath);
+      // R2 : user_profiles/{uid}_{ts}.jpg (chemin choisi par le serveur).
+      final url = await MediaStore.uploadFile(imageFile, kind: 'avatar');
+      // Best-effort cleanup of previous versions (R2 + Firebase), sans attendre.
+      MediaStore.cleanupAvatars(url);
       return url;
     } catch (e) {
       rethrow;
     }
-  }
-
-  Future<void> _cleanupOldProfilePictures(String uid,
-      {required String keepPath}) async {
-    try {
-      final listResult = await _storage.ref('user_profiles').listAll();
-      for (final item in listResult.items) {
-        if (item.fullPath == keepPath) continue;
-        if (item.name == '$uid.jpg' || item.name.startsWith('${uid}_')) {
-          try { await item.delete(); } catch (_) {}
-        }
-      }
-    } catch (_) { /* cleanup is best-effort */ }
   }
 
   // Update profile image URL in Firestore
