@@ -14,6 +14,7 @@ import '../services/plan_config.dart';
 import '../services/revenue_cat_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/plan_changes_card.dart';
 import '../widgets/ds/responsive.dart';
 import '../widgets/ds/ui.dart';
 import 'privacy_policy_screen.dart';
@@ -33,7 +34,12 @@ const bool _kAllowDevBypass = false;
 /// the client only needs to react to `CustomerInfo` changes for UX.
 class OwnerUpgradeScreen extends ConsumerStatefulWidget {
   final String targetPlan;
-  const OwnerUpgradeScreen({super.key, required this.targetPlan});
+
+  /// Description of the tile the owner tapped on « Mon abonnement », so both
+  /// screens describe the plan with the same sentence. Null from other entry
+  /// points → the plan's generic description.
+  final String? description;
+  const OwnerUpgradeScreen({super.key, required this.targetPlan, this.description});
 
   @override
   ConsumerState<OwnerUpgradeScreen> createState() =>
@@ -360,10 +366,10 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
     final planLabel = isBusinessTarget
         ? (l?.tr('plan.business') ?? 'Business')
         : (l?.tr('plan.essential') ?? 'Essentiel');
-    final planDesc = isBusinessTarget
+    final planDesc = widget.description ?? (isBusinessTarget
         ? (l?.tr('plan.businessDesc') ??
             'Tout l\'Essentiel + outils avancés pro.')
-        : (l?.tr('plan.essentialDesc') ?? 'Tout le Free + équipe illimitée.');
+        : (l?.tr('plan.essentialDesc') ?? 'Tout le Free + équipe illimitée.'));
     // Trial banner shows only when the salon would actually get a trial
     // on this upgrade — mirrors the server-side guard in onSalonPlanChange.
     final isEssentielWithTrial =
@@ -482,6 +488,11 @@ class _OwnerUpgradeScreenState extends ConsumerState<OwnerUpgradeScreen> {
                           .add(Duration(days: _storeTrialDays ?? 0))),
                     ),
                   ),
+                ],
+                // ── What changes vs the current plan (Claude Design 1b) ──
+                if (salon != null && salon.plan != widget.targetPlan) ...[
+                  const SizedBox(height: 12),
+                  PlanChangesCard(currentPlan: salon.plan, targetPlan: widget.targetPlan),
                 ],
                 const SizedBox(height: 14),
 

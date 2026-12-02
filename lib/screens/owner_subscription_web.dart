@@ -276,7 +276,12 @@ class _WebUpgradeDialogState extends State<_WebUpgradeDialog> {
     // plan price.
     final price = _package?.storeProduct.priceString ??
         CurrencyHelper.format(PlanConfig.priceFor(widget.targetPlan, salon.currency).toDouble(), salon.currency);
-    final freeMonth = !_business && salon.isFree && salon.isTrialEligible;
+    // Only when the web product really has a trial: the current one
+    // (essentiel_monthly_web_v2, 2026-11-25) has none, so no « mois offert ».
+    final freeMonth = !_business &&
+        salon.isFree &&
+        salon.isTrialEligible &&
+        _package?.storeProduct.introductoryPrice != null;
     final trialEnd = DateTime.now().add(const Duration(days: 30));
     final locale = Localizations.localeOf(context).toLanguageTag();
     const rank = {PlanConfig.planFree: 0, PlanConfig.planEssentiel: 1, PlanConfig.planBusiness: 2};

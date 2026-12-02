@@ -14,6 +14,7 @@ import 'package:intl/intl.dart';
 
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../widgets/booking_verification_card.dart';
 import '../widgets/ds/desktop.dart';
 import '../widgets/ds/ui.dart';
 import '../widgets/ds/responsive.dart';
@@ -544,32 +545,7 @@ class _BookingVerificationCardState extends State<_BookingVerificationCard> {
     final l = AppLocalizations.of(context);
     return _SectionCard(
       title: l?.tr('salon_section_booking_verif') ?? 'Réservations en ligne',
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(l?.tr('booking_verif_title') ?? 'Vérification WhatsApp des réservations inconnues',
-                    style: AppText.body(14, w: FontWeight.w600)),
-                const SizedBox(height: 4),
-                Text(
-                  l?.tr('booking_verif_desc') ??
-                      'Quand un numéro inconnu réserve sur votre page, il reçoit un code WhatsApp à saisir pour confirmer. Les numéros déjà vérifiés ces 90 derniers jours ne reçoivent pas de code.',
-                  style: AppText.muted(13),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Switch(
-            value: _on,
-            activeThumbColor: AppColors.green,
-            onChanged: _saving ? null : _toggle,
-          ),
-        ],
-      ),
+      child: BookingVerificationContent(value: _on, saving: _saving, onChanged: _toggle),
     );
   }
 }

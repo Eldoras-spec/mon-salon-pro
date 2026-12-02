@@ -10,6 +10,7 @@ import '../models/salon_model.dart';
 import '../providers/owner_providers.dart';
 import '../services/app_localizations.dart';
 import '../services/plan_config.dart';
+import '../services/revenue_cat_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
 import '../utils/currency_helper.dart';
@@ -87,14 +88,38 @@ class _Loading extends StatelessWidget {
       );
 }
 
-class _Body extends StatelessWidget {
+/// Real monthly price of each paid plan, as the store will charge it
+/// (RevenueCat `priceString`, e.g. "9.99 USD"). Empty on the web or when the
+/// store can't be reached: the tiles then fall back to [PlanConfig.prices].
+/// Same source as [OwnerUpgradeScreen], so both screens show one price.
+final _storePricesProvider = FutureProvider.autoDispose<Map<String, String>>((ref) async {
+  if (kIsWeb) return const {};
+  try {
+    final offerings = await Purchases.getOfferings();
+    final current = offerings.current ?? offerings.all[RevenueCatService.defaultOfferingId];
+    if (current == null) return const {};
+    String? price(String packageId) =>
+        current.availablePackages.where((p) => p.identifier == packageId).firstOrNull?.storeProduct.priceString;
+    final ess = price(RevenueCatService.packageEssentielMonthly);
+    final biz = price(RevenueCatService.packageBusinessMonthly);
+    return {
+      if (ess != null) PlanConfig.planEssentiel: ess,
+      if (biz != null) PlanConfig.planBusiness: biz,
+    };
+  } catch (_) {
+    return const {};
+  }
+});
+
+class _Body extends ConsumerWidget {
   final SalonModel salon;
   final Widget title;
   const _Body({required this.salon, required this.title});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
+    final storePrices = ref.watch(_storePricesProvider).valueOrNull ?? const <String, String>{};
     final tablet = isTablet(context);
     final showTrial = salon.isEssentiel &&
         salon.trialEndsAt != null &&
@@ -102,6 +127,21 @@ class _Body extends StatelessWidget {
 
     // ── Plan tiles (current one highlighted, others carry the existing
     //    upgrade / downgrade actions) ─────────────────────────────────
+    // Shared with OwnerUpgradeScreen so both screens use the same sentence.
+    final essentielDesc = salon.isEssentiel
+            ? (l?.tr('plan.essentialDesc') ?? 'Tout le Free + équipe illimitée.')
+            : salon.isBusiness
+                ? (l?.tr('subscription.downgrade_essentiel_desc') ??
+                    'Équipe illimitée, sans assistante IA ni paiements en ligne')
+                // No store trial anymore (Apple intro offer removed, Play
+                // offer inactive, 2026-12-02): never promise a free month.
+                : (l?.tr('subscription.upgrade_essentiel_desc_no_trial') ??
+                    "Toute l'app, rendez-vous illimités");
+    final businessDesc = salon.isBusiness
+            ? (l?.tr('plan.businessDesc') ??
+                'Tout l\'Essentiel + outils avancés pro.')
+            : (l?.tr('subscription.upgrade_business_desc') ??
+                'Vidéos, vérif WhatsApp, chatbot WhatsApp IA');
     final tiles = <Widget>[
       _PlanTile(
         name: l?.tr('plan.free') ?? 'Free',
@@ -117,42 +157,29 @@ class _Body extends StatelessWidget {
       ),
       _PlanTile(
         name: l?.tr('plan.essential') ?? 'Essentiel',
-        desc: salon.isEssentiel
-            ? (l?.tr('plan.essentialDesc') ?? 'Tout le Free + équipe illimitée.')
-            : salon.isBusiness
-                ? (l?.tr('subscription.downgrade_essentiel_desc') ??
-                    'Équipe illimitée, sans assistante IA ni paiements en ligne')
-                : (salon.isTrialEligible
-                    ? (l?.tr('subscription.upgrade_essentiel_desc') ??
-                        'Équipe illimitée + 3 mois offerts')
-                    : (l?.tr('subscription.upgrade_essentiel_desc_no_trial') ??
-                        'Équipe illimitée')),
-        price: _priceLabel(context, PlanConfig.planEssentiel, salon.currency),
+        desc: essentielDesc,
+        price: _priceLabel(context, PlanConfig.planEssentiel, salon.currency, storePrices),
         current: salon.isEssentiel,
         vertical: tablet,
         onTap: salon.isEssentiel
             ? null
             : () => kIsWeb
                 ? webChangePlan(context, salon, PlanConfig.planEssentiel)
-                : _goToUpgrade(context, PlanConfig.planEssentiel),
+                : _goToUpgrade(context, PlanConfig.planEssentiel, essentielDesc),
       ),
       // Business is not sold while Zayna is « bientôt disponible »; a salon
       // already on it still sees its own plan.
       if (PlanConfig.zaynaAvailable || salon.isBusiness) _PlanTile(
         name: l?.tr('plan.business') ?? 'Business',
-        desc: salon.isBusiness
-            ? (l?.tr('plan.businessDesc') ??
-                'Tout l\'Essentiel + outils avancés pro.')
-            : (l?.tr('subscription.upgrade_business_desc') ??
-                'Vidéos, vérif WhatsApp, chatbot WhatsApp IA'),
-        price: _priceLabel(context, PlanConfig.planBusiness, salon.currency),
+        desc: businessDesc,
+        price: _priceLabel(context, PlanConfig.planBusiness, salon.currency, storePrices),
         current: salon.isBusiness,
         vertical: tablet,
         onTap: salon.isBusiness
             ? null
             : () => kIsWeb
                 ? webChangePlan(context, salon, PlanConfig.planBusiness)
-                : _goToUpgrade(context, PlanConfig.planBusiness),
+                : _goToUpgrade(context, PlanConfig.planBusiness, businessDesc),
       ),
     ];
 
@@ -230,17 +257,22 @@ class _Body extends StatelessWidget {
     );
   }
 
-  String _priceLabel(BuildContext context, String plan, String currency) {
-    final price = PlanConfig.priceFor(plan, currency);
+  String _priceLabel(BuildContext context, String plan, String currency, Map<String, String> storePrices) {
     final l = AppLocalizations.of(context);
-    return '${CurrencyHelper.format(price.toDouble(), currency)}${l?.tr('plan.perMonth') ?? '/mois'}';
+    final perMonth = l?.tr('plan.perMonth') ?? '/mois';
+    // The store price is what will actually be charged; the static grid is
+    // only a fallback (web, store unreachable).
+    final store = storePrices[plan];
+    if (store != null) return '$store$perMonth';
+    final price = PlanConfig.priceFor(plan, currency);
+    return '${CurrencyHelper.format(price.toDouble(), currency)}$perMonth';
   }
 
-  void _goToUpgrade(BuildContext context, String targetPlan) {
+  void _goToUpgrade(BuildContext context, String targetPlan, String description) {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => OwnerUpgradeScreen(targetPlan: targetPlan),
+        builder: (_) => OwnerUpgradeScreen(targetPlan: targetPlan, description: description),
       ),
     );
   }

@@ -797,7 +797,8 @@ Future<T?> showAdaptiveSheet<T>(BuildContext context, {required String title, re
     builder: (ctx) => FractionallySizedBox(
       heightFactor: heightFactor,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(22, 0, 22, 24 + MediaQuery.viewInsetsOf(ctx).bottom),
+        // Marge du haut : le titre et le bouton X ne doivent pas toucher le bord arrondi de la feuille.
+        padding: EdgeInsets.fromLTRB(22, 22, 22, 24 + MediaQuery.viewInsetsOf(ctx).bottom),
         child: Column(children: [
           _SheetHeader(title: title),
           const SizedBox(height: 14),
@@ -815,7 +816,7 @@ Future<T?> showContentSheet<T>(BuildContext context, {String? title, required Wi
     isScrollControlled: true,
     useSafeArea: true,
     builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(22, 0, 22, 28),
+      padding: EdgeInsets.fromLTRB(22, title != null ? 22 : 0, 22, 28),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (title != null) ...[_SheetHeader(title: title), const SizedBox(height: 14)],
         child,
