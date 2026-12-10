@@ -19,12 +19,11 @@ class PlanConfig {
 
   static const List<String> allPlans = [planFree, planEssentiel, planBusiness];
 
-  /// Zayna (and so the Business plan) is switched off while the new
-  /// WhatsApp setup (each salon connects its own number through Meta) is
-  /// built and approved by Meta. While false: the Zayna menu opens a
+  /// Zayna (and so the Business plan) is on since Meta approved the app
+  /// review (2026-12-10): each salon connects its own WhatsApp number.
+  /// Set back to false to hide it again: the Zayna menu then opens a
   /// « Bientôt disponible » sheet and Business is not offered for sale.
-  /// Salons already on Business keep seeing their own plan.
-  static const bool zaynaAvailable = false;
+  static const bool zaynaAvailable = true;
 
   /// Free plan: max number of team members (gerant + member docs under
   /// `salons/{id}/teamMembers`). Owner is not counted — only team docs.
