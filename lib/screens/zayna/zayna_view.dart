@@ -976,7 +976,12 @@ class _ZaynaViewState extends State<ZaynaView> {
         bottom: false,
         child: Directionality(
           textDirection: l.ar ? TextDirection.rtl : TextDirection.ltr,
-          child: MaxWidth(width: tablet ? 1100 : 720, child: business ? _business(l, tablet) : _presentation(l, tablet)),
+          // Same side margins as the other Pro screens (16 phone / 24 tablet), and the page scrolls.
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(tablet ? 24 : 16, tablet ? 20 : 12, tablet ? 24 : 16, 40),
+            child: MaxWidth(width: tablet ? 1100 : 720, child: business ? _business(l, tablet) : _presentation(l, tablet)),
+          ),
         ),
       ),
     );
